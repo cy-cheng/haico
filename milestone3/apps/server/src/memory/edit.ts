@@ -1,0 +1,144 @@
+import { randomUUID } from 'node:crypto'
+import type { DatabaseSync } from 'node:sqlite'
+import type { Candidate, MemoryEdit, Source, TripView } from '@waymark/contracts'
+import { TripError } from '../review/service.js'
+import { knownPlace } from './scope.js'
+
+function stale(view: TripView): never {
+  throw new TripError(409, 'STALE_BASE', 'Refresh this trip and review the new version.',
+    { planVersion: view.accepted?.version ?? 0, memoryRevision: view.memory.revision })
+}
+
+function candidateOf(view: TripView, id: string): Candidate {
+  const candidate = view.memory.candidates.find(item => item.id === id)
+  if (!candidate) throw new TripError(404, 'NOT_FOUND', 'Candidate not found.')
+  return candidate
+}
+
+// An import that left a place needing details is finished once none of its places is still unresolved.
+export function settleImports(view: TripView): void {
+  for (const source of view.memory.sources) {
+    if (source.importState?.status !== 'needs_details') continue
+    const waiting = view.memory.candidates.some(candidate => candidate.state === 'unresolved' && candidate.sourceIds.includes(source.id))
+    if (!waiting) source.importState = { status: 'imported', jobId: source.importState.jobId }
+  }
+}
+
+function validUrl(value: string): boolean {
+  try {
+    return ['http:', 'https:'].includes(new URL(value).protocol)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Applies one member's memory edit to the snapshot. Only edits that change what a plan could use raise
+ * `memory.revision`: resolving, excluding, adding a place, editing a preference or a summary note. A vote, a personal
+ * candidate note and a direction vote do not, so they never make a pending proposal stale.
+ */
+export function applyMemoryEdit(db: DatabaseSync, view: TripView, memberId: string, revision: number, edit: MemoryEdit, now = Date.now()): void {
+  if (view.memory.revision !== revision) stale(view)
+  let planning = false
+  switch (edit.kind) {
+    case 'vote_option': {
+      const poll = view.memory.summaries.find(summary => summary.id === edit.summaryId)?.poll
+      if (!poll || poll.id !== edit.pollId || (edit.optionId !== null && !poll.options.some(option => option.id === edit.optionId))) {
+        throw new TripError(422, 'INVALID_INPUT', 'Unknown poll or option.')
+      }
+      const changed = poll.options.some(option => option.voterIds.includes(memberId) !== (option.id === edit.optionId))
+      if (!changed) return
+      for (const option of poll.options) {
+        option.voterIds = option.voterIds.filter(voter => voter !== memberId)
+        if (option.id === edit.optionId) option.voterIds.push(memberId)
+      }
+      break
+    }
+    case 'vote': {
+      const candidate = candidateOf(view, edit.candidateId)
+      if ((candidate.votes.find(vote => vote.memberId === memberId)?.value ?? null) === edit.value) return
+      candidate.votes = candidate.votes.filter(vote => vote.memberId !== memberId)
+      if (edit.value !== null) candidate.votes.push({ memberId, value: edit.value })
+      break
+    }
+    case 'set_candidate_note': {
+      const candidate = candidateOf(view, edit.candidateId)
+      if ((candidate.notes?.find(note => note.memberId === memberId)?.text ?? null) === edit.text) return
+      candidate.notes = (candidate.notes ?? []).filter(note => note.memberId !== memberId)
+      if (edit.text !== null) candidate.notes.push({ memberId, text: edit.text })
+      break
+    }
+    case 'resolve': {
+      const candidate = candidateOf(view, edit.candidateId)
+      const place = knownPlace(db, view, edit.placeId)
+      if (!place) throw new TripError(422, 'INVALID_INPUT', 'Search for the place first, then choose one of the results.')
+      if (candidate.state === 'resolved' && candidate.place?.id === place.id) return
+      candidate.state = 'resolved'
+      candidate.place = place
+      candidate.choices = []
+      settleImports(view)
+      planning = true
+      break
+    }
+    case 'exclude': {
+      const candidate = candidateOf(view, edit.candidateId)
+      if (candidate.state === 'excluded') return
+      candidate.state = 'excluded'
+      settleImports(view)
+      planning = true
+      break
+    }
+    case 'add_place': {
+      const label = edit.label.trim()
+      if (!label) throw new TripError(422, 'INVALID_INPUT', 'Name the place.')
+      if (edit.url !== undefined && !validUrl(edit.url)) throw new TripError(422, 'INVALID_INPUT', 'Use an http or https link.')
+      const place = edit.placeId === undefined ? null : knownPlace(db, view, edit.placeId)
+      if (edit.placeId !== undefined && !place) throw new TripError(422, 'INVALID_INPUT', 'Search for the place first, then choose one of the results.')
+      const source: Source = {
+        id: randomUUID(), origin: 'app', authorId: memberId, at: new Date(now).toISOString(), url: null,
+        text: edit.url ? label + ' ' + edit.url : label,
+        ...(edit.url && { sharedPost: { url: edit.url, platform: 'Link', author: null, thumbnailUrl: null } }),
+      }
+      view.memory.sources.push(source)
+      const same = place ? view.memory.candidates.find(item => item.place?.id === place.id) : undefined
+      if (same) {
+        same.sourceIds.push(source.id)
+        if (same.state === 'excluded') same.state = 'resolved'
+      } else {
+        view.memory.candidates.push({
+          id: randomUUID(), label: place?.name ?? label, state: place ? 'resolved' : 'unresolved',
+          place, choices: [], sourceIds: [source.id], votes: [],
+        })
+      }
+      planning = true
+      break
+    }
+    case 'preference': {
+      const found = view.memory.preferences.find(item => item.id === edit.preferenceId)
+      if (found && found.memberId !== memberId) throw new TripError(403, 'FORBIDDEN', 'Only the member a preference belongs to can change it.')
+      const text = edit.text.trim()
+      if (!text) throw new TripError(422, 'INVALID_INPUT', 'Describe the preference.')
+      if (found) {
+        if (found.text === text && found.confirmed === edit.confirmed) return
+        found.text = text
+        found.confirmed = edit.confirmed
+      } else {
+        view.memory.preferences.push({ id: edit.preferenceId, memberId, text, confirmed: edit.confirmed, sourceIds: [] })
+      }
+      planning = true
+      break
+    }
+    case 'edit_note': {
+      const summary = view.memory.summaries.find(item => item.id === edit.summaryId)
+      const note = summary?.notes.find(item => item.id === edit.noteId)
+      if (!note) throw new TripError(404, 'NOT_FOUND', 'Summary note not found.')
+      const text = edit.text.trim()
+      if (!text) throw new TripError(422, 'INVALID_INPUT', 'A note cannot be empty.')
+      if (note.text === text) return
+      note.text = text
+      planning = true
+      break
+    }
+  }
+  if (planning) view.memory.revision += 1
+}

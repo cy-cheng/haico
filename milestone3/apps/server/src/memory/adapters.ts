@@ -1,0 +1,83 @@
+import type { MemoryPort, ModelPort, TranscriptionPort } from '@waymark/contracts'
+import { createOpenRouterModel } from '../model/openrouter.js'
+import { createWhisperTranscription, OPENROUTER_TRANSCRIPTIONS_URL } from '../model/whisper.js'
+import type { ObserveProvider, ProviderFetch } from '../model/provider.js'
+import { createGooglePlaces } from '../places/index.js'
+
+type PlacesPort = Pick<MemoryPort, 'searchPlaces' | 'facts'>
+
+/**
+ * The outside services the memory module calls. Each is a factory taking the job's `observe` callback, so the adapter built
+ * for one job records its attempts under that trip and job (see `recordProviderAttempts`). Tests pass replay fetches.
+ */
+export type MemoryAdapters = {
+  model?: (observe: ObserveProvider) => ModelPort
+  places?: (observe: ObserveProvider) => PlacesPort
+  transcription?: (observe: ObserveProvider) => TranscriptionPort
+  // Downloads the bytes of an audio attachment. Without it, audio is not transcribed.
+  media?: (url: string, signal: AbortSignal) => Promise<Uint8Array>
+}
+
+type Env = Record<string, string | undefined>
+
+const maxAudioBytes = 25 * 1024 * 1024
+
+function withHeader(fetcher: typeof fetch, name: string, value: string): ProviderFetch {
+  return (url, init) => {
+    const headers = new Headers(init.headers)
+    headers.set(name, value)
+    return fetcher(url, { ...init, headers })
+  }
+}
+
+function privateHost(hostname: string): boolean {
+  return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local')
+    || /^[\d.]+$/.test(hostname) || hostname.startsWith('[')
+}
+
+export function downloadMedia(fetcher: typeof fetch): NonNullable<MemoryAdapters['media']> {
+  return async (url, signal) => {
+    const target = new URL(url)
+    if (target.protocol !== 'https:' || privateHost(target.hostname)) throw new Error('Only public https media can be downloaded.')
+    const response = await fetcher(target, { signal, redirect: 'error' })
+    if (!response.ok) throw new Error('The media could not be downloaded.')
+    const length = Number(response.headers.get('content-length') ?? 0)
+    if (length > maxAudioBytes) throw new Error('The media is too large.')
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (bytes.length > maxAudioBytes) throw new Error('The media is too large.')
+    return bytes
+  }
+}
+
+/**
+ * Builds the real adapters from the environment, but only the ones whose variables are all present:
+ * chat needs OPENROUTER_API_KEY and WAYMARK_MODEL_EXTRACTION, Places needs GOOGLE_MAPS_API_KEY, and transcription needs
+ * WAYMARK_TRANSCRIPTION_MODEL plus a key (WAYMARK_TRANSCRIPTION_KEY, else OPENROUTER_API_KEY when the URL is OpenRouter's).
+ * Returns an empty object when nothing is configured. Keys stay in these closures and never reach a response.
+ */
+export function adaptersFromEnv(env: Env, fetcher: typeof fetch = fetch): MemoryAdapters {
+  const value = (name: string) => env[name]?.trim() || undefined
+  const adapters: MemoryAdapters = {}
+  const openrouterKey = value('OPENROUTER_API_KEY')
+  const extraction = value('WAYMARK_MODEL_EXTRACTION')
+  if (openrouterKey && extraction) {
+    const chatFetch = withHeader(fetcher, 'authorization', 'Bearer ' + openrouterKey)
+    // Only extract, ground and summarize run here. The planner builds its own adapter with the planning model.
+    const models = { extraction, planning: value('WAYMARK_MODEL_PLANNING') ?? extraction }
+    adapters.model = observe => createOpenRouterModel({ fetch: chatFetch, models, observe })
+  }
+  const mapsKey = value('GOOGLE_MAPS_API_KEY')
+  if (mapsKey) {
+    const placesFetch = withHeader(fetcher, 'x-goog-api-key', mapsKey)
+    adapters.places = observe => createGooglePlaces({ fetch: placesFetch, observe })
+  }
+  const transcriptionModel = value('WAYMARK_TRANSCRIPTION_MODEL')
+  const transcriptionUrl = value('WAYMARK_TRANSCRIPTION_URL') ?? OPENROUTER_TRANSCRIPTIONS_URL
+  const transcriptionKey = value('WAYMARK_TRANSCRIPTION_KEY') ?? (transcriptionUrl === OPENROUTER_TRANSCRIPTIONS_URL ? openrouterKey : undefined)
+  if (transcriptionModel && transcriptionKey) {
+    const audioFetch = withHeader(fetcher, 'authorization', 'Bearer ' + transcriptionKey)
+    adapters.transcription = observe => createWhisperTranscription({ fetch: audioFetch, model: transcriptionModel, url: transcriptionUrl, observe })
+    adapters.media = downloadMedia(fetcher)
+  }
+  return adapters
+}

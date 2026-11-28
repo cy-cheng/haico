@@ -41,6 +41,19 @@ export function manualDifferences(view: TripView, accepted: Itinerary, preview: 
         differences.push(`Remove the direct travel leg from ${names.get(from.candidateId) ?? from.candidateId} to ${names.get(to.candidateId) ?? to.candidateId}`)
       }
     }
+    // A chosen route is a change to a leg, in the whole group's stops or on a branch.
+    const legsOf = (item: Day) => [...item.legs, ...(item.split?.branches.flatMap(branch => branch.legs) ?? [])]
+    const earlier = new Map(legsOf(original).map(leg => [leg.fromStopId + '>' + leg.toStopId, leg.route?.id]))
+    const stops = new Map(stopsOf(day).map(stop => [stop.id, stop]))
+    const named = (id: string) => {
+      const stop = stops.get(id) ?? stopsOf(original).find(item => item.id === id)
+      return stop ? names.get(stop.candidateId) ?? stop.candidateId : id
+    }
+    for (const leg of legsOf(day)) {
+      if (!leg.route || leg.route.id === earlier.get(leg.fromStopId + '>' + leg.toStopId)) continue
+      const minutes = leg.route.minutes === null ? 'unknown time' : `${leg.route.minutes} min`
+      differences.push(`Use ${leg.route.steps.map(step => step.mode).join(' + ') || leg.mode} (${minutes}) from ${named(leg.fromStopId)} to ${named(leg.toStopId)}`)
+    }
   }
   return { differences, sourceIds: [...sourceIds] }
 }

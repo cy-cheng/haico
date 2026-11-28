@@ -1,0 +1,120 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { Actor, JobRef, Place, ScopedSource, Source, TripPort } from '@waymark/contracts'
+import { readTrip, saveTrip, transaction } from '../db/index.js'
+import type { JobQueue } from '../jobs/queue.js'
+import { ProviderError } from '../model/provider.js'
+import { memberTrip, TripError } from '../review/service.js'
+import { recordProviderAttempts } from '../usage/index.js'
+import type { MemoryAdapters } from './adapters.js'
+import { ingestHandler, retryHandler, type IngestPayload, type RetryPayload } from './import.js'
+import { currentWindow, inScope, rememberPlaces } from './scope.js'
+import { summarizeHandler } from './summarize.js'
+
+export { memoryMigration } from './schema.js'
+export { adaptersFromEnv, type MemoryAdapters } from './adapters.js'
+export { recordProviderAttempts, tripUsage, usageMigration } from '../usage/index.js'
+
+export type IncomingShare = { source: Source; media: ScopedSource['media'] }
+
+export type MemoryService = {
+  /** Registers `ingest`, `retry_import` and `summarize` on the queue, for the adapters that exist. Call before `queue.start()`. */
+  register(): void
+  /**
+   * The Discord gateway's entry. Stores the message and queues one import job, or returns null when collection is off or
+   * paused, the message is outside the authorised range, or this server cannot import (no model or Places adapter).
+   * The same message ID again returns the first job.
+   */
+  ingestMessage(tripId: string, message: IncomingShare): Promise<JobRef | null>
+  /** `TripPort.onMessage` and `TripPort.searchPlaces`, for the server to expose next to the other trip methods. */
+  port: Pick<TripPort, 'onMessage' | 'searchPlaces'>
+  searchPlaces(actor: Actor, tripId: string, query: string): Promise<Place[]>
+  readonly canSearch: boolean
+}
+
+const maxMedia = 8
+
+function cleanSource(source: Source): Source {
+  return {
+    id: String(source.id).slice(0, 64), authorId: String(source.authorId).slice(0, 64), text: String(source.text ?? '').slice(0, 4000),
+    url: source.url ?? null, at: source.at, origin: 'discord',
+    ...(source.sharedPost && { sharedPost: source.sharedPost }),
+  }
+}
+
+export function createMemoryService({ db, queue, adapters }: { db: DatabaseSync; queue: JobQueue; adapters: MemoryAdapters }): MemoryService {
+  const canImport = Boolean(adapters.model && adapters.places)
+
+  function assertRetryable({ db: tx, tripId, payload }: { db: DatabaseSync; tripId: string; payload: RetryPayload }): void {
+    const view = readTrip(tx, tripId)
+    const source = view?.memory.sources.find(item => item.id === payload.sourceId)
+    if (!view || !source) throw new TripError(404, 'NOT_FOUND', 'Source not found.')
+    const refuse = (message: string): never => { throw new TripError(409, 'IMPORT_NOT_RETRYABLE', message) }
+    const window = currentWindow(tx, view)
+    if (!window) refuse('Collection is not on, so nothing can be re-analyzed.')
+    const stored = tx.prepare('SELECT 1 FROM memory_sources WHERE trip_id = ? AND source_id = ?').get(tripId, source.id)
+    if (!stored || !inScope(view, window!, source)) refuse('This message is outside the range being collected.')
+    const status = source.importState?.status
+    if (status !== 'failed' && status !== 'cancelled') refuse('This message was already imported or is being imported.')
+    const running = tx.prepare(`SELECT 1 FROM job_queue WHERE trip_id = ? AND kind = 'retry_import' AND status IN ('queued', 'running')
+      AND json_extract(payload, '$.sourceId') = ?`).get(tripId, source.id)
+    if (running) refuse('This message is already being re-analyzed.')
+  }
+
+  async function ingestMessage(tripId: string, { source: incoming, media }: IncomingShare): Promise<JobRef | null> {
+    if (!canImport || !queue.has('ingest')) return null
+    const source = cleanSource(incoming)
+    if (!source.id || !source.authorId || !Number.isFinite(Date.parse(source.at))) return null
+    return transaction(db, () => {
+      const view = readTrip(db, tripId)
+      if (!view) return null
+      const earlier = view.memory.sources.find(item => item.id === source.id)
+      if (earlier) return earlier.importState ? { jobId: earlier.importState.jobId } : null
+      const window = currentWindow(db, view)
+      if (!window || !inScope(view, window, source)) return null
+      const { jobId } = queue.enqueue<IngestPayload>({
+        tripId, memberId: source.authorId, kind: 'ingest', payload: { sourceId: source.id, epoch: view.epoch }, key: 'ingest:' + source.id,
+      })
+      view.memory.sources.push({ ...source, importState: { status: 'queued', jobId } })
+      saveTrip(db, view)
+      db.prepare('INSERT INTO memory_sources (trip_id, source_id, epoch, media) VALUES (?, ?, ?, ?)')
+        .run(tripId, source.id, view.epoch, JSON.stringify(media.slice(0, maxMedia)))
+      return { jobId }
+    })
+  }
+
+  async function searchPlaces(actor: Actor, tripId: string, query: string): Promise<Place[]> {
+    memberTrip(db, tripId, actor.memberId)
+    if (!adapters.places) throw new TripError(422, 'UNSUPPORTED_COMMAND', 'Place search is not available on this server.')
+    const text = query.trim()
+    if (text.length > 200) throw new TripError(422, 'INVALID_INPUT', 'Search for something shorter.')
+    if (!text) return []
+    try {
+      const places = await adapters.places(recordProviderAttempts(db)(tripId, null)).searchPlaces(tripId, text)
+      rememberPlaces(db, tripId, places)
+      return places
+    } catch (error) {
+      if (error instanceof ProviderError) throw new TripError(502, 'UPSTREAM_UNAVAILABLE', 'The map service could not answer. Try again.')
+      throw error
+    }
+  }
+
+  async function onMessage(channelId: string, source: Source, media: ScopedSource['media']): Promise<JobRef | null> {
+    const row = db.prepare('SELECT id FROM trips WHERE channel_id = ?').get(channelId)
+    return row ? ingestMessage(String(row.id), { source, media }) : null
+  }
+
+  return {
+    register() {
+      const deps = { db, queue, adapters }
+      if (canImport) {
+        queue.register('ingest', ingestHandler(deps))
+        queue.register('retry_import', retryHandler(deps, assertRetryable))
+      }
+      if (adapters.model) queue.register('summarize', summarizeHandler(deps))
+    },
+    ingestMessage,
+    searchPlaces,
+    port: { onMessage, searchPlaces },
+    canSearch: Boolean(adapters.places),
+  }
+}

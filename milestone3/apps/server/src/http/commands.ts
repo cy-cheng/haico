@@ -40,7 +40,24 @@ function memoryEdit(value: unknown): MemoryEdit {
     case 'vote_option':
       only(edit, ['kind', 'summaryId', 'pollId', 'optionId'])
       return { kind: edit.kind, summaryId: string(edit.summaryId, 'summaryId'), pollId: string(edit.pollId, 'pollId'), optionId: edit.optionId === null ? null : string(edit.optionId, 'optionId') }
-    default: throw new TripError(422, 'UNSUPPORTED_COMMAND', 'This memory edit is not available in the local preview.')
+    case 'resolve':
+      only(edit, ['kind', 'candidateId', 'placeId'])
+      return { kind: edit.kind, candidateId: string(edit.candidateId, 'candidateId'), placeId: string(edit.placeId, 'placeId') }
+    case 'exclude':
+      only(edit, ['kind', 'candidateId'])
+      return { kind: edit.kind, candidateId: string(edit.candidateId, 'candidateId') }
+    case 'add_place':
+      only(edit, ['kind', 'label', 'url', 'placeId'])
+      return { kind: edit.kind, label: string(edit.label, 'label', 120),
+        ...('url' in edit && { url: string(edit.url, 'url', 2000) }), ...('placeId' in edit && { placeId: string(edit.placeId, 'placeId') }) }
+    case 'preference':
+      only(edit, ['kind', 'preferenceId', 'text', 'confirmed'])
+      if (typeof edit.confirmed !== 'boolean') invalid('Invalid confirmed.')
+      return { kind: edit.kind, preferenceId: string(edit.preferenceId, 'preferenceId'), text: string(edit.text, 'text', 500), confirmed: edit.confirmed }
+    case 'edit_note':
+      only(edit, ['kind', 'summaryId', 'noteId', 'text'])
+      return { kind: edit.kind, summaryId: string(edit.summaryId, 'summaryId'), noteId: string(edit.noteId, 'noteId'), text: string(edit.text, 'text', 400) }
+    default: throw new TripError(422, 'UNSUPPORTED_COMMAND', 'This memory edit is not available.')
   }
 }
 
@@ -57,9 +74,22 @@ function instant(value: unknown, field: string): string {
   return time
 }
 
-function manualChange(value: unknown): ManualChange {
+// What this server can do beyond the local itinerary edits. `routes` is on when a Routes provider is configured.
+export type CommandFeatures = { routes?: boolean }
+
+function manualChange(value: unknown, features: CommandFeatures): ManualChange {
   const change = record(value)
   switch (change.kind) {
+    case 'reorder': {
+      only(change, ['kind', 'date', 'stopIds'])
+      if (!Array.isArray(change.stopIds) || !change.stopIds.length || change.stopIds.length > 64) invalid('List the stops in their new order.')
+      return { kind: change.kind, date: tripDate(change.date), stopIds: change.stopIds.map(id => string(id, 'stopId')) }
+    }
+    case 'choose_route':
+      if (!features.routes) throw new TripError(422, 'UNSUPPORTED_COMMAND', 'Route choices are not available on this server.')
+      only(change, ['kind', 'fromStopId', 'toStopId', 'optionId'])
+      return { kind: change.kind, fromStopId: string(change.fromStopId, 'fromStopId'), toStopId: string(change.toStopId, 'toStopId'),
+        optionId: string(change.optionId, 'optionId') }
     case 'retime_day':
       only(change, ['kind', 'date', 'departAt'])
       return { kind: change.kind, date: tripDate(change.date), departAt: instant(change.departAt, 'departAt') }
@@ -99,12 +129,12 @@ function planContext(value: unknown): PlanContext {
 
 type PlanCommand = Extract<Command, { kind: 'plan' }>
 
-function plan(cmd: Record<string, unknown>): PlanCommand | ManualPlanCommand {
+function plan(cmd: Record<string, unknown>, features: CommandFeatures): PlanCommand | ManualPlanCommand {
   only(cmd, ['kind', 'base', 'request', 'replacesProposalId'])
   const base = record(cmd.base)
   only(base, ['planVersion', 'memoryRevision'])
   const request = record(cmd.request)
-  if (request.kind === 'manual') return manualPlan(cmd)
+  if (request.kind === 'manual') return manualPlan(cmd, features)
   if (request.kind !== 'draft' && request.kind !== 'revise') invalid('Unknown plan request.')
   only(request, ['kind', 'instruction', 'context'])
   if (request.kind === 'revise' && !('instruction' in request)) invalid('Describe the change to make.')
@@ -119,7 +149,7 @@ function plan(cmd: Record<string, unknown>): PlanCommand | ManualPlanCommand {
   }
 }
 
-function manualPlan(cmd: Record<string, unknown>): ManualPlanCommand {
+function manualPlan(cmd: Record<string, unknown>, features: CommandFeatures): ManualPlanCommand {
   const base = record(cmd.base)
   const request = record(cmd.request)
   only(request, ['kind', 'changes'])
@@ -128,7 +158,7 @@ function manualPlan(cmd: Record<string, unknown>): ManualPlanCommand {
   }
   return {
     kind: 'plan', base: { planVersion: number(base.planVersion, 'planVersion'), memoryRevision: number(base.memoryRevision, 'memoryRevision') },
-    request: { kind: 'manual', changes: request.changes.map(manualChange) },
+    request: { kind: 'manual', changes: request.changes.map(change => manualChange(change, features)) },
     ...('replacesProposalId' in cmd && { replacesProposalId: string(cmd.replacesProposalId, 'replacesProposalId') }),
   }
 }
@@ -159,11 +189,11 @@ function range(value: unknown): SummaryRange {
   return invalid('Choose a summary range.')
 }
 
-export function readCommand(value: unknown): Command | ManualPlanCommand {
+export function readCommand(value: unknown, features: CommandFeatures = {}): Command | ManualPlanCommand {
   const cmd = record(value)
   switch (cmd.kind) {
     case 'plan':
-      return plan(cmd)
+      return plan(cmd, features)
     case 'collect':
       only(cmd, ['kind', 'scope'])
       return { kind: cmd.kind, scope: scope(cmd.scope) }

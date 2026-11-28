@@ -6,6 +6,7 @@ export type ProviderOperation =
   | { provider: 'openrouter' | 'anthropic'; operation: ModelOperation; requestedModel: string }
   | { provider: 'whisper'; operation: 'transcribe'; requestedModel: string; sourceId: string }
   | { provider: 'google_places'; operation: 'search' | 'facts' }
+  | { provider: 'google_routes'; operation: 'compute' }
 
 export type Failure = 'transport' | 'timeout' | 'http' | 'invalid_response' | 'refused' | 'incomplete'
   | 'missing_audio' | 'unsupported_audio' | 'no_speech'

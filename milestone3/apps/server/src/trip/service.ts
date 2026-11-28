@@ -124,7 +124,7 @@ export function createTripService({ db, queue, channelAccess }: TripServiceDeps)
       if (['plan', 'summarize', 'retry_import', 'answer'].includes(command.kind)) {
         return background(actor.memberId, tripId, command as BackgroundCommand, key, discordSource)
       }
-      return runCommand(db, tripId, actor.memberId, key, command as SyncCommand)
+      return runCommand(db, tripId, actor.memberId, key, command as SyncCommand, queue)
     }) as LocalTripPort['run'],
     // Not implemented here: searchPlaces, routeOptions and onMessage belong to later work packages.
   } as LocalTripPort

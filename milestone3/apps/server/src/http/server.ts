@@ -1,15 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite'
 import Fastify from 'fastify'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import type { Actor, MobileSession } from '@waymark/contracts'
+import type { Actor, MobileSession, TripPort } from '@waymark/contracts'
 import { allowAnyChannel, authorizeUrl, channelCheckUnavailable, discordChannelAccess, discordIdentity, type ChannelAccess } from '../auth/discord.js'
 import {
   beginLogin, consumeLogin, exchangeCode, findMember, issueCode, revokeSession, sessionMember, signingSecret, upsertUser,
 } from '../auth/store.js'
 import { localConfig, type ServerConfig } from '../config.js'
 import { JobQueue } from '../jobs/queue.js'
+import type { MemoryService } from '../memory/index.js'
 import { toCalendar } from '../review/calendar.js'
 import { getAccepted, memberTrip, TripError } from '../review/service.js'
+import { readModes, type RouteService } from '../routes/service.js'
 import { verifyCalendarLink } from '../trip/calendar-link.js'
 import { readNewTrip } from '../trip/lifecycle.js'
 import { createTripService, type LocalTripPort } from '../trip/service.js'
@@ -31,10 +33,18 @@ export type ServerDeps = {
   demoSessions?: ReadonlyMap<string, DemoSession>
   // Where background jobs are stored. The caller registers handlers on it and starts its worker.
   queue?: JobQueue
+  // Serves GET /trips/{t}/routes and lets plan/manual accept choose_route. Without it both stay unavailable.
+  routes?: RouteService
+  // Place search and message ingestion. Without it the places route answers 422 UNSUPPORTED_COMMAND.
+  memory?: MemoryService
   now?: () => number
 }
 
-export type WaymarkServer = { app: FastifyInstance; queue: JobQueue; trips: LocalTripPort; config: ServerConfig }
+export type WaymarkServer = {
+  app: FastifyInstance; queue: JobQueue; config: ServerConfig
+  // `onMessage` and `searchPlaces` are present when a memory service was passed in.
+  trips: LocalTripPort & Partial<Pick<TripPort, 'onMessage' | 'searchPlaces'>>
+}
 
 const loopbackOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/
 
@@ -75,7 +85,7 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   const queue = deps.queue ?? new JobQueue(db, { now })
   const channelAccess = deps.channelAccess ?? (config.devSessions ? allowAnyChannel
     : config.discord.botToken ? discordChannelAccess(config.discord.botToken, http) : channelCheckUnavailable)
-  const trips = createTripService({ db, queue, channelAccess })
+  const trips: WaymarkServer['trips'] = Object.assign(createTripService({ db, queue, channelAccess }), deps.memory?.port)
   const secret = signingSecret(db, config.signingSecret)
   const redirectUri = config.publicUrl + '/api/v1/auth/discord/callback'
   const secure = new URL(config.publicUrl).protocol === 'https:'
@@ -220,11 +230,19 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     trips.proposal(actor(req), req.params.id, req.params.proposal))
   app.get<{ Params: { id: string; job: string } }>(api + '/trips/:id/jobs/:job', async req =>
     trips.job(actor(req), req.params.id, req.params.job))
+  app.get<{ Params: { id: string }; Querystring: { q?: string } }>(api + '/trips/:id/places/search', async req => {
+    const who = actor(req)
+    if (!deps.memory) {
+      await trips.view(who, req.params.id)
+      throw new TripError(422, 'UNSUPPORTED_COMMAND', 'Place search is not available on this server.')
+    }
+    return deps.memory.searchPlaces(who, req.params.id, typeof req.query.q === 'string' ? req.query.q : '')
+  })
   app.post<{ Params: { id: string } }>(api + '/trips/:id/commands', async (req, reply) => {
     const who = actor(req)
     await trips.view(who, req.params.id)
     const key = idempotencyKey(req)
-    const command = readCommand(req.body)
+    const command = readCommand(req.body, { routes: Boolean(deps.routes) })
     const result = await trips.run(who, req.params.id, command as never, key)
     return 'jobId' in result ? reply.code(202).send(result) : result
   })
@@ -236,6 +254,17 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     const plan = getAccepted(db, view, Number(req.query.version))
     return reply.type('text/calendar; charset=utf-8').send(toCalendar(view, plan))
   })
+
+  if (deps.routes) {
+    const routeService = deps.routes
+    app.get<{ Params: { id: string }; Querystring: { version?: string; from?: string; to?: string; modes?: string } }>(api + '/trips/:id/routes', async req => {
+      const view = memberTrip(db, req.params.id, memberId(req))
+      const { version, from, to } = req.query
+      if (!/^[1-9]\d*$/.test(version ?? '') || !Number.isSafeInteger(Number(version))) throw new TripError(422, 'INVALID_INPUT', 'Choose an accepted version.')
+      if (!from || !to || from.length > 200 || to.length > 200) throw new TripError(422, 'INVALID_INPUT', 'Send the from and to stop IDs.')
+      return routeService.options(view, Number(version), from, to, readModes(req.query.modes))
+    })
+  }
 
   // ---- Public pages: no session needed, and nothing about a trip is revealed ----
   const openLink = async (req: FastifyRequest<{ Params: { id: string; proposal?: string }; Querystring: Record<string, string> }>, reply: FastifyReply) => {

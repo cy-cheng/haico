@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AsyncCommand, Job, JobRef, PlanRequest, Proposal, TripView } from '@waymark/contracts'
+import { findRouteOption } from '../routes/store.js'
 import { manualDifferences } from './manual-differences.js'
 import { manualPreview } from './manual.js'
 import { pendingProposal, requireBase, runOperation, storeProposal, TripError } from './service.js'
@@ -20,7 +21,9 @@ function createProposal(
 ): Proposal {
   if (!view.accepted) throw new TripError(422, 'INFEASIBLE', 'An accepted itinerary is needed for a manual change.')
   const accepted = view.accepted.itinerary
-  const { preview } = manualPreview(view, replaced?.preview ?? accepted, command.request.changes)
+  const { preview } = manualPreview(view, replaced?.preview ?? accepted, command.request.changes, {
+    planVersion: view.accepted.version, routeOption: id => findRouteOption(db, view.trip.id, id),
+  })
   const { differences, sourceIds } = manualDifferences(view, accepted, preview)
   const proposal: Proposal = {
     id: randomUUID(), status: 'pending', base: command.base, preview, differences, warnings: replaced?.warnings ?? [],

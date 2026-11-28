@@ -1,0 +1,246 @@
+import { randomUUID } from 'node:crypto'
+import type { DatabaseSync } from 'node:sqlite'
+import type {
+  AsyncCommand, GenerationInput, Itinerary, MemorySnapshot, ModelPort, Outcome, PlaceFacts, PlanningOption, PlanRequest, Proposal, RoutesPort,
+} from '@waymark/contracts'
+import { readTrip, saveTrip } from '../db/index.js'
+import { JobFailure, type JobContext, type JobHandler, type JobQueue } from '../jobs/index.js'
+import { generateValidated, ProviderError } from '../model/index.js'
+import { manualDifferences } from '../review/manual-differences.js'
+import { memberTrip, pendingProposal, requireBase, storeProposal, TripError } from '../review/service.js'
+import { collectFacts } from './facts.js'
+import { instruction, renderInput } from './prompt.js'
+import { outputSchema } from './schema.js'
+import { localDate, tripDates, validInstant } from './time.js'
+import { estimateTravel } from './travel.js'
+import { createPlanValidator, type Planned } from './validate.js'
+
+type PlanCommand = Omit<Extract<AsyncCommand, { kind: 'plan' }>, 'request'> & {
+  request: Extract<PlanRequest, { kind: 'draft' | 'revise' }>
+}
+type AnswerCommand = Extract<AsyncCommand, { kind: 'answer' }>
+type Meta = { requestSourceId: string | null }
+type Clarify = Extract<Outcome, { kind: 'clarify' }>
+
+// What one planning job calls out to. Built per job so usage lands on that trip and job (W2's recordProviderAttempts
+// supplies the `observe` passed to each adapter).
+export type PlannerServices = {
+  model: ModelPort
+  // Opening hours, `MemoryPort.facts`. Without it hours are neither shown to the model nor checked.
+  facts?: (placeId: string, date: string, timezone: string) => Promise<PlaceFacts>
+  // Estimates the travel time of the legs a plan creates. Optional.
+  routes?: RoutesPort
+}
+
+export type PlannerDeps = {
+  db: DatabaseSync
+  services: PlannerServices | ((job: { tripId: string; jobId: string; kind: string }) => PlannerServices)
+  // `MemoryPort.snapshot`. Defaults to the memory stored with the trip.
+  snapshot?: (tripId: string) => Promise<MemorySnapshot>
+  // The queue's own retry stays off: generateValidated already retries once and repairs once.
+  timeoutMs?: number
+}
+
+function invalid(message: string): never {
+  throw new TripError(422, 'INVALID_INPUT', message)
+}
+
+// Runs inside the enqueue transaction, so a bad context never becomes a job.
+function validatePlan(db: DatabaseSync, tripId: string, command: PlanCommand): void {
+  const context = command.request.context
+  if (!context) return
+  const view = readTrip(db, tripId)
+  if (!view) throw new TripError(404, 'NOT_FOUND', 'Trip not found.')
+  if (!tripDates(view.trip.firstDate, view.trip.lastDate).includes(context.date)) invalid('The date is not a day of this trip.')
+  const window = context.window
+  if (window) {
+    if (!validInstant(window.start) || !validInstant(window.end) || Date.parse(window.start) >= Date.parse(window.end)
+      || localDate(window.start, view.trip.timezone) !== context.date || localDate(window.end, view.trip.timezone) !== context.date) {
+      invalid('The window must start before it ends, and both times must fall on the chosen date in the trip time zone.')
+    }
+  }
+  const selected = context.selectedOption
+  if (selected) {
+    const summary = view.memory.summaries.find(item => item.id === selected.summaryId)
+    const poll = summary?.poll?.id === selected.pollId ? summary.poll : undefined
+    const option = poll?.options.find(item => item.id === selected.optionId)
+    if (!option) invalid('The selected option does not belong to that summary and poll.')
+  }
+}
+
+type JobRow = { kind: string; payload: unknown; meta: Meta; result: unknown }
+
+function readJob(db: DatabaseSync, tripId: string, jobId: string): JobRow | null {
+  const row = db.prepare('SELECT kind, payload, meta, status, result FROM job_queue WHERE trip_id = ? AND id = ?').get(tripId, jobId)
+  if (!row) return null
+  return {
+    kind: String(row.kind), payload: JSON.parse(String(row.payload)), meta: JSON.parse(String(row.meta)),
+    result: row.status === 'succeeded' && row.result ? JSON.parse(String(row.result)) : null,
+  }
+}
+
+// The question a plan job asked, the plan it belongs to, and what the member chose. Refuses anything that is not a
+// pending clarification of this trip, an option that is not one of its options, and a plan that is no longer current.
+function resolveAnswer(db: DatabaseSync, tripId: string, answer: AnswerCommand) {
+  const original = readJob(db, tripId, answer.jobId)
+  if (!original) throw new TripError(404, 'NOT_FOUND', 'Job not found.')
+  const clarify = original.result as Outcome | null
+  if ((original.kind !== 'plan.draft' && original.kind !== 'plan.revise') || clarify?.kind !== 'clarify') {
+    invalid('That job did not ask a question.')
+  }
+  let option: PlanningOption | undefined
+  if (answer.optionId !== undefined) {
+    option = clarify.options?.find(item => item.id === answer.optionId)
+    if (!option) invalid('That option does not belong to the question.')
+  }
+  const root = original.payload as PlanCommand
+  const view = readTrip(db, tripId)
+  if (!view) throw new TripError(404, 'NOT_FOUND', 'Trip not found.')
+  requireBase(view, root.base)
+  return { root, clarify, option, rootSourceId: original.meta.requestSourceId }
+}
+
+export function createPlannerHandlers(deps: PlannerDeps): {
+  'plan.draft': JobHandler<PlanCommand, Meta>
+  'plan.revise': JobHandler<PlanCommand, Meta>
+  answer: JobHandler<AnswerCommand, Meta>
+} {
+  const { db } = deps
+  const common = { maxAttempts: 1, timeoutMs: deps.timeoutMs ?? 200_000 }
+  const plan: JobHandler<PlanCommand, Meta> = {
+    ...common,
+    validate: ({ db: handle, tripId, payload }) => validatePlan(handle, tripId, payload),
+    run: ctx => execute(ctx, ctx.job.payload, null),
+  }
+  return {
+    'plan.draft': plan,
+    'plan.revise': plan,
+    answer: {
+      ...common,
+      validate: ({ db: handle, tripId, payload }) => void resolveAnswer(handle, tripId, payload),
+      run: ctx => {
+        const { root, clarify, option, rootSourceId } = resolveAnswer(db, ctx.job.tripId, ctx.job.payload)
+        return execute(ctx, root, { clarify, option, rootSourceId })
+      },
+    },
+  }
+
+  async function execute(
+    ctx: JobContext<PlanCommand | AnswerCommand, Meta>, command: PlanCommand,
+    answer: { clarify: Clarify; option: PlanningOption | undefined; rootSourceId: string | null } | null,
+  ): Promise<Outcome> {
+    const { job, signal } = ctx
+    const view = memberTrip(db, job.tripId, job.memberId)
+    requireBase(view, command.base)
+    const editing = command.replacesProposalId ? pendingProposal(db, view, command.replacesProposalId) : undefined
+    if (editing) requireBase(view, editing.base)
+    const start: Itinerary | null = editing?.preview ?? view.accepted?.itinerary ?? null
+    if (command.request.kind === 'revise' && !start) {
+      throw new TripError(422, 'INFEASIBLE', 'There is no itinerary to revise yet. Ask for a first plan instead.')
+    }
+    const memory = deps.snapshot ? await deps.snapshot(job.tripId) : view.memory
+    if (memory.revision !== command.base.memoryRevision) {
+      throw new JobFailure('STALE_BASE', 'Refresh this trip and review the new version.',
+        { current: { planVersion: view.accepted?.version ?? 0, memoryRevision: memory.revision } })
+    }
+    const planned = { ...view, memory }
+
+    const context = command.request.context
+    const dates = context ? [context.date] : tripDates(view.trip.firstDate, view.trip.lastDate)
+    const services = typeof deps.services === 'function' ? deps.services({ tripId: job.tripId, jobId: job.id, kind: job.kind }) : deps.services
+    const facts = await collectFacts(planned, dates, services.facts, signal)
+    signal.throwIfAborted()
+
+    const input = generationInput(planned, command, job.meta.requestSourceId, answer, editing)
+    const validator = createPlanValidator({
+      view: planned, base: start, request: command.request, facts, sourceIds: new Set(memory.sources.map(source => source.id)),
+      allowClarify: answer === null && !context?.selectedOption,
+    })
+    let result: Planned
+    try {
+      result = (await generateValidated({
+        model: services.model, validate: validator,
+        input: {
+          task: command.request.kind, instruction, jsonSchema: outputSchema,
+          text: renderInput(input, start, planned, facts, dates),
+        },
+      })).value
+    } catch (error) {
+      if (!(error instanceof ProviderError)) throw error
+      const issues = validator.lastIssues()
+      if (error.reason === 'invalid_response' && issues.length > 0 && issues.every(issue => issue.conflict)) {
+        throw new JobFailure('INFEASIBLE', 'That cannot be scheduled: ' + issues.map(issue => issue.message).join(' '))
+      }
+      throw new JobFailure('UPSTREAM_UNAVAILABLE', error.reason === 'invalid_response'
+        ? 'The planning model did not return a valid plan, even after one correction. Try again.'
+        : 'The planning model is unavailable right now. Try again.')
+    }
+    signal.throwIfAborted()
+
+    if (result.kind === 'infeasible') throw new JobFailure('INFEASIBLE', result.reason)
+    if (result.kind === 'clarify') {
+      const clarify: Clarify = { kind: 'clarify', question: result.question, ...(result.options.length > 0 && { options: result.options }) }
+      return ctx.commit(() => clarify)
+    }
+
+    const travelWarnings = await estimateTravel(planned, start, result.preview, services.routes, signal)
+    const warnings = [...result.warnings, ...travelWarnings]
+    return ctx.commit((): Outcome => {
+      // The trip may have moved on while the model was thinking. Check again with the write.
+      const current = memberTrip(db, job.tripId, job.memberId)
+      requireBase(current, command.base)
+      const replaced = command.replacesProposalId ? pendingProposal(db, current, command.replacesProposalId) : undefined
+      if (replaced) requireBase(current, replaced.base)
+      const accepted = current.accepted?.itinerary ?? withoutStops(result.preview)
+      const { differences, sourceIds } = manualDifferences(current, accepted, result.preview)
+      const proposal: Proposal = {
+        id: randomUUID(), status: 'pending', base: command.base, preview: result.preview, differences, warnings,
+        sourceIds: [...new Set([...result.sourceIds, ...sourceIds, ...(answer?.rootSourceId ? [answer.rootSourceId] : []),
+          ...(job.meta.requestSourceId ? [job.meta.requestSourceId] : [])])],
+      }
+      storeProposal(db, job.tripId, proposal)
+      if (replaced) {
+        storeProposal(db, job.tripId, { ...replaced, status: 'stale' })
+        current.pending = current.pending.filter(other => other.id !== replaced.id)
+      }
+      current.pending.push(proposal)
+      saveTrip(db, current)
+      return { kind: 'proposal', proposalId: proposal.id }
+    })
+  }
+}
+
+function withoutStops(itinerary: Itinerary): Itinerary {
+  return { days: itinerary.days.map(day => ({ date: day.date, departAt: day.departAt, stops: [], legs: [], split: null })) }
+}
+
+// B-2: the input is fixed from the trip as it is now. A chosen poll option or a clarification answer travels in `answers`.
+function generationInput(
+  view: ReturnType<typeof memberTrip>, command: PlanCommand, requestSourceId: string | null,
+  answer: { clarify: Clarify; option: PlanningOption | undefined; rootSourceId: string | null } | null, editing: Proposal | undefined,
+): GenerationInput {
+  const sources = view.memory.sources
+  const own = sources.find(source => source.id === requestSourceId)
+  const answers: GenerationInput['answers'] = []
+  const selected = command.request.context?.selectedOption
+  if (answer) {
+    if (own) answers.push({ ...own, ...(answer.option && { selectedOption: answer.option }) })
+  } else if (selected && own) {
+    const summary = view.memory.summaries.find(item => item.id === selected.summaryId)
+    const option = summary?.poll?.options.find(item => item.id === selected.optionId)
+    if (option) {
+      answers.push({ ...own, selectedOption: { id: option.id, label: option.label, sourceIds: [...new Set(summary!.notes.flatMap(note => note.sourceIds))] } })
+    }
+  }
+  return {
+    trip: view.trip, members: view.members, memory: view.memory, accepted: view.accepted, request: command.request,
+    requestSourceId: (answer ? answer.rootSourceId : requestSourceId) ?? '', editing: editing ?? null, answers,
+  }
+}
+
+export function registerPlanner(queue: JobQueue, deps: PlannerDeps): void {
+  const handlers = createPlannerHandlers(deps)
+  queue.register('plan.draft', handlers['plan.draft'])
+  queue.register('plan.revise', handlers['plan.revise'])
+  queue.register('answer', handlers.answer)
+}

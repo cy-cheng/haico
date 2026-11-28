@@ -155,7 +155,7 @@ test('the command boundary validates nested manual inputs before recording a job
     assert.equal(result.statusCode, 422, result.body)
     assert.equal(result.json().error.code, 'INVALID_INPUT')
   }
-  for (const request of [{ kind: 'draft' }, { kind: 'manual', changes: [{ kind: 'reorder' }] }]) {
+  for (const request of [{ kind: 'draft' }, { kind: 'manual', changes: [{ kind: 'split' }] }]) {
     const result = await api.post({ ...valid, request }, 'unsupported')
     assert.equal(result.statusCode, 422)
     assert.equal(result.json().error.code, 'UNSUPPORTED_COMMAND')

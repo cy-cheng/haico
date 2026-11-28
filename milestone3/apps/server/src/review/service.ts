@@ -1,6 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { AcceptedPlan, ApiError, Base, Command, JobRef, MemoryEdit, Proposal, SyncCommand, TripView } from '@waymark/contracts'
+import type { AcceptedPlan, ApiError, Base, Command, JobRef, Proposal, SyncCommand, TripView } from '@waymark/contracts'
 import { migrate, readTrip, saveTrip, transaction } from '../db/index.js'
+import { pauseCollection, startCollection, type JobCanceller } from '../memory/collect.js'
+import { applyMemoryEdit } from '../memory/edit.js'
 
 export class TripError extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly current?: Base) {
@@ -86,7 +88,7 @@ export function requireBase(view: TripView, expected: Base): void {
   if (expected.planVersion !== current.planVersion || expected.memoryRevision !== current.memoryRevision) stale(view)
 }
 
-function closeOutdatedProposals(db: DatabaseSync, view: TripView, appliedId?: string): void {
+export function closeOutdatedProposals(db: DatabaseSync, view: TripView, appliedId?: string): void {
   const current = base(view)
   view.pending = view.pending.filter(proposal => {
     if (proposal.id === appliedId) return false
@@ -115,37 +117,6 @@ function decide(db: DatabaseSync, view: TripView, id: string, action: 'apply' | 
     view.pending = view.pending.filter(other => other.id !== id)
   }
   storeProposal(db, view.trip.id, { ...proposal, status: action === 'apply' ? 'accepted' : 'rejected' })
-}
-
-function editCandidate(view: TripView, memberId: string, revision: number, edit: MemoryEdit): void {
-  if (view.memory.revision !== revision) stale(view)
-  if (edit.kind === 'vote_option') {
-    const poll = view.memory.summaries.find(summary => summary.id === edit.summaryId)?.poll
-    if (!poll || poll.id !== edit.pollId || (edit.optionId !== null && !poll.options.some(option => option.id === edit.optionId))) {
-      throw new TripError(422, 'INVALID_INPUT', 'Unknown poll or option.')
-    }
-    const changed = poll.options.some(option => option.voterIds.includes(memberId) !== (option.id === edit.optionId))
-    if (!changed) return
-    for (const option of poll.options) {
-      option.voterIds = option.voterIds.filter(voter => voter !== memberId)
-      if (option.id === edit.optionId) option.voterIds.push(memberId)
-    }
-  } else if (edit.kind === 'vote' || edit.kind === 'set_candidate_note') {
-    const candidate = view.memory.candidates.find(item => item.id === edit.candidateId)
-    if (!candidate) throw new TripError(404, 'NOT_FOUND', 'Candidate not found.')
-    if (edit.kind === 'vote') {
-      if ((candidate.votes.find(vote => vote.memberId === memberId)?.value ?? null) === edit.value) return
-      candidate.votes = candidate.votes.filter(vote => vote.memberId !== memberId)
-      if (edit.value !== null) candidate.votes.push({ memberId, value: edit.value })
-    } else {
-      if ((candidate.notes?.find(note => note.memberId === memberId)?.text ?? null) === edit.text) return
-      candidate.notes = (candidate.notes ?? []).filter(note => note.memberId !== memberId)
-      if (edit.text !== null) candidate.notes.push({ memberId, text: edit.text })
-    }
-  } else {
-    throw new TripError(422, 'UNSUPPORTED_COMMAND', 'This memory edit is not available in the local preview.')
-  }
-  view.memory.revision += 1
 }
 
 // Callers pass validated commands. Normalized JSON makes retries insensitive to field order.
@@ -177,7 +148,10 @@ export function runOperation<T extends TripView | JobRef>(
   }) as T
 }
 
-export function runCommand(db: DatabaseSync, tripId: string, memberId: string, key: string, command: SyncCommand): TripView {
+// `queue` lets pause and collect cancel the unfinished import jobs inside the same transaction as the state change.
+export function runCommand(
+  db: DatabaseSync, tripId: string, memberId: string, key: string, command: SyncCommand, queue?: JobCanceller,
+): TripView {
   return runOperation(db, tripId, memberId, key, command, view => {
     switch (command.kind) {
       case 'decide': decide(db, view, command.proposalId, command.action); break
@@ -192,10 +166,13 @@ export function runCommand(db: DatabaseSync, tripId: string, memberId: string, k
         break
       }
       case 'pause':
-        view.collection = 'paused'
+        pauseCollection(view, queue)
+        break
+      case 'collect':
+        startCollection(db, view, command.scope, queue)
         break
       case 'edit_memory':
-        editCandidate(view, memberId, command.memoryRevision, command.edit)
+        applyMemoryEdit(db, view, memberId, command.memoryRevision, command.edit)
         if (view.memory.revision !== command.memoryRevision) closeOutdatedProposals(db, view)
         break
       default:

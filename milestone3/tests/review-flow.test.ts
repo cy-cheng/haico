@@ -186,14 +186,33 @@ test('Keep original closes the proposal and leaves the current version intact', 
   await assert.rejects(alex.calendar(demo, 2), apiError(404))
 })
 
-test('a member vote makes a proposal from the previous memory revision ineligible for Apply', async t => {
+test('a vote, a candidate note and a direction vote leave a pending proposal reviewable', async t => {
   const { alex, mia } = start(t)
   const vote = await mia.command(demo, {
     kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'vote', candidateId: 'castle', value: 'heart' },
   }, 'mia-heart')
-  assert.equal(vote.memory.revision, 5)
+  assert.equal(vote.memory.revision, 4)
   assert.deepEqual(vote.memory.candidates.find(candidate => candidate.id === 'castle')?.votes, [{ memberId: 'mia', value: 'heart' }])
-  assert.deepEqual(vote.pending, [])
+  const note = await mia.command(demo, {
+    kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'set_candidate_note', candidateId: 'castle', text: 'Morning' },
+  }, 'mia-note')
+  assert.equal(note.memory.revision, 4)
+  const poll = await mia.command(demo, {
+    kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'vote_option', summaryId: 'sum2', pollId: 'poll2', optionId: 'rest' },
+  }, 'mia-rest')
+  assert.equal(poll.memory.revision, 4)
+  assert.deepEqual(poll.pending.map(proposal => proposal.id), ['p7'])
+  assert.equal((await alex.proposal(demo, 'p7')).status, 'pending')
+  assert.equal((await alex.command(demo, apply, 'alex-apply-after-votes')).accepted?.version, 2)
+})
+
+test('a planning-relevant memory change makes a proposal from the previous revision ineligible for Apply', async t => {
+  const { alex, mia } = start(t)
+  const excluded = await mia.command(demo, {
+    kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'exclude', candidateId: 'bamboo' },
+  }, 'mia-exclude')
+  assert.equal(excluded.memory.revision, 5)
+  assert.deepEqual(excluded.pending, [])
   const historical = await alex.proposal(demo, 'p7')
   assert.equal(historical.status, 'stale')
   assert.deepEqual(historical.base, { planVersion: 1, memoryRevision: 4 })
