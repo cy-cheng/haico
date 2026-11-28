@@ -1,4 +1,4 @@
-import type { ManualChange, MemoryEdit, Reaction, SyncCommand } from '@waymark/contracts'
+import type { Command, ManualChange, MemoryEdit, PlanContext, PlanRequest, Reaction, ReadScope, SummaryRange } from '@waymark/contracts'
 import type { ManualPlanCommand } from '../review/manual-jobs.js'
 import { TripError } from '../review/service.js'
 
@@ -78,12 +78,50 @@ function manualChange(value: unknown): ManualChange {
   }
 }
 
-function manualPlan(cmd: Record<string, unknown>): ManualPlanCommand {
+function planContext(value: unknown): PlanContext {
+  const context = record(value)
+  only(context, ['date', 'window', 'selectedOption'])
+  const result: PlanContext = { date: tripDate(context.date) }
+  if ('window' in context) {
+    const window = record(context.window)
+    only(window, ['start', 'end'])
+    result.window = { start: instant(window.start, 'window.start'), end: instant(window.end, 'window.end') }
+  }
+  if ('selectedOption' in context) {
+    const option = record(context.selectedOption)
+    only(option, ['summaryId', 'pollId', 'optionId'])
+    result.selectedOption = {
+      summaryId: string(option.summaryId, 'summaryId'), pollId: string(option.pollId, 'pollId'), optionId: string(option.optionId, 'optionId'),
+    }
+  }
+  return result
+}
+
+type PlanCommand = Extract<Command, { kind: 'plan' }>
+
+function plan(cmd: Record<string, unknown>): PlanCommand | ManualPlanCommand {
   only(cmd, ['kind', 'base', 'request', 'replacesProposalId'])
   const base = record(cmd.base)
   only(base, ['planVersion', 'memoryRevision'])
   const request = record(cmd.request)
-  if (request.kind !== 'manual') throw new TripError(422, 'UNSUPPORTED_COMMAND', 'Choose a manual itinerary change.')
+  if (request.kind === 'manual') return manualPlan(cmd)
+  if (request.kind !== 'draft' && request.kind !== 'revise') invalid('Unknown plan request.')
+  only(request, ['kind', 'instruction', 'context'])
+  if (request.kind === 'revise' && !('instruction' in request)) invalid('Describe the change to make.')
+  const parsed: PlanRequest = request.kind === 'draft'
+    ? { kind: 'draft', ...('instruction' in request && { instruction: string(request.instruction, 'instruction', 2000) }),
+      ...('context' in request && { context: planContext(request.context) }) }
+    : { kind: 'revise', instruction: string(request.instruction, 'instruction', 2000),
+      ...('context' in request && { context: planContext(request.context) }) }
+  return {
+    kind: 'plan', base: { planVersion: number(base.planVersion, 'planVersion'), memoryRevision: number(base.memoryRevision, 'memoryRevision') },
+    request: parsed, ...('replacesProposalId' in cmd && { replacesProposalId: string(cmd.replacesProposalId, 'replacesProposalId') }),
+  }
+}
+
+function manualPlan(cmd: Record<string, unknown>): ManualPlanCommand {
+  const base = record(cmd.base)
+  const request = record(cmd.request)
   only(request, ['kind', 'changes'])
   if (!Array.isArray(request.changes) || !request.changes.length || request.changes.length > 64) {
     invalid('Supply between 1 and 64 manual changes per request.')
@@ -95,11 +133,53 @@ function manualPlan(cmd: Record<string, unknown>): ManualPlanCommand {
   }
 }
 
-export function readCommand(value: unknown): SyncCommand | ManualPlanCommand {
+function scope(value: unknown): ReadScope {
+  const input = record(value)
+  if (input.mode === 'from_now' || input.mode === 'history') {
+    only(input, ['mode'])
+    return { mode: input.mode }
+  }
+  if (input.mode === 'from_message') {
+    only(input, ['mode', 'messageId'])
+    return { mode: 'from_message', messageId: string(input.messageId, 'messageId') }
+  }
+  return invalid('Choose how far back to read.')
+}
+
+function range(value: unknown): SummaryRange {
+  const input = record(value)
+  if (input.mode === 'all_earlier') {
+    only(input, ['mode'])
+    return { mode: 'all_earlier' }
+  }
+  if (input.mode === 'from_reply' || input.mode === 'from_here') {
+    only(input, ['mode', 'messageId'])
+    return { mode: input.mode, messageId: string(input.messageId, 'messageId') }
+  }
+  return invalid('Choose a summary range.')
+}
+
+export function readCommand(value: unknown): Command | ManualPlanCommand {
   const cmd = record(value)
   switch (cmd.kind) {
     case 'plan':
-      return manualPlan(cmd)
+      return plan(cmd)
+    case 'collect':
+      only(cmd, ['kind', 'scope'])
+      return { kind: cmd.kind, scope: scope(cmd.scope) }
+    case 'summarize':
+      only(cmd, ['kind', 'range'])
+      return { kind: cmd.kind, range: range(cmd.range) }
+    case 'retry_import':
+      only(cmd, ['kind', 'sourceId'])
+      return { kind: cmd.kind, sourceId: string(cmd.sourceId, 'sourceId') }
+    case 'answer': {
+      only(cmd, ['kind', 'jobId', 'text', 'optionId'])
+      const hasText = 'text' in cmd
+      if (hasText === ('optionId' in cmd)) invalid('Answer with text or an option, not both.')
+      const jobId = string(cmd.jobId, 'jobId')
+      return hasText ? { kind: 'answer', jobId, text: string(cmd.text, 'text', 2000) } : { kind: 'answer', jobId, optionId: string(cmd.optionId, 'optionId') }
+    }
     case 'decide':
       only(cmd, ['kind', 'proposalId', 'action'])
       if (cmd.action !== 'apply' && cmd.action !== 'reject') invalid('Choose apply or reject.')

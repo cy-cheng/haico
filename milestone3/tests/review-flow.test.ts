@@ -82,10 +82,15 @@ test('a trip and its calendar are visible only with a current demo session', asy
   assert.equal((await mia.me()).id, 'mia')
   const another = readTrip(db, demo)!
   another.trip = { ...another.trip, id: 'other', channelId: 'other-channel' }
+  another.members = another.members.filter(member => member.id !== 'alex')
   saveTrip(db, another)
+  // Trips are no longer limited to the demo: Alex sees only the ones he belongs to.
   assert.deepEqual((await alex.trips()).map(trip => trip.id), [demo])
-  await assert.rejects(alex.view('other'), apiError(404))
-  await assert.rejects(alex.proposal('other', 'p7'), apiError(404))
+  assert.deepEqual((await mia.trips()).map(trip => trip.id), [demo, 'other'])
+  await assert.rejects(alex.view('other'), apiError(403))
+  await assert.rejects(alex.proposal('other', 'p7'), apiError(403))
+  await assert.rejects(alex.view('missing'), apiError(404))
+  await assert.rejects(alex.proposal('missing', 'p7'), apiError(404))
   const current = readTrip(db, demo)!
   current.members = current.members.filter(member => member.id !== 'alex')
   saveTrip(db, current)

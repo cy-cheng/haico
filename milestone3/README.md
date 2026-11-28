@@ -13,7 +13,7 @@ Commit `5899c21`, tagged `m3-preview-1`, is the current test build. The sections
 - **Discord review cards.** Only the change proposal (#20) and the confirm and Save & finish card (#21) exist, in `apps/server/src/discord/`. Tests drive them through a fake transport.
 - **Provider adapters** (`apps/server/src/model/`, `places/`). An Anthropic model adapter, a Whisper-compatible transcription adapter and a Google Places adapter pass replay tests. None is wired into the server.
 
-**Not implemented yet.** Every other command returns `422 UNSUPPORTED_COMMAND`: model plans (`draft`, `revise`, `answer`), `collect`, `retry_import`, `summarize`, and the memory edits `resolve`, `add_place`, `exclude`, `preference` and `edit_note`. Manual `reorder`, `split` and `choose_route` are also refused. Routes `POST /trips`, `POST /trips/{t}/join`, `GET /trips/{t}/places/search`, `GET /trips/{t}/routes` and `/auth/*` do not exist and answer 404. There is no Discord gateway, login, memory, planner, routes, trip or jobs module, no hosted HTTPS backend, and no deep-link or app-link configuration beyond the `waymark://` scheme. The mobile app connects to the local server with a pasted token and keeps it in memory only.
+**Not implemented yet.** Every other command returns `422 UNSUPPORTED_COMMAND`: model plans (`draft`, `revise`, `answer`), `collect`, `retry_import`, `summarize`, and the memory edits `resolve`, `add_place`, `exclude`, `preference` and `edit_note`. Manual `reorder`, `split` and `choose_route` are also refused. `GET /trips/{t}/places/search` and `GET /trips/{t}/routes` do not exist and answer 404. Since `m3-preview-1` the server also has Discord sign-in (`/api/v1/auth/*`), `POST /trips`, `POST /trips/{t}/join`, trip membership checks for any number of trips, a durable job queue (`apps/server/src/jobs/`, no model handler registered yet), HTTPS trip link pages, `/.well-known/` files, signed calendar links and a Dockerfile. There is still no Discord gateway, memory or planner module, and the app config has no `associatedDomains` or Android intent filters yet. The mobile app connects to the local server with a pasted token and keeps it in memory only.
 
 ## Run the preview
 
@@ -28,7 +28,7 @@ npm run seed:demo
 npm run dev:server
 ```
 
-Keep the server terminal open. It listens on `http://127.0.0.1:3000` (host and port are fixed in `apps/server/src/index.ts`) and prints separate, two-hour demo tokens for Alex and Mia. Each restart issues new tokens. The local preview needs no provider credentials. Public hosting and tunnels are outside this release.
+Keep the server terminal open. It listens on `http://127.0.0.1:3000` by default (set `WAYMARK_HOST` and `WAYMARK_PORT`, or `PORT`, to change it) and prints separate, two-hour demo tokens for Alex and Mia. Each restart issues new tokens. The demo tokens are on by default only for a loopback server without `WAYMARK_PUBLIC_URL`; any other deployment must opt in with `WAYMARK_DEV_SESSIONS=1`. The local preview needs no provider credentials. To host the server for phones, see [deploy/README.md](deploy/README.md).
 
 In another terminal, open the same `milestone3` directory and start the app in a browser.
 
@@ -64,13 +64,22 @@ The command prints the new database path. Stop the previous server and start it 
 WAYMARK_DB_PATH="/absolute/path/printed/by/the/seed" npm run dev:server
 ```
 
-To use a persistent location of your choice, set `WAYMARK_DB_PATH` before both seeding and starting the server. You can also copy `.env.example` to `.env` and set it there. The `seed:demo` and `dev:server` scripts load `.env` from the directory where you run them (`node --env-file-if-exists=.env`). Today `.env.example` contains only the commented, optional `WAYMARK_DB_PATH`. When the model and Discord adapters are wired in, the same file will also list the variables in the next section, each without a value. Keep real keys in `.env`, which Git ignores, and never in `.env.example`.
+To use a persistent location of your choice, set `WAYMARK_DB_PATH` before both seeding and starting the server. You can also copy `.env.example` to `.env` and set it there. The `seed:demo` and `dev:server` scripts load `.env` from the directory where you run them (`node --env-file-if-exists=.env`). `.env.example` lists every variable in the next section with a comment and no value; the ones marked proposed are not read yet. Keep real keys in `.env`, which Git ignores, and never in `.env.example`.
 
 ## Configuration
 
 | Variable | Read by | Status | Purpose |
 |---|---|---|---|
 | `WAYMARK_DB_PATH` | server and `seed:demo` | implemented | SQLite file. Default `data/waymark.sqlite` in the workspace |
+| `WAYMARK_HOST`, `WAYMARK_PORT` (or `PORT`) | server | implemented | Bind address and port. Default `127.0.0.1:3000` |
+| `WAYMARK_PUBLIC_URL` | server | implemented | Public HTTPS origin: OAuth redirect host, base of card links and signed calendar links |
+| `WAYMARK_ALLOWED_ORIGINS` | server | implemented | Extra browser origins for the CORS check. The public origin is always allowed |
+| `WAYMARK_DEV_SESSIONS` | server | implemented | `1` issues the demo tokens and skips Discord channel checks. Default on only for a loopback server without a public URL |
+| `WAYMARK_SIGNING_SECRET` | server | implemented | Optional key for signed calendar links. Otherwise a random key is kept in SQLite |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | server | implemented | Sign in with Discord (`/api/v1/auth/*`) |
+| `DISCORD_BOT_TOKEN` | server | implemented for channel checks | Verifies that a member can read a trip's channel on create and join. The gateway is not wired |
+| `APPLE_TEAM_ID`, `WAYMARK_IOS_BUNDLE_ID`, `WAYMARK_ANDROID_PACKAGE`, `WAYMARK_ANDROID_SHA256_FINGERPRINTS` | server | implemented | Generate `/.well-known/apple-app-site-association` and `assetlinks.json` |
+| `WAYMARK_ANDROID_INSTALL_URL`, `WAYMARK_IOS_INSTALL_URL` | server | implemented | Test-build download links on the trip link page |
 | `EXPO_PUBLIC_API_URL` | mobile app | implemented | Default server address, also the trusted origin for HTTPS trip links. Empty by default |
 | `EXPO_PUBLIC_ALLOW_TEST_SESSION` | mobile app | implemented | `1` shows **Connect to test server**. Always on in development. The `preview` build profile sets it |
 | `OPENROUTER_API_KEY` | server | proposed, not wired | Bearer key for `https://openrouter.ai/api/v1/chat/completions` |
@@ -78,7 +87,6 @@ To use a persistent location of your choice, set `WAYMARK_DB_PATH` before both s
 | `WAYMARK_MODEL_PLANNING` | server | proposed, not wired | OpenRouter model ID for draft and revise |
 | Transcription URL, key and model | server | proposed, owner decision open | A separate Whisper-compatible endpoint (see below) |
 | Google Maps key | server | proposed, not wired | Places and Routes. Names are not fixed yet |
-| Discord bot token, OAuth client ID and secret, public HTTPS origin | server | planned | Gateway, sign-in and card links |
 
 Model IDs live only in environment variables, never in code. The code and tests still contain Claude model IDs (`fixtureModels` in `apps/server/src/model/fixtures.ts`) because they drive offline replays only.
 

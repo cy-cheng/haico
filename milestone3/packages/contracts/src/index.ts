@@ -202,3 +202,12 @@ export interface ModelPort {
 export interface RoutesPort {
   options(fromPlaceId: Id, toPlaceId: Id, departAt: string, modes: Mode[]): Promise<RouteOption[]>
 }
+
+// Additions for B1 (identity, trip lifecycle, jobs). Nothing above this line changed.
+// A short-lived download URL for one accepted version, minted for one member (`{origin}/calendar/{tripId}.ics?...`).
+export type CalendarLink = { url: string; expiresAt: string }
+// Codes the server sends in ApiError['error'].code.
+export type ApiErrorCode =
+  | 'UNAUTHENTICATED' | 'FORBIDDEN' | 'NOT_FOUND' | 'INVALID_INPUT' | 'INFEASIBLE' | 'UNSUPPORTED_COMMAND' | 'INTERNAL'
+  | 'STALE_BASE' | 'ALREADY_DECIDED' | 'KEY_REUSED' | 'IMPORT_NOT_RETRYABLE' | 'UPSTREAM_UNAVAILABLE'
+  | 'CHANNEL_ALREADY_BOUND' | 'CHANNEL_CHECK_UNAVAILABLE' | 'AUTH_NOT_CONFIGURED'

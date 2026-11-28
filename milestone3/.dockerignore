@@ -1,0 +1,10 @@
+**/node_modules
+**/.expo
+**/dist
+data
+*.sqlite*
+.env
+.env.*
+!.env.example
+.git
+evaluation

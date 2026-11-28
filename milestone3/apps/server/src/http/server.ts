@@ -1,33 +1,101 @@
 import type { DatabaseSync } from 'node:sqlite'
 import Fastify from 'fastify'
-import type { FastifyRequest } from 'fastify'
-import { isDemoTrip } from '../db/index.js'
-import { getAccepted, getProposal, memberTrip, runCommand, setupReview, TripError } from '../review/service.js'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import type { Actor, MobileSession } from '@waymark/contracts'
+import { allowAnyChannel, authorizeUrl, channelCheckUnavailable, discordChannelAccess, discordIdentity, type ChannelAccess } from '../auth/discord.js'
+import {
+  beginLogin, consumeLogin, exchangeCode, findMember, issueCode, revokeSession, sessionMember, signingSecret, upsertUser,
+} from '../auth/store.js'
+import { localConfig, type ServerConfig } from '../config.js'
+import { JobQueue } from '../jobs/queue.js'
 import { toCalendar } from '../review/calendar.js'
-import { getJob, runManualJob } from '../review/manual-jobs.js'
+import { getAccepted, memberTrip, TripError } from '../review/service.js'
+import { verifyCalendarLink } from '../trip/calendar-link.js'
+import { readNewTrip } from '../trip/lifecycle.js'
+import { createTripService, type LocalTripPort } from '../trip/service.js'
 import { readCommand } from './commands.js'
+import {
+  appleAppSiteAssociation, assetLinks, openInAppPage, page, pageSecurityHeaders, validLinkId,
+} from './links.js'
+import { setupServer } from './setup.js'
 
 export type DemoSession = { memberId: string; expiresAt: number }
 
-function browserOrigin(origin: string): boolean {
-  try {
-    const url = new URL(origin)
-    return url.origin === origin && ['https:', 'http:'].includes(url.protocol)
-      && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  } catch {
-    return false
-  }
+export type ServerDeps = {
+  config: ServerConfig
+  // Used for every call to Discord. Tests pass a fake that serves the token and user endpoints.
+  fetch?: typeof fetch
+  // Decides who may create or join a trip for a Discord channel. Defaults from the config.
+  channelAccess?: ChannelAccess
+  // Fixed bearer tokens for the seeded demo members. Only for local preview and tests.
+  demoSessions?: ReadonlyMap<string, DemoSession>
+  // Where background jobs are stored. The caller registers handlers on it and starts its worker.
+  queue?: JobQueue
+  now?: () => number
 }
 
-export function buildLocalServer(db: DatabaseSync, sessions: ReadonlyMap<string, DemoSession>) {
-  setupReview(db)
-  const app = Fastify({ bodyLimit: 64 * 1024 })
+export type WaymarkServer = { app: FastifyInstance; queue: JobQueue; trips: LocalTripPort; config: ServerConfig }
+
+const loopbackOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/
+
+function originAllowed(origin: string, config: ServerConfig): boolean {
+  return origin === new URL(config.publicUrl).origin || config.allowedOrigins.includes(origin)
+    || (config.allowLocalOrigins && loopbackOrigin.test(origin))
+}
+
+function cookie(req: FastifyRequest, name: string): string | null {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const [key, ...value] = part.trim().split('=')
+    if (key === name) return value.join('=')
+  }
+  return null
+}
+
+function string(value: unknown): string | null {
+  return typeof value === 'string' ? value : null
+}
+
+function idempotencyKey(req: FastifyRequest): string {
+  const key = req.headers['idempotency-key']
+  if (typeof key !== 'string' || !/^[\x21-\x7E]{1,200}$/.test(key)) {
+    throw new TripError(422, 'INVALID_INPUT', 'Supply an Idempotency-Key for this operation.')
+  }
+  return key
+}
+
+function browserPage(reply: FastifyReply, status: number, html: string) {
+  return reply.code(status).headers(pageSecurityHeaders).type('text/html; charset=utf-8').send(html)
+}
+
+export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
+  const { config } = deps
+  const now = deps.now ?? Date.now
+  const http = deps.fetch ?? fetch
+  setupServer(db)
+  const queue = deps.queue ?? new JobQueue(db, { now })
+  const channelAccess = deps.channelAccess ?? (config.devSessions ? allowAnyChannel
+    : config.discord.botToken ? discordChannelAccess(config.discord.botToken, http) : channelCheckUnavailable)
+  const trips = createTripService({ db, queue, channelAccess })
+  const secret = signingSecret(db, config.signingSecret)
+  const redirectUri = config.publicUrl + '/api/v1/auth/discord/callback'
+  const secure = new URL(config.publicUrl).protocol === 'https:'
+
+  const app: FastifyInstance = Fastify({ bodyLimit: 64 * 1024, routerOptions: { maxParamLength: 200 } })
+  // An empty body with a JSON content type is the same as no body. A body that is not JSON is a 400.
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    if (body === '') return done(null, undefined)
+    try {
+      done(null, JSON.parse(String(body)))
+    } catch {
+      done(Object.assign(new Error('Invalid JSON.'), { statusCode: 400 }), undefined)
+    }
+  })
 
   app.addHook('onRequest', async (req, reply) => {
     reply.header('Cache-Control', 'no-store')
     const origin = req.headers.origin
     if (origin) {
-      if (!browserOrigin(origin)) throw new TripError(403, 'FORBIDDEN', 'Use the local Expo browser preview.')
+      if (!originAllowed(origin, config)) throw new TripError(403, 'FORBIDDEN', 'This browser origin is not allowed to use the trip server.')
       reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin')
       reply.header('Access-Control-Allow-Headers', 'Authorization, Content-Type, Idempotency-Key')
       reply.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
@@ -40,53 +108,167 @@ export function buildLocalServer(db: DatabaseSync, sessions: ReadonlyMap<string,
     if (status >= 400 && status < 500) {
       return reply.code(status).send({ error: { code: 'INVALID_INPUT', message: 'The request could not be read.' } })
     }
+    console.error('Unhandled request error:', error)
     return reply.code(500).send({ error: { code: 'INTERNAL', message: 'The trip server could not complete the request.' } })
   })
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Route not found.' } }))
   app.get('/health', async () => ({ status: 'ok' }))
 
+  function bearer(req: FastifyRequest): string | null {
+    return /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? null
+  }
+
   function memberId(req: FastifyRequest): string {
-    const bearer = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '')
-    const session = bearer && sessions.get(bearer[1])
-    if (!session || session.expiresAt <= Date.now()) throw new TripError(401, 'UNAUTHENTICATED', 'Enter a current demo token.')
-    return session.memberId
+    const token = bearer(req)
+    const demo = token ? deps.demoSessions?.get(token) : undefined
+    const member = demo ? (demo.expiresAt > now() ? demo.memberId : null) : token ? sessionMember(db, token, now()) : null
+    if (!member) throw new TripError(401, 'UNAUTHENTICATED', 'Sign in with Discord to continue.')
+    return member
   }
 
-  function trip(req: FastifyRequest, id: string) {
-    const actor = memberId(req)
-    if (id !== 'osaka' || !isDemoTrip(db)) throw new TripError(404, 'NOT_FOUND', 'Demo trip not found.')
-    return memberTrip(db, id, actor)
+  function actor(req: FastifyRequest): Actor {
+    return { memberId: memberId(req) }
   }
 
-  app.get('/api/v1/me', async req => {
-    const view = trip(req, 'osaka')
-    return view.members.find(member => member.id === memberId(req))!
-  })
-  app.get('/api/v1/trips', async req => [trip(req, 'osaka').trip])
-  app.get<{ Params: { id: string } }>('/api/v1/trips/:id', async req => trip(req, req.params.id))
-  app.get<{ Params: { id: string; proposal: string } }>('/api/v1/trips/:id/proposals/:proposal', async req =>
-    getProposal(db, trip(req, req.params.id), req.params.proposal))
-  app.get<{ Params: { id: string; job: string } }>('/api/v1/trips/:id/jobs/:job', async req =>
-    getJob(db, trip(req, req.params.id), req.params.job))
-  app.post<{ Params: { id: string } }>('/api/v1/trips/:id/commands', async (req, reply) => {
-    const view = trip(req, req.params.id)
-    const key = req.headers['idempotency-key']
-    if (typeof key !== 'string' || !/^[\x21-\x7E]{1,200}$/.test(key)) {
-      throw new TripError(422, 'INVALID_INPUT', 'Supply an Idempotency-Key for this operation.')
+  // ---- Sign in with Discord (PKCE) ----
+  const authBase = '/api/v1/auth'
+  app.get(authBase + '/discord', async (req, reply) => {
+    const query = req.query as Record<string, unknown>
+    const state = string(query.state)
+    const challenge = string(query.code_challenge)
+    if (!state || !/^[A-Za-z0-9._~-]{16,200}$/.test(state) || !challenge || !/^[A-Za-z0-9_-]{43}$/.test(challenge)
+      || query.code_challenge_method !== 'S256') {
+      throw new TripError(422, 'INVALID_INPUT', 'Send state, a 43-character code_challenge and code_challenge_method=S256.')
     }
+    if (!config.discord.clientId || !config.discord.clientSecret) {
+      throw new TripError(503, 'AUTH_NOT_CONFIGURED', 'Discord sign-in is not configured on this server.')
+    }
+    const login = beginLogin(db, { appState: state, challenge, now: now() })
+    return reply
+      .header('Set-Cookie', `waymark_login=${login.binding}; Path=${authBase}; Max-Age=600; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`)
+      .redirect(authorizeUrl({ clientId: config.discord.clientId, redirectUri, state: login.oauthState }), 302)
+  })
+
+  app.get(authBase + '/discord/callback', async (req, reply) => {
+    const query = req.query as Record<string, unknown>
+    const oauthState = string(query.state)
+    const binding = cookie(req, 'waymark_login')
+    reply.header('Set-Cookie', `waymark_login=; Path=${authBase}; Max-Age=0; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`)
+    const login = oauthState && binding ? consumeLogin(db, { oauthState, binding, now: now() }) : null
+    // Without a state tied to this browser, nothing is safe to hand back to the app: end the flow here.
+    if (!login) {
+      return browserPage(reply, 400, page('Sign-in link expired', '<h1>This sign-in link has expired</h1><p>Close this page and start again from the Waymark app.</p>'))
+    }
+    const back = (params: Record<string, string>) =>
+      reply.redirect('waymark://auth/callback?' + new URLSearchParams({ state: login.appState, ...params }).toString(), 302)
+    const code = string(query.code)
+    if (query.error !== undefined || !code || !config.discord.clientId || !config.discord.clientSecret) return back({ error: 'access_denied' })
+    try {
+      const member = await discordIdentity({
+        fetch: http, clientId: config.discord.clientId, clientSecret: config.discord.clientSecret, code, redirectUri,
+      })
+      return back({ code: transactionIssue(member, login.challenge) })
+    } catch (error) {
+      console.error('Discord sign-in failed:', error instanceof Error ? error.message : error)
+      return back({ error: 'access_denied' })
+    }
+  })
+
+  function transactionIssue(member: { id: string; name: string }, challenge: string): string {
+    upsertUser(db, member, now())
+    return issueCode(db, { memberId: member.id, challenge, now: now() })
+  }
+
+  app.post(authBase + '/mobile/exchange', async (req): Promise<MobileSession> => {
+    const body = req.body as Record<string, unknown> | undefined
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['code', 'code_verifier'].includes(key))
+      || typeof body.code !== 'string' || body.code.length > 200
+      || typeof body.code_verifier !== 'string' || !/^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier)) {
+      throw new TripError(422, 'INVALID_INPUT', 'Send code and code_verifier.')
+    }
+    const session = exchangeCode(db, { code: body.code, verifier: body.code_verifier, now: now() })
+    if (!session) throw new TripError(401, 'UNAUTHENTICATED', 'The sign-in code is invalid, used or expired. Sign in again.')
+    return { tokenType: 'Bearer', accessToken: session.accessToken, expiresAt: new Date(session.expiresAt).toISOString() }
+  })
+
+  app.post(authBase + '/logout', async (req, reply) => {
+    const token = bearer(req)
+    if (token && deps.demoSessions?.has(token)) memberId(req)
+    else if (!token || !revokeSession(db, token, now())) throw new TripError(401, 'UNAUTHENTICATED', 'This session has already ended.')
+    return reply.code(204).send()
+  })
+
+  // ---- Trips ----
+  const api = '/api/v1'
+  app.get(api + '/me', async req => {
+    const member = findMember(db, memberId(req))
+    if (!member) throw new TripError(403, 'FORBIDDEN', 'You are not a member of any trip.')
+    return member
+  })
+  app.get(api + '/trips', async req => trips.list(actor(req)))
+  app.post(api + '/trips', async (req, reply) => {
+    const who = actor(req)
+    const key = idempotencyKey(req)
+    return reply.code(201).send(await trips.create(who, readNewTrip(req.body), key))
+  })
+  app.post<{ Params: { id: string } }>(api + '/trips/:id/join', async req => {
+    const who = actor(req)
+    return trips.join(who, req.params.id, idempotencyKey(req))
+  })
+  app.get<{ Params: { id: string } }>(api + '/trips/:id', async req => trips.view(actor(req), req.params.id))
+  app.get<{ Params: { id: string; proposal: string } }>(api + '/trips/:id/proposals/:proposal', async req =>
+    trips.proposal(actor(req), req.params.id, req.params.proposal))
+  app.get<{ Params: { id: string; job: string } }>(api + '/trips/:id/jobs/:job', async req =>
+    trips.job(actor(req), req.params.id, req.params.job))
+  app.post<{ Params: { id: string } }>(api + '/trips/:id/commands', async (req, reply) => {
+    const who = actor(req)
+    await trips.view(who, req.params.id)
+    const key = idempotencyKey(req)
     const command = readCommand(req.body)
-    if (command.kind === 'plan') {
-      return reply.code(202).send(runManualJob(db, view.trip.id, memberId(req), key, command))
-    }
-    return runCommand(db, view.trip.id, memberId(req), key, command)
+    const result = await trips.run(who, req.params.id, command as never, key)
+    return 'jobId' in result ? reply.code(202).send(result) : result
   })
-  app.get<{ Params: { id: string }; Querystring: { version?: string } }>('/api/v1/trips/:id/calendar.ics', async (req, reply) => {
-    const view = trip(req, req.params.id)
+  app.get<{ Params: { id: string }; Querystring: { version?: string } }>(api + '/trips/:id/calendar.ics', async (req, reply) => {
+    const view = memberTrip(db, req.params.id, memberId(req))
     if (!/^[1-9]\d*$/.test(req.query.version ?? '') || !Number.isSafeInteger(Number(req.query.version))) {
       throw new TripError(422, 'INVALID_INPUT', 'Choose an accepted version.')
     }
     const plan = getAccepted(db, view, Number(req.query.version))
     return reply.type('text/calendar; charset=utf-8').send(toCalendar(view, plan))
   })
-  return app
+
+  // ---- Public pages: no session needed, and nothing about a trip is revealed ----
+  const openLink = async (req: FastifyRequest<{ Params: { id: string; proposal?: string }; Querystring: Record<string, string> }>, reply: FastifyReply) => {
+    const { id, proposal } = req.params
+    if (!validLinkId(id) || (proposal !== undefined && !validLinkId(proposal))) throw new TripError(404, 'NOT_FOUND', 'Route not found.')
+    return browserPage(reply, 200, openInAppPage(config, { tripId: id, proposalId: proposal, join: req.query.join === '1' }))
+  }
+  app.get('/trips/:id', openLink)
+  app.get('/trips/:id/proposals/:proposal', openLink)
+
+  app.get('/.well-known/apple-app-site-association', async (_req, reply) =>
+    reply.type('application/json').send(appleAppSiteAssociation(config)))
+  app.get('/.well-known/assetlinks.json', async (_req, reply) => reply.type('application/json').send(assetLinks(config)))
+
+  // A signed, short-lived download. The signature stands in for a bearer token, so it is bound to one member,
+  // who must still belong to the trip.
+  app.get<{ Params: { file: string }; Querystring: Record<string, string> }>('/calendar/:file', async (req, reply) => {
+    const tripId = /^(.+)\.ics$/.exec(req.params.file)?.[1]
+    const { version, member, exp, sig } = req.query
+    const denied = new TripError(401, 'UNAUTHENTICATED', 'This calendar link is invalid or has expired.')
+    if (!tripId || !/^[1-9]\d{0,8}$/.test(version ?? '') || !member || !/^\d{1,10}$/.test(exp ?? '') || !sig) throw denied
+    if (!verifyCalendarLink(secret, { tripId, version: Number(version), memberId: member, exp: Number(exp), sig, now: now() })) throw denied
+    const view = memberTrip(db, tripId, member)
+    const plan = getAccepted(db, view, Number(version))
+    return reply.type('text/calendar; charset=utf-8')
+      .header('Content-Disposition', `attachment; filename="waymark-v${plan.version}.ics"`)
+      .send(toCalendar(view, plan))
+  })
+
+  return { app, queue, trips, config }
+}
+
+// The server the tests and the local preview have always used: demo tokens, no Discord.
+export function buildLocalServer(db: DatabaseSync, sessions: ReadonlyMap<string, DemoSession>) {
+  return buildServer(db, { config: localConfig({ devSessions: true }), demoSessions: sessions }).app
 }
