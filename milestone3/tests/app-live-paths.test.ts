@@ -102,3 +102,27 @@ test('every command the app sends is read by the server exactly as the app meant
     assert.deepEqual(readCommand(sent, { routes: true }), sent)
   }
 })
+
+// The bot's button and the app's link reader are pinned to the same URL in cards.test.ts and destination.test.ts.
+test('what the Create trip form sends creates the trip once, whatever the retries', async t => {
+  const { client } = start(t)
+  const trip = {
+    name: 'Kansai in 3 days', channelId: '700000000000000002', timezone: 'Asia/Tokyo', firstDate: '2026-12-05', lastDate: '2026-12-07',
+    details: { cities: ['Kyoto', 'Osaka'], stay: null, flights: null, pace: ['Relaxed'] },
+  }
+  const first = await client.create(trip, 'create-1')
+  assert.deepEqual([first.name, first.channelId, first.timezone, first.creatorId], ['Kansai in 3 days', '700000000000000002', 'Asia/Tokyo', 'alex'])
+  assert.deepEqual(first.details, trip.details)
+  // A retry after a dropped answer repeats the key and gets the same trip back.
+  assert.equal((await client.create(trip, 'create-1')).id, first.id)
+  const opened = await client.view(first.id)
+  assert.deepEqual([opened.trip.id, opened.members.map(member => member.id), opened.collection], [first.id, ['alex'], 'inactive'])
+
+  // The channel is taken now: a second try is refused with the code the form words in plain language.
+  const again = await client.create(trip, 'create-2').catch(err => err)
+  assert.ok(again instanceof RequestError && again.status === 409 && again.detail.code === 'CHANNEL_ALREADY_BOUND')
+  const reused = await client.create({ ...trip, name: 'Other' }, 'create-1').catch(err => err)
+  assert.ok(reused instanceof RequestError && reused.detail.code === 'KEY_REUSED')
+  const invalid = await client.create({ ...trip, channelId: 'x y' }, 'create-3').catch(err => err)
+  assert.ok(invalid instanceof RequestError && invalid.status === 422)
+})

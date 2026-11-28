@@ -74,6 +74,16 @@ export function appButton(appOrigin: string, label: string, tripId: Id, target?:
   return { type: 2, style: 5, label, url: new URL(path, appHttpsOrigin(appOrigin)).href }
 }
 
+// "Open in app" on the no-trip reply: the HTTPS create-trip page, with the guild and channel carried into the app form.
+export function newTripButton(appOrigin: string, label: string, target: { guildId?: string; channelId: string }): LinkButton {
+  const id = /^[A-Za-z0-9_-]{1,64}$/
+  if (!id.test(target.channelId) || (target.guildId !== undefined && !id.test(target.guildId))) {
+    throw new Error('The create-trip link has an unsupported guild or channel ID.')
+  }
+  const query = (target.guildId ? `guild=${target.guildId}&` : '') + `channel=${target.channelId}`
+  return { type: 2, style: 5, label, url: new URL(`/trips/new?${query}`, appHttpsOrigin(appOrigin)).href }
+}
+
 export function clip(text: string, max: number): string {
   const chars = [...text.replace(/\s+/g, ' ').trim()]
   return chars.length <= max ? chars.join('') : chars.slice(0, max - 1).join('') + '…'

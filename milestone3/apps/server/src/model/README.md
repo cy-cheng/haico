@@ -34,7 +34,7 @@ type UsageTotals = { attempts; failedAttempts; inputTokens; outputTokens; cached
   cacheWriteInputTokens; audioSeconds; costUsd; costUnknownAttempts }
 ```
 
-`costUnknownAttempts` counts attempts that got HTTP 200 but no cost. When it is above 0, `costUsd` is a lower bound. The server persists one row per attempt in `provider_attempts` (`usage/index.ts`): trip, job, `provider`, `operation`, `requestedModel`, `model`, `httpStatus`, `status`, `reason`, `durationMs` and the `Usage` fields. `recordProviderAttempts(db)(tripId, jobId)` is the `observe` callback handed to each adapter, `readAttempts(db, tripId)` reads the rows back and `tripUsage(db, tripId)` sums chat (`openrouter`, `anthropic`), transcription (`whisper`) and Places (`google_places`) separately. `google_routes` rows are stored but not yet in `tripUsage`, and no API or screen shows the totals.
+`costUnknownAttempts` counts attempts that got HTTP 200 but no cost. When it is above 0, `costUsd` is a lower bound. The server persists one row per attempt in `provider_attempts` (`usage/index.ts`): trip, job, `provider`, `operation`, `requestedModel`, `model`, `httpStatus`, `status`, `reason`, `durationMs` and the `Usage` fields. `recordProviderAttempts(db)(tripId, jobId)` is the `observe` callback handed to each adapter, `readAttempts(db, tripId)` reads the rows back and `tripUsage(db, tripId)` sums chat (`openrouter`, `anthropic`), transcription (`whisper`), Places (`google_places`) and Routes (`google_routes`) separately. The app's route lookups and the planner's travel times both record through it. No API or screen shows the totals.
 
 ### Validate and repair (`repair.ts`)
 

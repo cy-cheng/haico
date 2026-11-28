@@ -145,10 +145,10 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
   </View>
 }
 
-const card = { borderWidth: stroke, borderColor: p.ink, borderRadius: 14, backgroundColor: p.card, overflow: 'hidden' as const }
+export const card = { borderWidth: stroke, borderColor: p.ink, borderRadius: 14, backgroundColor: p.card, overflow: 'hidden' as const }
 
 /** Basics row: 56px, muted label column on the left. */
-function Row({ label, last = false, children }: { label: string; last?: boolean; children: ReactNode }) {
+export function Row({ label, last = false, children }: { label: string; last?: boolean; children: ReactNode }) {
   return <View style={{
     minHeight: 56, paddingVertical: 8, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10,
     borderBottomWidth: last ? 0 : 1, borderColor: p.line,

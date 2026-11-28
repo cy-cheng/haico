@@ -1,6 +1,6 @@
 import type { Candidate, Id, Proposal, ReadScope, SavedSummary, Source, SummaryRange, TripView } from '@waymark/contracts'
 import {
-  appButton, appHttpsOrigin, clip, clock, colors, lines, plain, plural, reviewId, withLinks,
+  appButton, appHttpsOrigin, clip, clock, colors, lines, newTripButton, plain, plural, reviewId, withLinks,
   type ActionRow, type CommandButton, type LinkButton, type ReviewButton, type ReviewEmbed, type ReviewMessage, type Style,
 } from './review-cards.js'
 
@@ -249,14 +249,14 @@ export function buildScopeCard(view: TripView, state: ScopeCardState, appOrigin:
   ]))
 }
 
-// Replied in the channel when Waymark is mentioned where no trip exists yet. Trips are created in the app.
-export function buildNoTripCard(appOrigin: string): ReviewMessage {
-  const origin = appHttpsOrigin(appOrigin)
+// Replied in the channel when Waymark is mentioned where no trip exists yet. Trips are created in the app: the button opens the
+// create-trip page with this channel (and its server, when known) already filled in.
+export function buildNoTripCard(appOrigin: string, channel: { channelId: string; guildId?: string }): ReviewMessage {
   return card({
     title: 'Create this trip in the app first', color: colors.closed,
     description: 'Waymark needs the trip name, dates and time zone, which a Discord channel does not have. '
-      + 'Create the trip in the app and bind this channel, then mention Waymark again.',
-  }, rows(link('Open Waymark', origin + '/')))
+      + 'Tap Open in app to create the trip for this channel, then mention Waymark again.',
+  }, rows([newTripButton(appOrigin, 'Open in app', channel)]))
 }
 
 // ---------------------------------------------------------------- #11 Place card and #22 Clarify

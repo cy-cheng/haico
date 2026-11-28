@@ -10,6 +10,7 @@ import type { ProviderAttempt, ProviderFetch } from '../model/provider.js'
 import { seedReviewDemo } from '../review/seed-proposal.js'
 import { createGoogleRoutes, ROUTES_URL, withGoogleKey } from './index.js'
 import { driveRoute, noRoute, replayRoutes, routesFixtureNow, routesUnavailable, transitRoutes, walkRoute } from './fixtures.js'
+import { tripUsage, recordProviderAttempts } from '../usage/index.js'
 import { createRouteService } from './service.js'
 
 const departAt = '2026-11-21T14:00:00+09:00'
@@ -113,7 +114,7 @@ function server(t: TestContext, steps: ReplayStep[], opts: { withRoutes?: boolea
   const built = buildServer(db, {
     config: localConfig({ devSessions: true }), queue,
     demoSessions: new Map([['member', { memberId: 'alex', expiresAt }], ['outsider', { memberId: 'guest', expiresAt }]]),
-    routes: opts.withRoutes === false ? undefined : createRouteService({ db, routes: createGoogleRoutes({ fetch, now: routesFixtureNow }) }),
+    routes: opts.withRoutes === false ? undefined : createRouteService({ db, routes: tripId => createGoogleRoutes({ fetch, now: routesFixtureNow, observe: recordProviderAttempts(db)(tripId) }) }),
   })
   t.after(async () => { await queue.stop(); await built.app.close(); db.close() })
   const get = (path: string, headers: Record<string, string> = token) => built.app.inject({ url: root + path, headers })
@@ -138,6 +139,11 @@ test('the routes endpoint returns the options for one leg and refuses non-member
   assert.deepEqual(api.requests[0].body.transitPreferences, { allowedTravelModes: ['RAIL', 'BUS'] })
   assert.equal(api.requests[0].body.departureTime, '2026-11-22T02:30:00Z')
   assert.deepEqual(api.requests[0].body.origin, { placeId: 'place-castle' })
+
+  // Every request to Google is a recorded attempt, so it counts in the trip's Routes usage next to chat, transcription and Places.
+  assert.equal(tripUsage(api.db, 'osaka').routes.attempts, api.requests.length)
+  assert.ok(tripUsage(api.db, 'osaka').routes.attempts > 0)
+  assert.equal(tripUsage(api.db, 'osaka').places.attempts, 0)
 
   assert.equal((await api.get('/routes?version=1&from=sCastle&to=sLunch', {})).statusCode, 401)
   assert.equal((await api.get('/routes?version=1&from=sCastle&to=sLunch', { authorization: 'Bearer outsider' })).statusCode, 403)

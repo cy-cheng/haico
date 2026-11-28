@@ -48,3 +48,26 @@ test('https trip links open only on an origin the app trusts, whichever of sever
   assert.equal(readDestination('https://waymark.example/trips/osaka', []), null)
   assert.equal(readDestination('https://waymark.example/trips/osaka'), null)
 })
+
+test('the create-trip link opens the form for a channel, from the app link and from the trusted https page', () => {
+  const full = { newTrip: { guildId: '600000000000000001', channelId: '700000000000000002' } }
+  assert.deepEqual(readDestination('waymark://trips/new?guild=600000000000000001&channel=700000000000000002'), full)
+  assert.deepEqual(readDestination('waymark://trips/new?channel=700000000000000002&guild=600000000000000001'), full)
+  assert.deepEqual(readDestination('waymark://trips/new?channel=c-1'), { newTrip: { channelId: 'c-1' } })
+  assert.deepEqual(readDestination('https://waymark.example/trips/new?guild=600000000000000001&channel=700000000000000002', 'https://waymark.example'), full)
+  assert.deepEqual(readLink('waymark://trips/new?channel=c-1'), { kind: 'destination', destination: { newTrip: { channelId: 'c-1' } } })
+  assert.equal(readDestination('https://waymark.example/trips/new?channel=c-1'), null)
+  assert.equal(readDestination('https://elsewhere.example/trips/new?channel=c-1', 'https://waymark.example'), null)
+})
+
+test('a create-trip link needs a clean channel, and "new" is never read as a trip', () => {
+  for (const link of [
+    'waymark://trips/new', 'waymark://trips/new?guild=1', 'waymark://trips/new?channel=', 'waymark://trips/new?channel=a%20b',
+    'waymark://trips/new?channel=1&channel=2', 'waymark://trips/new?channel=1&join=1', 'waymark://trips/new?channel=1&token=x',
+    `waymark://trips/new?channel=${'x'.repeat(65)}`, 'waymark://trips/new?guild=a%2Fb&channel=1', 'waymark://trips/new?channel=1#frag',
+    'waymark://trips/new/proposals/p1', 'waymark://trips/new/proposals/p1?join=1', 'waymark://trips/osaka/proposals/new',
+    'waymark://user@trips/new?channel=1', 'waymark://trips:9/new?channel=1',
+  ]) assert.equal(readDestination(link, 'https://waymark.example'), null, link)
+  // The real trip links are unchanged, including a trip whose ID only starts with "new".
+  assert.deepEqual(readDestination('waymark://trips/newark'), { tripId: 'newark' })
+})

@@ -3,7 +3,7 @@ import type { Migration } from '../db/index.js'
 import { sumAttempts } from '../model/provider.js'
 import type { ObserveProvider, ProviderAttempt, UsageTotals } from '../model/provider.js'
 
-// One row per provider attempt: every OpenRouter call (including a repair or a retry), transcription and Places request.
+// One row per provider attempt: every OpenRouter call (including a repair or a retry), transcription, Places and Routes request.
 // Shared by the memory and planner modules. A cost column stays NULL when the provider reported none; it is never estimated.
 export const usageMigration: Migration = {
   id: 'usage-v1',
@@ -87,13 +87,15 @@ export type TripUsage = {
   chat: UsageTotals
   /** Whisper-compatible transcription. */
   transcription: UsageTotals
-  /** Google Places. Routes will be listed here too when that adapter reports through `observe`. */
+  /** Google Places. */
   places: UsageTotals
+  /** Google Routes: the app's route options and the planner's travel times. */
+  routes: UsageTotals
 }
 
 /** Per-trip totals, kept apart by provider so chat cost can be compared with the US$2 estimate on its own. */
 export function tripUsage(db: DatabaseSync, tripId: string): TripUsage {
   const attempts = readAttempts(db, tripId)
   const of = (...providers: string[]) => sumAttempts(attempts.filter(attempt => providers.includes(attempt.provider)))
-  return { chat: of('openrouter', 'anthropic'), transcription: of('whisper'), places: of('google_places') }
+  return { chat: of('openrouter', 'anthropic'), transcription: of('whisper'), places: of('google_places'), routes: of('google_routes') }
 }

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AppState, BackHandler, Linking, Platform, Share, StatusBar, View } from 'react-native'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context'
-import type { AsyncCommand, Member, Mode, PlanContext, PlanRequest, Proposal, SyncCommand, TripInfo, TripView } from '@waymark/contracts'
-import { actionKey, createApiClient, publicServerUrl, RequestError, type Destination, type WaymarkClient } from './src/platform/api'
+import type { AsyncCommand, Member, Mode, NewTrip, PlanContext, PlanRequest, Proposal, SyncCommand, TripInfo, TripView } from '@waymark/contracts'
+import { actionKey, createApiClient, publicServerUrl, RequestError, type Destination, type NewTripTarget, type WaymarkClient } from './src/platform/api'
 import {
   beginLogin, clearPendingLink, clearSession, finishLogin, loadPendingLink, loadSession, revokeSession, savePendingLink, sessionValid,
   type LoginOutcome, type StoredSession,
@@ -14,6 +14,7 @@ import { readDestination, readLink } from './src/platform/destination'
 import type { SavedSummary } from '@waymark/contracts'
 import { ChatHeader, ChatScreen, votesLine, type ChatContext, type ChatEntry, type ChatWorking, type Clarification, type ProposalCard } from './src/features/chat/ChatScreen'
 import { firstChangedDate, wantsFullDraft } from './src/features/chat/diff'
+import { CreateTripScreen } from './src/features/manage/CreateTripScreen'
 import { ManageScreen } from './src/features/manage/ManageScreen'
 import { MemoryScreen } from './src/features/memory/MemoryScreen'
 import { launchSafeLink, MapScreen, PlaceScreen, type MapSelection } from './src/features/map/places'
@@ -79,6 +80,11 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   const [trips, setTrips] = useState<TripInfo[]>([])
   const [tripId, setTripId] = useState('')
   const [tripPicker, setTripPicker] = useState(false)
+  /** The Create trip form is open for this Discord channel. It needs no open trip, so a person with none can still reach it. */
+  const [creating, setCreating] = useState<NewTripTarget | null>(null)
+  /** The channel the last create-trip link named: Switch trip > New trip… reuses it. Without one the app cannot know where to bind. */
+  const [knownChannel, setKnownChannel] = useState<NewTripTarget | null>(null)
+  const [newTripHelp, setNewTripHelp] = useState(false)
   const [view, setView] = useState<TripView | null>(null)
   const [proposal, setProposal] = useState<Proposal | null>(null)
   /** Every proposal status seen so far (loaded or decided anywhere), so chat cards never fall back to "Out of date" wrongly. */
@@ -110,9 +116,11 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     member: !!member && !!view?.members.some((entry) => entry.id === member.id),
   })
   const shownProposalId = screen?.kind === 'proposal' ? screen.id : ''
-  const requestedTripId = destination?.tripId
-  const requestedProposalId = destination?.proposalId
-  const requestedJoin = destination?.join
+  const requestedTripId = destination && 'tripId' in destination ? destination.tripId : undefined
+  const requestedProposalId = destination && 'tripId' in destination ? destination.proposalId : undefined
+  const requestedJoin = destination && 'tripId' in destination ? destination.join : undefined
+  const requestedChannel = destination && 'newTrip' in destination ? destination.newTrip.channelId : undefined
+  const requestedGuild = destination && 'newTrip' in destination ? destination.newTrip.guildId : undefined
   const requestedJoinKey = useMemo(() => actionKey(), [destination])
   const opened = useRef(onOpened)
   opened.current = onOpened
@@ -127,7 +135,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     setStatuses((old) => old[next.id] === next.status ? old : { ...old, [next.id]: next.status })
   }, [])
 
-  const selectTab = (value: Tab) => { setTab(value); setStack([]); setFailure(null); setTripPicker(false) }
+  const selectTab = (value: Tab) => { setTab(value); setStack([]); setFailure(null); setTripPicker(false); setCreating(null) }
+  const leaveCreate = useCallback(() => { setCreating(null); setFailure(null) }, [])
   const push = (entry: Screen) => { setFailure(null); setStack((current) => [...current, entry]) }
   const back = useCallback(() => { setFailure(null); setStack((current) => current.slice(0, -1)); setTripPicker(false) }, [])
 
@@ -139,6 +148,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     setStack(proposalId ? [{ kind: 'proposal', id: proposalId }] : [])
     if (proposalId) setTab('trip')
     setTripPicker(false)
+    setCreating(null)
+    setNewTripHelp(false)
     setProposal(null)
     setStatuses({})
     setChat([])
@@ -160,12 +171,20 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       setMember(who)
       setCapabilities(abilities)
       setTrips(available)
-      const id = requestedTripId || available[0]?.id
-      if (!id) return
+      // A create-trip link for a channel that already has one of your trips opens that trip. The offline demo has one trip and cannot create.
+      const bound = requestedChannel ? available.find((entry) => entry.channelId === requestedChannel) : undefined
+      const form: NewTripTarget | null = requestedChannel && !bound && !preview ? { channelId: requestedChannel, ...(requestedGuild && { guildId: requestedGuild }) } : null
+      if (form) setKnownChannel(form)
+      const id = requestedTripId || bound?.id || available[0]?.id
+      if (!id) {
+        if (form) { setCreating(form); opened.current?.() }
+        return
+      }
       const snapshot = requestedJoin && requestedTripId ? await client.join(id, requestedJoinKey) : await client.view(id)
       if (live) {
         if (!available.some((entry) => entry.id === snapshot.trip.id)) setTrips([...available, snapshot.trip])
         openTrip(snapshot, requestedProposalId)
+        if (form) setCreating(form)
         opened.current?.()
       }
     }
@@ -178,7 +197,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     })
       .finally(() => { if (live) setInitial(false) })
     return () => { live = false }
-  }, [client, requestedTripId, requestedProposalId, requestedJoin, requestedJoinKey, boot])
+  }, [client, requestedTripId, requestedProposalId, requestedJoin, requestedJoinKey, requestedChannel, requestedGuild, preview, boot])
 
   const refresh = useCallback(async (id: string) => {
     const generation = ++viewSequence.current
@@ -219,12 +238,31 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
 
   useEffect(() => {
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (creating) { leaveCreate(); return true }
       if (!screen && !tripPicker) return false
       back()
       return true
     })
     return () => listener.remove()
-  }, [screen, tripPicker, back])
+  }, [screen, tripPicker, creating, back, leaveCreate])
+
+  /** Creates the trip for the open form, then opens it on Manage. A refusal is thrown back to the form, which explains it. */
+  async function createTrip(input: NewTrip, key: string) {
+    const info = await client.create(input, key)
+    const snapshot = await client.view(info.id)
+    if (!active.current) return
+    setTrips((old) => old.some((entry) => entry.id === info.id) ? old : [...old, info])
+    openTrip(snapshot)
+    setTab('manage')
+  }
+
+  /** Switch trip > New trip…: the form when a link has named a channel, else how to start from Discord. */
+  function startNewTrip() {
+    if (!knownChannel) { setNewTripHelp(true); return }
+    setFailure(null)
+    setTripPicker(false)
+    setCreating(knownChannel)
+  }
 
   /** Resolves true when the operation succeeded; failures are shown to the user and resolve false. */
   async function task(operation: () => Promise<void>, label = 'Working…', retryable = true): Promise<boolean> {
@@ -562,7 +600,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       onPause={() => void command({ kind: 'pause' })} onResume={() => void command({ kind: 'collect', scope: { mode: 'from_now' } })}
       onConnect={onConnectPreview} onSignIn={onSignIn} onExit={onDisconnect} exitLabel={disconnectLabel} onResetDemo={onResetDemo}
       connection={connectionLabel}
-      onSwitchTrip={trips.length > 1 ? () => setTripPicker(true) : undefined}
+      onSwitchTrip={trips.length > 1 || !preview ? () => setTripPicker(true) : undefined}
       onShare={features.invite ? () => void task(async () => {
         const invitation = `${publicServerUrl(serverUrl)}/trips/${encodeURIComponent(tripId)}?join=1`
         if (Platform.OS === 'web') await navigator.clipboard.writeText(invitation)
@@ -577,7 +615,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   }
 
   return <View style={{ flex: 1 }}>
-    {screen && view ? screen.kind === 'transport' ? null /* Transport draws its own back + filter bar (Transit.dc.html). */
+    {creating ? <View style={common.rail}><ScreenHeader title="New trip" onBack={leaveCreate} backLabel="Cancel" /></View>
+      : screen && view ? screen.kind === 'transport' ? null /* Transport draws its own back + filter bar (Transit.dc.html). */
       : <View style={common.rail}><ScreenHeader title={titleFor(view)} onBack={back} /></View>
       // Trip draws its own day switcher as the header (Trip.dc.html).
       : view && !tripPicker && tab === 'trip' ? null
@@ -607,14 +646,20 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     </View>}
     {!!status && !(working && tab === 'chat' && !screen) && <View accessibilityLiveRegion="polite" style={[common.rail, { paddingHorizontal: 16, paddingTop: 7 }]}><Meta>{status}</Meta></View>}
     {initial ? <Page><Copy muted>Opening your trips…</Copy></Page>
+      : creating ? <CreateTripScreen target={creating} onCreate={createTrip} onCancel={leaveCreate} />
       : tripPicker && view ? <Page>
         <Heading>Your trips</Heading>
         {trips.map((trip) => <Button key={trip.id} label={trip.name} onPress={() => void task(async () => openTrip(await client.view(trip.id)), 'Opening trip…')} selected={trip.id === tripId} />)}
-        <Button label="Cancel" kind="quiet" onPress={() => setTripPicker(false)} />
+        {!preview && <Button label="New trip…" icon="plus" onPress={startNewTrip} />}
+        {newTripHelp && <Panel>
+          <Heading size={16}>Start a trip from Discord</Heading>
+          <Copy muted>A trip belongs to a Discord channel. Mention @Waymark in the channel you plan in, then tap Open in app on its reply. That opens this form with the channel filled in.</Copy>
+        </Panel>}
+        <Button label="Cancel" kind="quiet" onPress={() => { setTripPicker(false); setNewTripHelp(false) }} />
       </Page>
       : view && member ? renderScreen(view, member.id)
         : <Page>
-          {!failure && <Panel><Heading>No trips yet</Heading><Copy muted>Open an invitation to join a trip from your Discord channel.</Copy></Panel>}
+          {!failure && <Panel><Heading>No trips yet</Heading><Copy muted>Open an invitation to join a trip from your Discord channel. To start a new one, mention @Waymark in the channel and tap Open in app on its reply.</Copy></Panel>}
           {onDisconnect && <Button label={disconnectLabel ?? 'Disconnect test session'} onPress={onDisconnect} />}
           {onSignIn && <Button label="Sign in with Discord" onPress={onSignIn} />}
           {onConnectPreview && <Button label="Connect to test server" onPress={onConnectPreview} />}

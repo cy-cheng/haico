@@ -65,10 +65,11 @@ export function SignIn({ origin, notice, destination, busy, onSignIn, onDemo, on
       .then((capabilities) => { if (live) setUnavailable(!capabilities.discordLogin) }, () => undefined)
     return () => { live = false }
   }, [origin])
-  const target = destination?.proposalId ? 'this proposal' : destination ? 'this trip' : 'your trips'
+  const trip = destination && 'tripId' in destination ? destination : null
+  const target = trip?.proposalId ? 'this proposal' : trip ? 'this trip' : destination ? 'the new trip form' : 'your trips'
   return <Page>
     <Title>Sign in to Waymark</Title>
-    <Copy muted>Sign in with Discord to open {target}.{destination?.join ? ' You will join it once you are signed in.' : ''}</Copy>
+    <Copy muted>Sign in with Discord to open {target}.{trip?.join ? ' You will join it once you are signed in.' : ''}</Copy>
     <Panel>
       {!!notice && <ErrorText message={notice} />}
       {unavailable && <ErrorText message="Discord sign-in is not set up on this server yet." />}

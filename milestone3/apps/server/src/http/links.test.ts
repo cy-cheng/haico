@@ -33,6 +33,33 @@ test('a trip link opens an install page with an open-in-app button for the same 
   assert.equal(escaped.statusCode, 404)
 })
 
+test('the create-trip link opens an install page that carries the guild and channel into the app', async t => {
+  const api = testServer(t, { config: testConfig({ appLinks: { ...testConfig().appLinks, androidInstallUrl: 'https://downloads.example.test/waymark.apk' } }) })
+  const page = await api.app.inject({ url: '/trips/new?guild=600000000000000001&channel=700000000000000002' })
+  assert.equal(page.statusCode, 200)
+  assert.match(page.headers['content-type'] as string, /^text\/html/)
+  assert.match(page.headers['content-security-policy'] as string, /default-src 'none'/)
+  assert.match(page.body, /href="waymark:\/\/trips\/new\?guild=600000000000000001&amp;channel=700000000000000002"/)
+  assert.match(page.body, /new trip form/)
+  assert.match(page.body, /href="https:\/\/downloads\.example\.test\/waymark\.apk"/)
+  // The guild is optional, the channel is not, and nothing else gets through.
+  assert.match((await api.app.inject({ url: '/trips/new?channel=c-1' })).body, /href="waymark:\/\/trips\/new\?channel=c-1"/)
+  for (const url of [
+    '/trips/new', '/trips/new?guild=1', '/trips/new?channel=', '/trips/new?channel=a%20b', '/trips/new?channel=a%3Cb', `/trips/new?channel=${'x'.repeat(65)}`,
+    '/trips/new?guild=a%22b&channel=1', '/trips/new?channel=1&channel=2', '/trips/new?guild=1&guild=2&channel=1',
+  ]) assert.equal((await api.app.inject({ url })).statusCode, 404, url)
+  const injected = await api.app.inject({ url: '/trips/new?channel=1&x=%22onmouseover%3D1' })
+  assert.doesNotMatch(injected.body, /onmouseover/)
+})
+
+test('"new" is the create page and never a trip ID', async t => {
+  const api = testServer(t)
+  for (const url of ['/trips/new/proposals/p1', '/trips/new/', '/trips/new?join=1']) assert.equal((await api.app.inject({ url })).statusCode, 404, url)
+  // The page for a real trip named like its neighbours still works.
+  assert.equal((await api.app.inject({ url: '/trips/newark' })).statusCode, 200)
+  assert.equal((await api.app.inject({ url: '/trips/kyoto-1/proposals/new' })).statusCode, 404)
+})
+
 test('without install URLs the page tells testers to ask the organizer', async t => {
   const api = testServer(t)
   const page = await api.app.inject({ url: '/trips/kyoto-1' })

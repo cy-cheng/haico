@@ -19,7 +19,7 @@ import { createTripService, type LocalTripPort } from '../trip/service.js'
 import { readCapabilities, type Capabilities } from './capabilities.js'
 import { readCommand } from './commands.js'
 import {
-  appleAppSiteAssociation, assetLinks, openInAppPage, page, pageSecurityHeaders, validLinkId,
+  appleAppSiteAssociation, assetLinks, newTripPage, openInAppPage, page, pageSecurityHeaders, validDiscordId, validLinkId,
 } from './links.js'
 import { createRateLimiter } from './rate-limit.js'
 import { setupServer } from './setup.js'
@@ -348,6 +348,14 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     if (!validLinkId(id) || (proposal !== undefined && !validLinkId(proposal))) throw new TripError(404, 'NOT_FOUND', 'Route not found.')
     return browserPage(reply, 200, openInAppPage(config, { tripId: id, proposalId: proposal, join: req.query.join === '1' }))
   }
+  // The "create the trip in the app" link the bot posts where a channel has no trip. A static route, so "new" never reaches :id.
+  app.get<{ Querystring: { guild?: unknown; channel?: unknown } }>('/trips/new', async (req, reply) => {
+    const { guild, channel } = req.query
+    if (typeof channel !== 'string' || !validDiscordId(channel) || (guild !== undefined && (typeof guild !== 'string' || !validDiscordId(guild)))) {
+      throw new TripError(404, 'NOT_FOUND', 'Route not found.')
+    }
+    return browserPage(reply, 200, newTripPage(config, { channelId: channel, ...(guild !== undefined && { guildId: guild }) }))
+  })
   app.get('/trips/:id', openLink)
   app.get('/trips/:id/proposals/:proposal', openLink)
 

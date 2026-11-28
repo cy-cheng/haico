@@ -330,7 +330,7 @@ export function createCardAdapter(options: CardAdapterOptions) {
   async function onMention(mention: Mention): Promise<ReviewMessageAddress> {
     const actor = { memberId: mention.memberId }
     const trip = await trips.forChannel(actor, mention.channelId)
-    if (!trip) return transport.postMessage(mention.channelId, buildNoTripCard(origin))
+    if (!trip) return transport.postMessage(mention.channelId, buildNoTripCard(origin, { channelId: mention.channelId, ...(mention.guildId && { guildId: mention.guildId }) }))
     const view = await trips.view(actor, trip.id)
     const mode = view.collection === 'active' ? 'summary' : 'first'
     const binding: NewCardBinding & { kind: 'scope' } = {

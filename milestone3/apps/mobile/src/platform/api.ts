@@ -58,7 +58,12 @@ export type SessionSource = {
   onUnauthorized?(accessToken: string): void | Promise<void>
 }
 
-export type Destination = { tripId: string; proposalId?: string; join?: boolean }
+/** A trip or proposal to open, optionally joining the trip first. */
+export type TripDestination = { tripId: string; proposalId?: string; join?: boolean }
+/** The create-trip form for a Discord channel, from the link the bot posts where a channel has no trip yet. */
+export type NewTripTarget = { channelId: string; guildId?: string }
+export type NewTripDestination = { newTrip: NewTripTarget }
+export type Destination = TripDestination | NewTripDestination
 
 let actionSequence = 0
 export function actionKey(): string {

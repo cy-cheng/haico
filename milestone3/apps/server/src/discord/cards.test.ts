@@ -55,10 +55,17 @@ test('button IDs are wm:{card}:{action}:{tripId}:{target} and malformed ones are
 
 test('#18 first mention asks where to start, and a channel without a trip is told to create one in the app', async () => {
   const { cards, sent, trips, click } = setupCards()
-  const none = await cards.onMention({ channelId: '700000000000000099', messageId: anchor, memberId: 'mia' })
+  const none = await cards.onMention({ channelId: '700000000000000099', messageId: anchor, guildId, memberId: 'mia' })
   assert.equal(none.channelId, '700000000000000099')
   assert.equal(sent.posts[0].message.embeds[0].title, 'Create this trip in the app first')
-  assert.deepEqual(sent.posts[0].message.components[0].components, [{ type: 2, style: 5, label: 'Open Waymark', url: `${appOrigin}/` }])
+  assert.deepEqual(sent.posts[0].message.components[0].components, [
+    { type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/new?guild=${guildId}&channel=700000000000000099` },
+  ])
+  // Without a guild (a mention outside a server) the link still carries the channel.
+  await cards.onMention({ channelId: '700000000000000098', messageId: anchor, memberId: 'mia' })
+  assert.deepEqual(sent.posts[1].message.components[0].components, [
+    { type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/new?channel=700000000000000098` },
+  ])
 
   const address = await cards.onMention({ channelId, messageId: anchor, guildId, memberId: 'mia' })
   const card = sent.shown.get(address.messageId)!
@@ -691,12 +698,14 @@ test('every card stays within Discord limits with long, hostile member text', ()
     buildSummaryCard(view, summary, appOrigin), buildSummaryCard(view, summary, appOrigin, 'plan'), buildPollCard(view, summary)!,
     buildScopeCard({ ...view, collection: 'active', scope: { mode: 'history' } }, { ...state, failure: long }, appOrigin),
     buildScopeCard(view, state, appOrigin), buildScopeCard({ ...view, collection: 'active', scope: { mode: 'history' } }, { ...state, mode: 'first',
-      earlier: { count: 100, capped: true, since: '2026-11-12T00:00:00Z' } }, appOrigin), buildNoTripCard(appOrigin),
+      earlier: { count: 100, capped: true, since: '2026-11-12T00:00:00Z' } }, appOrigin), buildNoTripCard(appOrigin, { guildId, channelId }),
     buildGenerateCard(view, { kind: 'failed', reason: long, retryJobId: 'j1' }, appOrigin),
     buildGenerateCard(view, { kind: 'clarify', question: long, options: Array.from({ length: 8 }, (_, index) => ({ id: `o${index}`, label: long })) }, appOrigin),
     buildGenerateCard(view, { kind: 'ready', reviewUrl: null, proposal: { ...draft(), differences: Array.from({ length: 9 }, () => long) } }, appOrigin),
     buildGenerateCard(view, { kind: 'working', status: 'running', by: 'mia' }, appOrigin),
   ]) limits(message)
   assert.equal(buildPollCard(view, summary)!.components.length, 5)
-  assert.throws(() => buildNoTripCard('http://localhost:3000'))
+  assert.throws(() => buildNoTripCard('http://localhost:3000', { guildId, channelId }))
+  assert.throws(() => buildNoTripCard(appOrigin, { channelId: '1/../2' }))
+  assert.throws(() => buildNoTripCard(appOrigin, { channelId, guildId: 'a b' }))
 })
