@@ -29,7 +29,7 @@ export function ConnectPreview({ onConnect, onClose, address: initialAddress }: 
   }
 
   return <Page>
-    <Button label="Back to preview" icon="back" onPress={onClose} kind="quiet" style={{ alignSelf: 'flex-start' }} />
+    <Button label="Back to preview" icon="chevronLeft" onPress={onClose} kind="quiet" style={{ alignSelf: 'flex-start' }} />
     <Title>Connect to a test server</Title>
     <Copy muted>Use a session issued by your Waymark test server. The token stays in memory for this connection and is not saved on the device.</Copy>
     <Panel>
@@ -41,7 +41,7 @@ export function ConnectPreview({ onConnect, onClose, address: initialAddress }: 
         secureTextEntry placeholder="Paste your test session token" />
       {!!error && <ErrorText message={error} />}
       <View style={common.row}>
-        <Button label={busy ? 'Connecting…' : 'Connect'} onPress={() => void connect()} kind="dark"
+        <Button label={busy ? 'Connecting…' : 'Connect'} onPress={() => void connect()} kind="primary"
           disabled={busy || !address.trim() || !token.trim()} />
       </View>
     </Panel>

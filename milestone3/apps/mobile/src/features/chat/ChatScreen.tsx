@@ -1,82 +1,389 @@
-import { useState } from 'react'
-import { KeyboardAvoidingView, Platform, View } from 'react-native'
-import type { Outcome, PlanContext, SavedSummary, TripView } from '@waymark/contracts'
-import { Button, Copy, Heading, Icon, Input, Meta, Page, Panel, common, p } from '../../ui/primitives'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Animated, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View, type StyleProp, type ViewStyle } from 'react-native'
+import type { Itinerary, Outcome, PlanContext, Proposal, SavedSummary, TripView } from '@waymark/contracts'
+import {
+  Button, ButtonPair, CategoryChip, Composer, Icon, IconButton, Mono, PillLink, StatusDot, Title, categories, dateRange, font, p, stroke,
+} from '../../ui/primitives'
+import { clarifyItems, diffDays, draftLines, monthDay, shortLabel } from './diff'
 
-type Suggestion = { summary: SavedSummary; optionId: string; label: string }
 export type Clarification = { jobId: string; outcome: Extract<Outcome, { kind: 'clarify' }> }
-export type ChatEntry = { text: string; role: 'you' | 'waymark' }
 export type ChatContext = { data: PlanContext; label: string }
+/** A proposal shown inside the thread. `before` is the accepted itinerary it was planned against. */
+export type ProposalCard = {
+  proposal: Proposal; before: Itinerary | null; draft: boolean
+  outcome?: { kind: 'applied' | 'kept'; version: number }
+}
+export type ChoiceOption = { id: string; label: string; detail?: string }
+export type ChoiceOrigin = { kind: 'clarify'; jobId: string } | { kind: 'poll'; summaryId: string; pollId: string }
+export type ChatEntry =
+  | { kind?: undefined; role: 'you' | 'waymark'; text: string }
+  | { kind: 'proposal'; id: string; card: ProposalCard }
+  /** A/B/C question from the AI (clarify) or a saved Discord poll; the pick and its proposal stay attached to it. */
+  | { kind: 'choice'; id: string; question: string; note?: string; options: ChoiceOption[]; origin: ChoiceOrigin
+    context?: PlanContext; picked?: string; card?: ProposalCard }
+/** A planning job in progress: the step list shown in the AI turn (inside `entryId` when it answers a choice). */
+export type ChatWorking = { steps: string[]; entryId?: string; startedAt: number }
 
-export function ChatScreen({ view, context, busy, conversation, clarify, onPlan, onAnswer, onResetContext, onProposal, planning = true, offline = false }: {
-  planning?: boolean; offline?: boolean; view: TripView; context: ChatContext | null; busy: boolean; conversation: ChatEntry[]; clarify: Clarification | null;
-  onPlan(text: string, suggestion?: Suggestion): void;
-  onAnswer(answer: { optionId: string } | { text: string }): void;
-  onResetContext(): void;
-  onProposal(id: string): void;
+const letter = (index: number) => String.fromCharCode(65 + index)
+const warnInk = p.warnInk
+
+/** Chat tab header (#1): Fraunces 24 title, teal dot + "Waymark · #channel", Trip memory pill. */
+export function ChatHeader({ channel, note, live = true, onMemory }: { channel: string; note?: string; live?: boolean; onMemory(): void }) {
+  return <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Title size={24} style={{ lineHeight: 28 }}>AI assistant</Title>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+        <StatusDot color={live ? p.teal : p.muted} />
+        <Text numberOfLines={1} style={[font('body', 400), { fontSize: 12.5, lineHeight: 18, color: p.soft, flexShrink: 1 }]}>
+          Waymark · #{channel}{note ? ` · ${note}` : ''}
+        </Text>
+      </View>
+    </View>
+    <PillLink label="Trip memory" icon="history" onPress={onMemory} style={{ marginTop: -4 }} />
+  </View>
+}
+
+export function ChatScreen({
+  view, context, busy, conversation, clarify, working, statuses = {}, draft = '', onDraftTaken, planning = true, offline = false,
+  onSend, onPick, onPoll, onDecide, onReview, onResetContext, onMemory,
+}: {
+  view: TripView; context: ChatContext | null; busy: boolean; conversation: ChatEntry[]; clarify: Clarification | null
+  working: ChatWorking | null; planning?: boolean; offline?: boolean
+  /** Proposal statuses known outside `view.pending` (e.g. after a decision on the proposal screen). */
+  statuses?: Record<string, Proposal['status']>
+  /** Text that could not be sent (a request was running): placed in the composer for the user to send. */
+  draft?: string; onDraftTaken?(): void
+  onSend(text: string): void
+  onPick(entryId: string, optionId: string): void
+  onPoll(summary: SavedSummary, optionId: string): void
+  onDecide(card: ProposalCard, action: 'apply' | 'reject'): void
+  onReview(proposalId: string): void
+  onResetContext(): void
+  onMemory(): void
 }) {
   const [message, setMessage] = useState('')
+  useEffect(() => {
+    if (!draft) return
+    setMessage((old) => old.trim() ? `${old}\n${draft}` : draft)
+    onDraftTaken?.()
+  }, [draft]) // eslint-disable-line react-hooks/exhaustive-deps
+  const scroller = useRef<ScrollView>(null)
   const summary = view.memory.summaries.findLast((entry) => !!entry.poll)
   const poll = summary?.poll
+  const days = dateRange(view.trip.firstDate, view.trip.lastDate)
+  const inThread = new Set(conversation.flatMap((entry) => entry.kind === 'proposal' ? [entry.card.proposal.id]
+    : entry.kind === 'choice' && entry.card ? [entry.card.proposal.id] : []))
+  const waiting = view.pending.filter((proposal) => !inThread.has(proposal.id))
+  const pollInThread = conversation.some((entry) => entry.kind === 'choice' && entry.origin.kind === 'poll' && entry.origin.summaryId === summary?.id)
+  const statusOf = (card: ProposalCard): Proposal['status'] | 'applied' | 'kept' => card.outcome?.kind
+    ?? (view.pending.some((proposal) => proposal.id === card.proposal.id) ? 'pending' : statuses[card.proposal.id] ?? 'stale')
+  const cardProps = { view, busy, statusOf, onDecide, onReview, onMemory }
+
   function submit() {
-    const instruction = message.trim()
-    if (!instruction || busy) return
+    const text = message.trim()
+    if (!text || busy) return
     setMessage('')
-    if (clarify) onAnswer({ text: instruction })
-    else onPlan(instruction)
+    onSend(text)
   }
-  return <KeyboardAvoidingView style={common.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <Page>
-      {!planning && <Panel style={{ backgroundColor: p.tint }}><Heading>Chat is not connected here</Heading><Copy muted>The test server supports itinerary review and manual changes. It does not run AI planning or live Discord imports.</Copy></Panel>}
-      {planning && !conversation.length && <Panel style={{ backgroundColor: p.tint, borderColor: p.fine }}>
-        <View style={common.row}><Icon name="chat" color={p.forest} /><Meta>WAYMARK PLANNING</Meta></View>
-        <Heading>{view.accepted ? 'What should we plan next?' : 'Draft the first itinerary'}</Heading>
-        <Copy>{view.accepted
-          ? 'Plan from the places your group saved. You’ll see a preview before anything changes.'
-          : 'Use saved places and notes to draft your trip, then review it before you apply.'}</Copy>
-        {offline && <Copy muted>This offline demo uses scripted replies. Try asking about Day 2 in Gion or leaving later on Day 3.</Copy>}
-        {!view.accepted && <Button label="Generate trip draft" kind="dark" onPress={() => onPlan('Draft the full itinerary from our saved places.')} disabled={busy} style={{ alignSelf: 'flex-start' }} />}
-      </Panel>}
-      {!!context && <View style={common.between}>
-        <Meta style={common.grow}>{context.label}</Meta>
-        <Button label="Clear context" kind="quiet" onPress={onResetContext} />
-      </View>}
-      {conversation.map((entry, index) => <Panel key={index} style={entry.role === 'you'
-        ? { alignSelf: 'flex-end', maxWidth: '86%', backgroundColor: p.forest, borderColor: p.forest }
-        : { alignSelf: 'flex-start', maxWidth: '94%' }}>
-        <Meta style={entry.role === 'you' ? { color: '#dceee5' } : undefined}>{entry.role === 'you' ? 'You' : 'Waymark'}</Meta>
-        <Copy style={entry.role === 'you' ? { color: p.white } : undefined}>{entry.text}</Copy>
-      </Panel>)}
-      {planning && (clarify ? <Panel>
-        <Heading>{clarify.outcome.question}</Heading>
-        {clarify.outcome.options?.map((option) => <Button key={option.id} label={option.label} disabled={busy} onPress={() => onAnswer({ optionId: option.id })} />)}
-      </Panel> : !!poll && !!summary && !context && <View style={common.column}>
-        <Heading>{poll.question}</Heading>
-        <Copy muted>Saved direction poll · Selecting an option here opens a proposal and does not change the votes.</Copy>
-        {poll.options.map((option) => <Panel key={option.id}>
-          <View style={common.between}>
-            <View style={common.grow}><Heading>{option.label}</Heading><Meta>{option.voterIds.length} {option.voterIds.length === 1 ? 'vote' : 'votes'}</Meta></View>
-            <Button label="Preview" kind={option.id === 'gion' ? 'dark' : 'outline'} onPress={() => onPlan(`Plan Day 2 afternoon: ${option.label}.`, { summary, optionId: option.id, label: option.label })} disabled={busy} />
+
+  return <KeyboardAvoidingView style={{ flex: 1, width: '100%', maxWidth: 660, alignSelf: 'center' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <ScrollView ref={scroller} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: true })} keyboardShouldPersistTaps="handled"
+      style={{ flex: 1, borderTopWidth: 1, borderColor: p.line }} contentContainerStyle={{ paddingTop: 8, paddingHorizontal: 16, paddingBottom: 14, gap: 14 }}>
+      {!planning && <AiTurn><AiBubble>
+        <Text style={[font('body', 700), bubbleText]}>Chat is not connected here</Text>
+        <Text style={[font('body', 400), bubbleText, { color: p.soft }]}>The test server supports itinerary review and manual changes. It does not run AI planning or live Discord imports.</Text>
+      </AiBubble></AiTurn>}
+
+      {waiting.length > 0 && <AiTurn>
+        <AiBubble><Text style={[font('body', 400), bubbleText]}>{waiting.length === 1 ? 'A change is waiting for review.' : `${waiting.length} changes are waiting for review.`}</Text></AiBubble>
+        {waiting.map((proposal) => <ProposalView key={proposal.id} {...cardProps} card={{ proposal, before: view.accepted?.itinerary ?? null, draft: false }} />)}
+      </AiTurn>}
+
+      {planning && !conversation.length && <AiTurn>
+        <AiBubble>
+          <Text style={[font('body', 700), bubbleText]}>{view.accepted ? 'What should we plan next?' : 'Draft the first itinerary'}</Text>
+          <Text style={[font('body', 400), bubbleText]}>{view.accepted
+            ? 'I plan from the places your group saved. You’ll see a preview before anything changes.'
+            : 'I’ll use saved places and notes to draft your trip, then you review it before you apply.'}</Text>
+          {offline && <Text style={[font('body', 400), bubbleText, { color: p.muted, fontSize: 13 }]}>This offline demo uses scripted replies. Try planning all {days.length} days, Day 2 afternoon, or leaving later on Day 3.</Text>}
+        </AiBubble>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Button label={`Plan our ${days.length} days`} icon="sparkle" height={36} disabled={busy} onPress={() => onSend(`Plan our ${days.length} days`)} />
+          {!!view.accepted && days.length > 1 && <Button label="Day 2 afternoon" height={36} disabled={busy} onPress={() => onSend('Day 2 afternoon is still open — plan it for us')} />}
+        </View>
+      </AiTurn>}
+
+      {planning && !!poll && !!summary && !context && !clarify && !pollInThread && <AiTurn>
+        <AiBubble><Text style={[font('body', 400), bubbleText]}>{poll.question}</Text></AiBubble>
+        <Text style={[font('body', 400), { fontSize: 12.5, lineHeight: 18, color: p.soft }]}>Saved poll from Discord · Picking an option previews a change. It does not change the votes.</Text>
+        {poll.options.map((option, at) => <OptionCard key={option.id} index={at} selected={false} disabled={busy}
+          option={{ id: option.id, label: option.label, detail: votesLine(option.voterIds, view) }} onPress={() => onPoll(summary, option.id)} />)}
+      </AiTurn>}
+
+      {conversation.map((entry, index) => {
+        if (entry.kind === 'proposal') return <AiTurn key={entry.id}>
+          {working?.entryId === entry.id ? <WorkingCard working={working} /> : <ProposalView {...cardProps} card={entry.card} />}
+        </AiTurn>
+        if (entry.kind === 'choice') {
+          const picked = entry.options.findIndex((option) => option.id === entry.picked)
+          const status = entry.card && statusOf(entry.card)
+          const settled = status === 'applied' || status === 'accepted'
+          return <View key={entry.id} style={{ gap: 14 }}>
+            <AiTurn>
+              <AiBubble><Text style={[font('body', 400), bubbleText]}>{entry.question}</Text></AiBubble>
+              {!!entry.note && <Text style={[font('body', 400), { fontSize: 12.5, lineHeight: 18, color: p.soft }]}>{entry.note}</Text>}
+              {entry.options.map((option, at) => <OptionCard key={option.id} index={at} option={option} selected={option.id === entry.picked}
+                disabled={busy || !planning || !!settled} onPress={() => onPick(entry.id, option.id)} />)}
+            </AiTurn>
+            {picked >= 0 && <UserBubble text={`${letter(picked)} · ${shortLabel(entry.options[picked].label)}`} />}
+            {working?.entryId === entry.id ? <AiTurn><WorkingCard working={working} /></AiTurn>
+              : entry.card ? <AiTurn><ProposalView {...cardProps} card={entry.card} /></AiTurn> : null}
           </View>
-        </Panel>)}
-      </View>)}
-      {view.pending.length > 0 && <View style={common.column}>
-        <Heading>Awaiting review</Heading>
-        {view.pending.map((proposal) => <Panel key={proposal.id}>
-          <Meta>PROPOSAL · BASE V{proposal.base.planVersion}</Meta>
-          <Copy>{proposal.differences[0] ?? 'Review the itinerary preview.'}</Copy>
-          <Button label="Review proposal" icon="arrow" onPress={() => onProposal(proposal.id)} kind="quiet" style={{ alignSelf: 'flex-start' }} />
-        </Panel>)}
-      </View>}
-    </Page>
-    {planning && <View style={{ paddingHorizontal: 16, paddingVertical: 8, gap: 4, borderTopWidth: 1, borderColor: p.line, backgroundColor: p.bg }}>
-      <Meta>{clarify ? 'Reply to Waymark' : 'Message Waymark'}</Meta>
-      <View style={common.between}>
-        <Input accessibilityLabel={clarify ? 'Reply to Waymark' : 'Message Waymark'}
-          value={message} onChangeText={setMessage} placeholder="Plan Day 2 after lunch…" returnKeyType="send"
-          onSubmitEditing={submit} style={common.grow} />
-        <Button label="Send" icon="send" kind="dark" disabled={busy || !message.trim()} onPress={submit} />
-      </View>
+        }
+        return entry.role === 'you' ? <UserBubble key={index} text={entry.text} />
+          : <AiTurn key={index}><AiBubble><Text style={[font('body', 400), bubbleText]}>{entry.text}</Text></AiBubble></AiTurn>
+      })}
+
+      {!!working && !working.entryId && <AiTurn><WorkingCard working={working} /></AiTurn>}
+
+    </ScrollView>
+
+    {!!context && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 14, paddingRight: 6, borderTopWidth: 1, borderColor: p.line, backgroundColor: p.bg }}>
+      <Icon name="pin" size={15} color={p.soft} />
+      <Text numberOfLines={1} style={[font('body', 500), { flex: 1, fontSize: 12.5, color: p.soft }]}>Context · {context.label}</Text>
+      <IconButton icon="close" variant="ghost" size={32} iconSize={16} accessibilityLabel="Clear context" onPress={onResetContext} />
     </View>}
+    {planning && <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder="Message AI"
+      accessibilityLabel={clarify ? 'Reply to AI' : 'Message AI'} sendDisabled={busy || !message.trim()} />}
   </KeyboardAvoidingView>
+}
+
+export function votesLine(voterIds: readonly string[], view: TripView) {
+  if (!voterIds.length) return 'No votes yet'
+  const names = voterIds.map((id) => view.members.find((member) => member.id === id)?.name ?? id)
+  return `${voterIds.length} ${voterIds.length === 1 ? 'vote' : 'votes'} · ${names.join(', ')}`
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Thread pieces
+
+const bubbleText = { fontSize: 14.5, lineHeight: 22, color: p.ink } as const
+
+function AiAvatar() {
+  return <View accessible accessibilityLabel="AI" style={{
+    width: 28, height: 28, borderRadius: 14, backgroundColor: p.hl2, borderWidth: stroke, borderColor: p.ink, alignItems: 'center', justifyContent: 'center',
+  }}><Icon name="sparkle" size={15} color={p.ink} /></View>
+}
+
+/** AI turn: 28px avatar beside a column of bubbles and cards. */
+function AiTurn({ children }: { children: ReactNode }) {
+  return <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+    <AiAvatar />
+    <View style={{ flex: 1, minWidth: 0, gap: 8 }}>{children}</View>
+  </View>
+}
+
+function AiBubble({ children }: { children: ReactNode }) {
+  return <View style={{
+    paddingVertical: 10, paddingHorizontal: 14, gap: 4, backgroundColor: p.card, borderWidth: 1, borderColor: p.line,
+    borderTopLeftRadius: 16, borderTopRightRadius: 16, borderBottomRightRadius: 16, borderBottomLeftRadius: 4,
+  }}>{children}</View>
+}
+
+function UserBubble({ text }: { text: string }) {
+  return <View style={{
+    alignSelf: 'flex-end', maxWidth: 280, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: p.accent,
+    borderTopLeftRadius: 16, borderTopRightRadius: 16, borderBottomRightRadius: 4, borderBottomLeftRadius: 16,
+  }}><Text style={[font('body', 400), { fontSize: 14.5, lineHeight: 22, color: p.onaccent }]}>{text}</Text></View>
+}
+
+function OptionCard({ option, index, selected, disabled, onPress }: {
+  option: ChoiceOption; index: number; selected: boolean; disabled: boolean; onPress(): void;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected, disabled }} accessibilityLabel={`Option ${letter(index)}: ${option.label}${option.detail ? `, ${option.detail}` : ''}`}
+    onPress={onPress} disabled={disabled}
+    style={({ pressed }) => ({
+      minHeight: 56, paddingVertical: 10, paddingHorizontal: selected ? 11.5 : 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 10,
+      borderWidth: selected ? 2 : 1, borderColor: selected ? p.ink : p.line2, backgroundColor: selected ? p.hl : p.card,
+      opacity: disabled && !selected ? 0.6 : pressed ? 0.75 : 1,
+    })}>
+    <View style={{
+      width: 26, height: 26, borderRadius: 13, borderWidth: stroke, borderColor: p.ink, backgroundColor: selected ? p.accent : p.bg,
+      alignItems: 'center', justifyContent: 'center',
+    }}><Mono size={12} color={selected ? p.onaccent : p.ink} style={{ lineHeight: 16 }}>{letter(index)}</Mono></View>
+    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+      <Text style={[font('body', 700), { fontSize: 14.5, lineHeight: 20, color: p.ink }]}>{option.label}</Text>
+      {!!option.detail && <Text style={[font('body', 400), { fontSize: 12.5, lineHeight: 17, color: p.soft }]}>{option.detail}</Text>}
+    </View>
+  </Pressable>
+}
+
+/** #17 Working: step list with done ✓ / spinner / pending circles. Steps advance on a timer while the job runs. */
+function WorkingCard({ working }: { working: ChatWorking }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(timer)
+  }, [])
+  const step = Math.min(working.steps.length - 1, Math.max(0, Math.floor((now - working.startedAt) / 650)))
+  return <View accessibilityLiveRegion="polite" accessibilityLabel={`Working: ${working.steps[step]}`}
+    style={{ borderWidth: stroke, borderColor: p.ink, borderRadius: 12, backgroundColor: p.card, paddingVertical: 6, paddingHorizontal: 14 }}>
+    {working.steps.map((text, index) => {
+      const state = index < step ? 'done' : index === step ? 'busy' : 'todo'
+      return <View key={text} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
+        <View style={{
+          width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: state === 'done' ? p.accent : state === 'busy' ? p.hl : 'transparent',
+          borderWidth: state === 'done' ? 0 : 2, borderColor: state === 'busy' ? p.accent : p.line2,
+        }}>
+          {state === 'done' && <Icon name="check" size={14} color={p.onaccent} strokeWidth={3.4} />}
+          {state === 'busy' && <Spinner />}
+        </View>
+        <Text style={[font('body', state === 'done' ? 500 : state === 'busy' ? 700 : 400), { flex: 1, fontSize: 14.5, lineHeight: 20, color: state === 'todo' ? p.muted : p.ink }]}>{text}</Text>
+      </View>
+    })}
+  </View>
+}
+
+function Spinner() {
+  const turn = useRef(new Animated.Value(0)).current
+  useEffect(() => {
+    const loop = Animated.loop(Animated.timing(turn, { toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: Platform.OS !== 'web' }))
+    loop.start()
+    return () => loop.stop()
+  }, [turn])
+  const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] })
+  return <Animated.View style={{ transform: [{ rotate }] }}><Icon name="spinner" size={14} color={p.accent} strokeWidth={3.2} /></Animated.View>
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Proposal cards
+
+type CardProps = {
+  card: ProposalCard; view: TripView; busy: boolean
+  statusOf(card: ProposalCard): Proposal['status'] | 'applied' | 'kept'
+  onDecide(card: ProposalCard, action: 'apply' | 'reject'): void
+  onReview(proposalId: string): void
+  onMemory(): void
+}
+
+const cardFrame: StyleProp<ViewStyle> = { borderWidth: stroke, borderColor: p.ink, borderRadius: 12, backgroundColor: p.card, overflow: 'hidden' }
+
+function ProposalView(props: CardProps) {
+  return props.card.draft ? <DraftCard {...props} /> : <DiffCard {...props} />
+}
+
+/** Accent band with a mono label and, on the first band, a "Review" link to the full proposal screen. */
+function Band({ label, onReview }: { label: string; onReview?(): void }) {
+  return <View style={{ minHeight: 32, paddingLeft: 12, paddingRight: 6, backgroundColor: p.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <Mono size={11} weight={400} color={p.onaccent} letterSpacing={1.2}>{label}</Mono>
+    {!!onReview && <Pressable accessibilityRole="link" accessibilityLabel="Review the full proposal" onPress={onReview} hitSlop={{ top: 6, bottom: 6 }}
+      style={({ pressed }) => ({ minHeight: 32, paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center', gap: 2, opacity: pressed ? 0.6 : 1 })}>
+      <Text style={[font('body', 700), { fontSize: 12.5, color: p.onaccent }]}>Review</Text>
+      <Icon name="chevronRight" size={14} color={p.onaccent} strokeWidth={2.4} />
+    </Pressable>}
+  </View>
+}
+
+function Footer({ card, busy, statusOf, onDecide }: CardProps) {
+  const status = statusOf(card)
+  if (status === 'pending') return <ButtonPair height={42} disabled={busy} style={{ paddingHorizontal: 12, paddingBottom: 10 }}
+    primary={{ label: 'Apply', onPress: () => onDecide(card, 'apply') }} secondary={{ label: 'Keep original', onPress: () => onDecide(card, 'reject') }} />
+  const base = card.proposal.base.planVersion
+  const [icon, text, color] = status === 'applied' || status === 'accepted' ? ['check', `Applied · Itinerary v${card.outcome?.version ?? base + 1}`, p.accent] as const
+    : status === 'kept' || status === 'rejected' ? ['close', `Kept original · still v${base}`, p.soft] as const
+    : ['history', 'Out of date · the trip changed or a newer preview replaced it', p.muted] as const
+  return <View style={{ minHeight: 44, paddingHorizontal: 12, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+    <Icon name={icon} size={16} color={color} strokeWidth={2.4} />
+    <Text style={[font('body', 700), { flex: 1, fontSize: 13.5, color }]}>{text}</Text>
+  </View>
+}
+
+function ClarifyRow({ items, onPress }: { items: string[]; onPress(): void }) {
+  if (!items.length) return null
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${items.length} to clarify: ${items.join(', ')}. Open Trip memory`} onPress={onPress}
+    style={({ pressed }) => ({ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, opacity: pressed ? 0.6 : 1 })}>
+    <Icon name="warning" size={16} color={p.warn} />
+    <Text numberOfLines={2} style={[font('body', 400), { flex: 1, fontSize: 13.5, lineHeight: 19, color: warnInk }]}>{items.length} to clarify · {items.join(', ')}</Text>
+  </Pressable>
+}
+
+/** #17 Draft ready: date band, DAY rows with stop counts, items to clarify, Apply / Keep original. */
+function DraftCard(props: CardProps) {
+  const { card, view, onReview, onMemory } = props
+  const days = card.proposal.preview.days
+  const lines = draftLines(card.proposal.preview, view.memory.candidates)
+  const tripDays = dateRange(view.trip.firstDate, view.trip.lastDate)
+  const range = days.length ? `${monthDay(days[0].date)} – ${monthDay(days.at(-1)!.date)}` : 'DRAFT'
+  return <View style={cardFrame}>
+    <Band label={range} onReview={() => onReview(card.proposal.id)} />
+    <View style={{ paddingTop: 4, paddingHorizontal: 12, paddingBottom: 8 }}>
+      {lines.map((line) => <View key={line.date} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 4, borderBottomWidth: 1, borderColor: p.line }}>
+        <Mono size={12} style={{ width: 52 }}>DAY {tripDays.indexOf(line.date) + 1 || '?'}</Mono>
+        <Text style={[font('body', 700), { flex: 1, minWidth: 0, fontSize: 14, lineHeight: 19, color: p.ink }]}>
+          {[line.city, line.names.join(', ') || 'Free day'].filter(Boolean).join(' · ')}
+        </Text>
+        <Mono size={12} weight={400} color={p.muted}>{line.stops}</Mono>
+      </View>)}
+      <ClarifyRow items={clarifyItems(card.proposal, view.memory.candidates)} onPress={onMemory} />
+    </View>
+    <Footer {...props} />
+  </View>
+}
+
+const badges = {
+  add: { bg: p.hl, icon: 'plus', color: p.ink },
+  move: { bg: categories.shop.bg, icon: 'arrowRight', color: p.amber },
+  remove: { bg: p.warnBg, icon: 'minus', color: p.warn },
+} as const
+
+/** #1 Day diff: accent DAY band per changed day; rows with a +/~/− badge, 82px mono time column, name and category chip. */
+function DiffCard(props: CardProps) {
+  const { card, view, onReview, onMemory } = props
+  const tripDays = dateRange(view.trip.firstDate, view.trip.lastDate)
+  const changes = diffDays(card.proposal.preview, card.before)
+  const find = (id: string) => view.memory.candidates.find((candidate) => candidate.id === id)
+  const warnings = card.proposal.warnings.map((warning) => warning.message)
+  return <View style={cardFrame}>
+    {!changes.length && <>
+      <Band label="PREVIEW" onReview={() => onReview(card.proposal.id)} />
+      <View style={{ paddingVertical: 10, paddingHorizontal: 12, gap: 6 }}>
+        {(card.proposal.differences.length ? card.proposal.differences : ['Review the itinerary preview.']).map((text) =>
+          <Text key={text} style={[font('body', 400), { fontSize: 14, lineHeight: 20, color: p.ink }]}>{text}</Text>)}
+      </View>
+    </>}
+    {changes.map((day, at) => <View key={day.date}>
+      <Band label={`DAY ${tripDays.indexOf(day.date) + 1 || '?'}`} onReview={at === 0 ? () => onReview(card.proposal.id) : undefined} />
+      <View style={{ paddingVertical: 10, paddingHorizontal: 12, gap: 8 }}>
+        {!!day.departure && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Badge kind="move" />
+          <Mono size={12} color={p.amber} style={{ width: 82 }}>{day.departure.to}</Mono>
+          <Text style={[font('body', 700), { flex: 1, fontSize: 14, color: p.ink }]}>Leave <Text style={[font('mono', 400), { color: p.muted, textDecorationLine: 'line-through' }]}>{day.departure.from}</Text></Text>
+        </View>}
+        {day.rows.map((row) => {
+          const candidate = find(row.candidateId)
+          const removed = row.kind === 'remove'
+          return <View key={`${row.kind}-${row.stopId}`} accessible accessibilityLabel={`${removed ? 'Removed' : row.kind === 'add' ? 'Added' : 'Moved'}: ${candidate?.label ?? 'Saved place'}, ${row.time}${row.oldTime ? `, was ${row.oldTime}` : ''}`}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, opacity: removed ? 0.72 : 1 }}>
+            <Badge kind={row.kind} />
+            <View style={{ width: 82 }}>
+              <Mono size={12} color={row.kind === 'move' ? p.amber : p.ink} style={removed ? { textDecorationLine: 'line-through' } : undefined}>{row.time}</Mono>
+              {!!row.oldTime && <Mono size={11} weight={400} color={p.muted} style={{ textDecorationLine: 'line-through' }}>{row.oldTime}</Mono>}
+            </View>
+            <Text numberOfLines={2} style={[font('body', 700), { flex: 1, minWidth: 0, fontSize: 14, lineHeight: 19, color: p.ink }, removed ? { textDecorationLine: 'line-through' } : null]}>{candidate?.label ?? 'Saved place'}</Text>
+            <CategoryChip tags={candidate?.tags} size="sm" />
+          </View>
+        })}
+      </View>
+    </View>)}
+    {warnings.length > 0 && <View style={{ paddingHorizontal: 12 }}><ClarifyRow items={warnings} onPress={onMemory} /></View>}
+    <Footer {...props} />
+  </View>
+}
+
+function Badge({ kind }: { kind: keyof typeof badges }) {
+  const badge = badges[kind]
+  return <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: badge.bg, alignItems: 'center', justifyContent: 'center' }}>
+    <Icon name={badge.icon} size={12} color={badge.color} strokeWidth={3} />
+  </View>
 }

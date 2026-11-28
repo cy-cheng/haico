@@ -29,13 +29,13 @@ For Expo on a simulator, use `npm run dev:mobile`. The iOS Simulator can reach t
 
 ## Review a change
 
-Open **Manage → Connect to test server**, enter `http://127.0.0.1:3000`, paste Alex’s token and choose **Connect**. In **Trip**, open **Review proposal** for the pending change, `p7`. Mia wants to leave at 11:00 on November 22 and skip Osaka Castle. The proposal keeps the first two days, both afternoon groups, and their 16:00 meeting at Namba Station.
+Open **Manage → Connect to test server**, enter `http://127.0.0.1:3000`, paste Alex’s token and choose **Connect**. In **Trip**, go to Day 3. The pending change `p7` appears above the itinerary with its changes marked inline. Choose **Details** to open the full proposal. Mia wants to leave at 11:00 on November 22 and skip Osaka Castle. The proposal keeps the first two days, both afternoon groups, and their 16:00 meeting at Namba Station.
 
 Choose **Apply** to create v2. It starts with zero confirmations. Open the app in a second tab, connect with Mia’s token and confirm v2 in **Trip**. Both members can now see one of four members confirmed. From **Manage**, export the accepted itinerary as a calendar file. To try the alternative outcome, use a fresh demo and choose **Keep original**. The group stays on v1 with Osaka Castle in its itinerary.
 
-To create a new proposal, open **Map → Yasaka Shrine**, select **Day 2**, enter 14:00–14:45 and choose **Preview addition**. Both members can review the pending change while the accepted itinerary stays on its current version. The server records the member who requested it and checks the requested time against the existing itinerary.
+To create a new proposal, open **Map**, tap the Yasaka Shrine pin and expand its card, select **Day 2**, enter 14:00–14:45 and choose **Preview addition**. Both members can review the pending change while the accepted itinerary stays on its current version. The server records the member who requested it and checks the requested time against the existing itinerary.
 
-In the offline demo, **AI Chat** replays the sample planning conversations. The live Discord gateway and AI services still need to be connected. The two Discord review cards can be exercised through `npm test`: an Apply click and a confirmation from the mobile API use the same SQLite state, and refreshing the original message shows the new count. The tests provide the Discord transport and the original message binding.
+In the offline demo, **AI Chat** replays the sample planning conversations. The live Discord gateway and AI services still need to be connected. The two Discord review cards, the change proposal and the confirm card with **Save & finish**, can be exercised through `npm test`: an Apply click and a confirmation from the mobile API use the same SQLite state, and refreshing the original message shows the new count. The tests provide the Discord transport and the original message binding.
 
 ## Replay and persistence
 

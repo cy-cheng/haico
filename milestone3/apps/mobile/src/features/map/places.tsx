@@ -1,87 +1,237 @@
-import { useState } from 'react'
-import { Pressable, View, type DimensionValue } from 'react-native'
-import Svg, { Line, Path, Rect } from 'react-native-svg'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { BackHandler, Image, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native'
 import type { Candidate, MemoryEdit, Place, Reaction, Source, TripView } from '@waymark/contracts'
-import { Button, Copy, ErrorText, Heading, Input, Meta, Page, Panel, common, dateRange, formatDate, formatSourceDate, localTripTime, openExternal, p } from '../../ui/primitives'
+import {
+  Button, Chip, CategoryChip, Copy, ErrorText, Heading, Icon, IconButton, Input, Meta, Mono, Panel, SearchPill, TextLink, Title,
+  categoryOf, common, dateRange, font, formatDate, formatSourceDate, formatTime, localTripTime, memberColor, openExternal, p, shadow,
+  pendingMemberColor, reactionCounts, reactionOrder, reactionPending, reactionStyles, stroke, type CategoryKey,
+} from '../../ui/primitives'
+import { candidatePins, MapCanvas } from '../../ui/MapCanvas'
+import { PlaceCard, placeCardProps, PlaceThumbnail, ReactionCounts, ReactionGlyph, StripeTile } from '../../ui/PlaceCard'
+import { AskBar } from '../../ui/nav'
+import Svg, { Path } from 'react-native-svg'
 
+const popoverShadow = shadow(8, 22, 0.18)
+const sheetShadow = shadow(-8, 24, 0.14)
+
+/** Small map of candidates (still used by the Trip screen). */
 export function Plot({ candidates, onPlace, stops }: {
   candidates: Candidate[]; onPlace(id: string): void; stops?: string[];
 }) {
-  const markers = candidates.flatMap((entry) => entry.place?.coordinates ? [{ entry, ...entry.place.coordinates }] : [])
-  if (!markers.length) return <Panel><Copy muted>No locations with coordinates in this view.</Copy></Panel>
-  const lats = markers.map((pin) => pin.lat)
-  const lngs = markers.map((pin) => pin.lng)
-  const lat = Math.min(...lats)
-  const lng = Math.min(...lngs)
-  const latSpan = Math.max(Math.max(...lats) - lat, 0.004)
-  const lngSpan = Math.max(Math.max(...lngs) - lng, 0.004)
-  const mapped = markers.map((pin) => ({
-    ...pin,
-    x: lats.length === 1 ? 50 : 15 + 70 * (pin.lng - lng) / lngSpan,
-    y: lats.length === 1 ? 50 : 75 - 58 * (pin.lat - lat) / latSpan,
-  }))
-  const route = (stops ?? []).flatMap((id) => mapped.find((pin) => pin.entry.id === id) ?? [])
-  return <View style={{ height: 230, position: 'relative', backgroundColor: p.tint, borderRadius: 14, borderWidth: 1, borderColor: p.fine }}>
-    <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: 'absolute' }} accessible={false}>
-      <Rect x="1" y="1" width="98" height="98" rx="3" fill="#dfe8df" />
-      {[10, 22, 34, 46, 58, 70, 82, 94].map((line) => <Line key={`x${line}`} x1={line} x2={line} y1="0" y2="100" stroke="#f5f7f1" strokeWidth="0.5" />)}
-      {[13, 27, 41, 55, 69, 83].map((line) => <Line key={`y${line}`} x1="0" x2="100" y1={line} y2={line} stroke="#f5f7f1" strokeWidth="0.7" />)}
-      {route.length > 1 && <Path d={route.map(({ x, y }, index) => `${index ? 'L' : 'M'}${x} ${y}`).join(' ')}
-        fill="none" stroke={p.forest} strokeWidth="0.8" strokeDasharray="1.6 1.2" />}
-    </Svg>
-    <Meta style={{ position: 'absolute', left: 11, top: 7 }}>N ↑</Meta>
-    {mapped.map(({ entry, x, y }, index) => <Pressable key={entry.id} accessibilityRole="button" accessibilityLabel={`Open ${entry.label}`}
-      onPress={() => onPlace(entry.id)}
-      style={({ pressed }) => ({
-        position: 'absolute', left: `${x}%` as DimensionValue, top: `${y}%` as DimensionValue, marginLeft: -22, marginTop: -22,
-        width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1,
-      })}>
-      <View style={{ backgroundColor: entry.tags?.includes('Food') ? p.orange : p.forest, borderRadius: 14, borderWidth: 2, borderColor: p.paper, width: 25, height: 25, justifyContent: 'center', alignItems: 'center' }}>
-        <Meta style={{ color: p.white, fontSize: 11 }}>{index + 1}</Meta>
-      </View>
-    </Pressable>)}
-    <Meta style={{ position: 'absolute', right: 8, bottom: 6, backgroundColor: '#dfe8df' }}>Place positions · No street detail</Meta>
+  const pins = candidatePins(candidates)
+  if (!pins.length) return <Panel><Copy muted>No locations with coordinates in this view.</Copy></Panel>
+  const route = (stops ?? []).filter((id) => pins.some((pin) => pin.id === id))
+  const segments = route.slice(1).map((id, index) => ({ id: `${index}:${route[index]}>${id}`, from: route[index], to: id }))
+  return <View style={{ height: 320, borderRadius: 14, borderWidth: 1.5, borderColor: p.ink, overflow: 'hidden' }}>
+    <MapCanvas pins={pins} onPin={onPlace} segments={segments} accessibilityLabel="Map of saved places">
+      <Meta style={{ position: 'absolute', right: 10, bottom: 6, pointerEvents: 'none' }}>Place positions · No street detail</Meta>
+    </MapCanvas>
   </View>
 }
 
-export function MapScreen({ view, onPlace, onAsk }: { view: TripView; onPlace(id: string): void; onAsk?(): void }) {
-  const [query, setQuery] = useState('')
-  const [city, setCity] = useState('')
-  const [category, setCategory] = useState('')
-  const active = view.memory.candidates.filter((entry) => entry.state !== 'excluded')
-  const cities = [...new Set([...(view.trip.details?.cities ?? []), ...active.flatMap((entry) => entry.place?.city ? [entry.place.city] : [])])]
-  const tags = [...new Set(active.flatMap((entry) => entry.tags ?? []))]
-  const filtered = active.filter((entry) =>
-    `${entry.label} ${entry.place?.address ?? ''} ${entry.place?.city ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())
-    && (!city || entry.place?.city === city) && (!category || entry.tags?.includes(category)))
-  const withCoordinates = filtered.filter((entry) => entry.place?.coordinates)
-  return <Page>
-    <Input accessibilityLabel="Search saved places" value={query} onChangeText={setQuery} placeholder="Search saved places" returnKeyType="search" />
-    {cities.length > 0 && <View style={common.row}>
-      <Button label="All cities" selected={!city} onPress={() => setCity('')} />
-      {cities.map((name) => <Button key={name} label={name} selected={city === name} onPress={() => setCity(name)} />)}
-    </View>}
-    {tags.length > 0 && <View style={common.row}>
-      <Button label="All categories" kind="quiet" selected={!category} onPress={() => setCategory('')} />
-      {tags.map((name) => <Button key={name} label={name} kind="quiet" selected={category === name} onPress={() => setCategory(name)} />)}
-    </View>}
-    <Plot candidates={filtered} onPlace={onPlace} />
-    <View style={common.between}><Heading>{filtered.length} saved {filtered.length === 1 ? 'place' : 'places'}</Heading>{onAsk && <Button label="Ask AI" icon="chat" onPress={onAsk} />}</View>
-    {filtered.length === 0 && <Copy muted>No places match these filters.</Copy>}
-    {filtered.map((entry) => {
-      const number = withCoordinates.indexOf(entry) + 1
-      return <Pressable key={entry.id} onPress={() => onPlace(entry.id)} accessibilityRole="button" accessibilityLabel={`Open ${entry.label}`}
-        style={({ pressed }) => [common.panel, common.between, { opacity: pressed ? 0.7 : 1 }]}>
-        <View style={common.grow}>
-          <Heading>{number > 0 ? `${number} · ` : ''}{entry.label}</Heading>
-          <Meta>{[entry.place?.city, entry.tags?.join(', '), `${entry.sourceIds.length} ${entry.sourceIds.length === 1 ? 'source' : 'sources'}`].filter(Boolean).join(' · ')}</Meta>
-        </View>
-        <Meta>{entry.state === 'unresolved' ? 'Needs details' : ''} ›</Meta>
-      </Pressable>
-    })}
-  </Page>
+/** Ward or district from an address such as "Nishikikoji-dori, Nakagyo Ward, Kyoto" or "…, Nakagyo-ku, Kyoto". */
+export function districtOf(address?: string | null) {
+  return address?.match(/([A-Z][A-Za-z]+)(?:-ku| Ward)\b/)?.[1] ?? null
 }
 
+/** "Kyoto" + "Nakagyo" for the place crumb ("Kyoto › Nakagyo") and the mini card area line ("Kyoto · Nakagyo"). */
+function placeArea(candidate: Candidate) {
+  return [candidate.place?.city, districtOf(candidate.place?.address)].filter((part): part is string => !!part)
+}
+
+type DetailChrome = { onCollapse(): void; onClose(): void }
+
+/**
+ * Map tab (#2, Map.dc.html): a 44px top bar (search pill, city and filter buttons) over a full-bleed map. A pin
+ * opens the mini place card (#15); tapping the card expands Place details in place (`renderDetails`), and its
+ * chevron collapses back to the card. The saved-places list lives in a bottom sheet.
+ */
+export type MapSelection = { id: string | null; level: 'mini' | 'full' }
+
+export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, onRemove, selection, onSelection }: {
+  view: TripView
+  /** A request is running: Ask AI is disabled so typed text is not lost. */
+  busy?: boolean
+  /** Opens a place as a pushed screen (used when `renderDetails` is not given). */
+  onPlace(id: string): void
+  /** Ask AI from the map; receives the text typed into the AskBar (may be empty). */
+  onAsk?(text: string): void
+  /** Renders the expanded place sheet over the map. */
+  renderDetails?(id: string, chrome: DetailChrome): ReactNode
+  /** Remove (exclude) a resolved place from the mini card. */
+  onRemove?(id: string): void
+  /** Optional controlled selection, so the open place survives a pushed screen (e.g. a proposal) and back. */
+  selection?: MapSelection
+  onSelection?(next: MapSelection): void
+}) {
+  const [query, setQuery] = useState('')
+  const [city, setCity] = useState('')
+  const [hidden, setHidden] = useState<readonly CategoryKey[]>([])
+  const [pop, setPop] = useState<'' | 'city' | 'filter'>('')
+  const [ownSelection, setOwnSelection] = useState<MapSelection>({ id: null, level: 'mini' })
+  const { id: selectedId, level } = selection ?? ownSelection
+  const setSelection = onSelection ?? setOwnSelection
+  const setLevel = (next: MapSelection['level']) => setSelection({ id: selectedId, level: next })
+  const [listOpen, setListOpen] = useState(false)
+
+  const active = view.memory.candidates.filter((entry) => entry.state !== 'excluded')
+  const cities = [...new Set([...(view.trip.details?.cities ?? []), ...active.flatMap((entry) => entry.place?.city ? [entry.place.city] : [])])]
+  const kinds = useMemo(() => {
+    const found = new Map<CategoryKey, { key: CategoryKey; label: string; dot: string }>()
+    for (const entry of view.memory.candidates) {
+      if (entry.state === 'excluded') continue
+      const cat = categoryOf(entry.tags)
+      if (!found.has(cat.key)) found.set(cat.key, { key: cat.key, label: cat.label, dot: cat.pin })
+    }
+    const order: CategoryKey[] = ['food', 'shop', 'spot', 'stay', 'other']
+    return [...found.values()].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
+  }, [view.memory.candidates])
+  const needle = query.trim().toLowerCase()
+  const filtered = active.filter((entry) =>
+    `${entry.label} ${entry.place?.address ?? ''} ${entry.place?.city ?? ''} ${(entry.tags ?? []).join(' ')}`.toLowerCase().includes(needle)
+    && (!city || entry.place?.city === city) && !hidden.includes(categoryOf(entry.tags).key))
+  const pins = candidatePins(filtered)
+  const selected = selectedId ? filtered.find((entry) => entry.id === selectedId) ?? null : null
+  const isFiltered = hidden.length > 0
+  const full = !!selected && level === 'full' && !!renderDetails
+
+  const select = (id: string | null, next: MapSelection['level'] = 'mini') => { setSelection({ id, level: next }); setPop('') }
+  const expand = (id: string) => renderDetails ? select(id, 'full') : onPlace(id)
+
+  useEffect(() => {
+    if (!full) return
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => { setLevel('mini'); return true })
+    return () => listener.remove()
+  }, [full])
+
+  return <View style={{ flex: 1, width: '100%', backgroundColor: p.bg }}>
+    <View style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <SearchPill containerStyle={{ flex: 1, minWidth: 0 }} accessibilityLabel="Search places" value={query} onChangeText={setQuery}
+        placeholder="Search places" onFocus={() => setPop('')} />
+      <IconButton icon="city" iconSize={20} accessibilityLabel="Choose city" active={pop === 'city' || !!city}
+        accessibilityState={{ expanded: pop === 'city' }} onPress={() => setPop(pop === 'city' ? '' : 'city')} />
+      <IconButton icon="filter" iconSize={20} accessibilityLabel={isFiltered ? 'Filter, some categories hidden' : 'Filter'} active={pop === 'filter'}
+        badge={isFiltered ? 'dot' : null} accessibilityState={{ expanded: pop === 'filter' }} onPress={() => setPop(pop === 'filter' ? '' : 'filter')} />
+    </View>
+
+    <View style={{ flex: 1, minHeight: 0, borderTopWidth: stroke, borderColor: p.ink, overflow: 'hidden' }}>
+      <MapCanvas pins={pins} selectedId={selected?.id} minPinDistance={38} insets={{ bottom: 70 }} accessibilityLabel="Map of saved places"
+        onPin={(id) => select(selectedId === id ? null : id)} onBackground={() => select(null)}>
+        {pins.length === 0 && <View style={{ position: 'absolute', left: 24, right: 24, top: 40, alignItems: 'center', pointerEvents: 'none' }}>
+          <Panel><Copy muted>{filtered.length ? 'These places have no map location yet. Open the list to see them.' : 'No places match these filters.'}</Copy></Panel>
+        </View>}
+      </MapCanvas>
+
+      {!selected && !listOpen && <View style={{ position: 'absolute', left: 14, bottom: 14, zIndex: 19 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`List of ${filtered.length} saved places`} onPress={() => { setListOpen(true); setPop('') }}
+          style={({ pressed }) => ({
+            minHeight: 44, borderRadius: 22, borderWidth: stroke, borderColor: p.ink, backgroundColor: p.card, paddingHorizontal: 16,
+            flexDirection: 'row', alignItems: 'center', gap: 8, opacity: pressed ? 0.75 : 1, boxShadow: shadow(6, 18, 0.14),
+          })}>
+          <Icon name="list" size={18} />
+          <Text style={[font('body', 700), { fontSize: 14, color: p.ink }]}>{filtered.length} {filtered.length === 1 ? 'place' : 'places'}</Text>
+        </Pressable>
+      </View>}
+
+      {onAsk && <AskBar hidden={!!selected || !!pop || listOpen} disabled={busy} placeholder="Ask AI, e.g. “Recommend Kyoto cafés”" onSubmit={onAsk} />}
+
+      {selected && level === 'mini' && <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 30 }}>
+        <PlaceCard {...placeCardProps(selected, view)} area={placeArea(selected).join(' · ') || (selected.state === 'unresolved' ? 'Needs details' : null)}
+          onOpen={() => expand(selected.id)} onClose={() => select(null)}
+          actions={onRemove && selected.state === 'resolved' ? <IconButton icon="trash" variant="danger" size={40} iconSize={18}
+            accessibilityLabel={`Remove ${selected.label} from the trip`} onPress={() => onRemove(selected.id)} /> : undefined} />
+      </View>}
+
+      {listOpen && <PlaceList view={view} places={filtered} onClose={() => setListOpen(false)}
+        onPick={(id) => { setListOpen(false); expand(id) }} />}
+    </View>
+
+    {!!pop && <Pressable accessibilityLabel="Close menu" onPress={() => setPop('')}
+      style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 40 }} />}
+    {pop === 'city' && <View style={[popover, { right: 66, width: 180 }]}>
+      {[['', 'All'] as const, ...cities.map((name) => [name, name] as const)].map(([value, label]) => {
+        const on = city === value
+        return <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => { setCity(value); select(null) }}
+          style={({ pressed }) => ({ minHeight: 46, paddingHorizontal: 12, borderRadius: 10, backgroundColor: on ? p.hl : pressed ? p.bg : 'transparent',
+            flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' })}>
+          <Text style={[font('body', 500), { fontSize: 15, color: p.ink }]}>{label}</Text>
+          {on && <Icon name="check" size={16} strokeWidth={3} />}
+        </Pressable>
+      })}
+    </View>}
+    {pop === 'filter' && <View style={[popover, { right: 14, width: 210 }]}>
+      {kinds.map((kind) => {
+        const on = !hidden.includes(kind.key)
+        return <Pressable key={kind.key} accessibilityRole="checkbox" accessibilityLabel={kind.label} accessibilityState={{ checked: on }}
+          onPress={() => setHidden(on ? [...hidden, kind.key] : hidden.filter((key) => key !== kind.key))}
+          style={({ pressed }) => ({ minHeight: 46, paddingHorizontal: 10, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 10,
+            backgroundColor: pressed ? p.bg : 'transparent' })}>
+          <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: stroke, borderColor: p.ink, backgroundColor: on ? p.accent : p.card,
+            alignItems: 'center', justifyContent: 'center' }}>
+            {on && <Icon name="check" size={14} color={p.onaccent} strokeWidth={3.4} />}
+          </View>
+          <Text style={[font('body', 500), { flex: 1, fontSize: 15, color: p.ink }]}>{kind.label}</Text>
+          <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: kind.dot }} />
+        </Pressable>
+      })}
+      {!kinds.length && <Meta style={{ padding: 10 }}>No categories yet.</Meta>}
+    </View>}
+
+    {full && selected && <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 50 }}>
+      {renderDetails!(selected.id, { onCollapse: () => setLevel('mini'), onClose: () => select(null) })}
+    </View>}
+  </View>
+}
+
+const popover = {
+  position: 'absolute' as const, top: 62, zIndex: 41, padding: 6, borderWidth: stroke, borderColor: p.ink, borderRadius: 14,
+  backgroundColor: p.card, boxShadow: popoverShadow,
+}
+
+/** Saved places as a bottom sheet over the map: thumbnail, name, category, area and reaction counts. */
+function PlaceList({ view, places, onPick, onClose }: { view: TripView; places: Candidate[]; onPick(id: string): void; onClose(): void }) {
+  useEffect(() => {
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true })
+    return () => listener.remove()
+  }, [onClose])
+  return <View style={{
+    position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '78%', zIndex: 35, backgroundColor: p.card, borderTopWidth: stroke,
+    borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18, boxShadow: sheetShadow,
+  }}>
+    <View style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p.line2 }} />
+    </View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 6 }}>
+      <Heading style={common.grow}>{places.length} saved {places.length === 1 ? 'place' : 'places'}</Heading>
+      <IconButton icon="close" variant="ghost" iconSize={20} strokeWidth={2.2} accessibilityLabel="Close list" onPress={onClose} />
+    </View>
+    <ScrollView contentContainerStyle={{ paddingBottom: 12 }}>
+      {places.length === 0 && <Copy muted style={{ paddingHorizontal: 16, paddingVertical: 12 }}>No places match these filters.</Copy>}
+      {places.map((entry) => {
+        const card = placeCardProps(entry, view)
+        const cat = categoryOf(entry.tags)
+        const area = placeArea(entry).join(' · ') || card.area
+        return <Pressable key={entry.id} accessibilityRole="button" accessibilityLabel={`Open ${entry.label}`} onPress={() => onPick(entry.id)}
+          style={({ pressed }) => ({ minHeight: 72, paddingHorizontal: 16, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 12,
+            borderTopWidth: 1, borderColor: p.line, backgroundColor: pressed ? p.bg : p.card })}>
+          <PlaceThumbnail uri={card.thumbnailUrl} category={cat} size={52} radius={8} />
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <Text numberOfLines={1} style={[font('body', 700), { fontSize: 15, color: p.ink }]}>{entry.label}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <CategoryChip category={cat} />
+              {entry.state === 'unresolved' && <Chip label="Needs details" bg={p.warnBg} fg={p.warnInk} />}
+              {!!area && entry.state !== 'unresolved' && <Meta numberOfLines={1}>{area}</Meta>}
+            </View>
+            {entry.votes.length > 0 && <ReactionCounts votes={entry.votes} />}
+          </View>
+          <Icon name="chevronRight" size={18} color={p.muted} />
+        </Pressable>
+      })}
+    </ScrollView>
+  </View>
+}
+
+/** Source row in Trip memory (author, date, text and links). */
 export function SourceLink({ source, view, onExternal }: { source: Source; view: TripView; onExternal(url: string): void }) {
   const author = view.members.find((member) => member.id === source.authorId)?.name ?? source.authorId
   return <View style={common.column}>
@@ -94,13 +244,26 @@ export function SourceLink({ source, view, onExternal }: { source: Source; view:
   </View>
 }
 
-const reactions: [Reaction, string][] = [['heart', 'Must go'], ['check', 'Want to'], ['minus', 'No opinion'], ['cross', 'Skip']]
+const shortDate = (iso: string, timeZone: string) => new Intl.DateTimeFormat('en-US', { month: 'numeric', day: 'numeric', timeZone }).format(new Date(iso))
 
-export function PlaceScreen({ view, candidate, actor, busy, onEdit, onPlan, onSearch, onExternal, resolveAvailable = true }: {
+/**
+ * Place details (#10 Place.dc.html / #15 PlaceSheet.dc.html expanded). With `onCollapse`/`onClose` it draws the
+ * sheet header (collapse chevron, Remove, close) for the in-place sheet on the Map; without them it is the pushed
+ * page and Remove sits at the bottom.
+ */
+export function PlaceScreen({
+  view, candidate, actor, busy, onEdit, onPlan, onSearch, onExternal, resolveAvailable = true, onCollapse, onClose, onRemove, onOpenDay,
+}: {
   resolveAvailable?: boolean; view: TripView; candidate: Candidate; actor: string; busy: boolean; onEdit(edit: MemoryEdit): void;
   onPlan(slot: { date: string; start: string; end: string }): void; onSearch(query: string): Promise<Place[]>; onExternal(url: string): void;
+  /** Sheet mode: collapse back to the mini card. */ onCollapse?(): void
+  /** Sheet mode: close the sheet and clear the selection. */ onClose?(): void
+  /** Remove (exclude) a resolved place from the trip. Omit when the server cannot do it. */ onRemove?(): void
+  /** Show a scheduled day in Trip. */ onOpenDay?(date: string): void
 }) {
-  const [note, setNote] = useState(candidate.notes?.find((note) => note.memberId === actor)?.text ?? '')
+  const ownNote = candidate.notes?.find((note) => note.memberId === actor)?.text ?? ''
+  const [note, setNote] = useState(ownNote)
+  const [editingNote, setEditingNote] = useState(false)
   const [choice, setChoice] = useState('')
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Place[] | null>(null)
@@ -109,12 +272,33 @@ export function PlaceScreen({ view, candidate, actor, busy, onEdit, onPlan, onSe
   const [date, setDate] = useState('')
   const [start, setStart] = useState('14:00')
   const [end, setEnd] = useState('14:45')
+  const [votesOpen, setVotesOpen] = useState(false)
   const days = dateRange(view.trip.firstDate, view.trip.lastDate)
-  const booked = view.accepted?.itinerary.days.filter((day) =>
-    [...day.stops, ...(day.split?.branches.flatMap((branch) => branch.stops) ?? [])].some((stop) => stop.candidateId === candidate.id)).map((day) => day.date) ?? []
+  const visits = view.accepted?.itinerary.days.flatMap((day) =>
+    [...day.stops, ...(day.split?.branches.flatMap((branch) => branch.stops) ?? [])]
+      .filter((stop) => stop.candidateId === candidate.id).map((stop) => ({ date: day.date, start: stop.start, end: stop.end }))) ?? []
+  const booked = new Set(visits.map((visit) => visit.date))
   const ownVote = candidate.votes.find((vote) => vote.memberId === actor)?.value
   const venue = candidate.place
+  const cat = categoryOf(candidate.tags)
+  // The category chip stands for the tag that decided it; every other tag stays visible as a small neutral chip.
+  const tagList = (candidate.tags ?? []).map((tag) => tag.trim()).filter(Boolean)
+  const leadTag = tagList.find((tag) => categoryOf([tag]).key !== 'other') ?? tagList[0]
+  const extraTags = [...new Set(tagList.filter((tag) => tag !== leadTag))]
+  const area = placeArea(candidate)
+  const sources = candidate.sourceIds.map((id) => ({ id, source: view.memory.sources.find((entry) => entry.id === id) }))
+  const original = sources.find(({ source }) => source?.sharedPost?.url)?.source
+  const thumbnail = sources.map(({ source }) => source?.sharedPost?.thumbnailUrl).find((url): url is string => !!url) ?? null
   const isTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+  const sheet = !!onCollapse || !!onClose
+  const canRemove = !!onRemove && candidate.state === 'resolved'
+  const memberName = (id: string) => view.members.find((member) => member.id === id)?.name ?? id
+
+  useEffect(() => {
+    if (!votesOpen) return
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => { setVotesOpen(false); return true })
+    return () => listener.remove()
+  }, [votesOpen])
 
   async function search() {
     setSearching(true)
@@ -125,74 +309,240 @@ export function PlaceScreen({ view, candidate, actor, busy, onEdit, onPlan, onSe
     finally { setSearching(false) }
   }
 
-  return <Page>
-    <Panel style={{ backgroundColor: p.tint }}>
-      <Meta>{[venue?.city, candidate.tags?.join(', ')].filter(Boolean).join(' · ') || 'SAVED PLACE'}</Meta>
-      <Heading>{candidate.label}</Heading>
-      <Copy muted>{venue?.address || (venue ? 'Address not provided.' : 'Needs a confirmed location.')}</Copy>
-      {candidate.description && <Copy>{candidate.description}</Copy>}
-      {venue && <Button label="Open in Google Maps" kind="outline" onPress={() => onExternal(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([venue.name, venue.address, venue.city].filter(Boolean).join(' '))}`)} style={{ alignSelf: 'flex-start' }} />}
-      {booked.length > 0 && <Meta>Scheduled · {booked.map(formatDate).join(' · ')}</Meta>}
-    </Panel>
+  const remove = canRemove ? () => { setVotesOpen(false); onRemove!() } : undefined
 
-    {candidate.state === 'unresolved' && !resolveAvailable && <Copy muted>Place lookup is unavailable on this test server.</Copy>}
-    {candidate.state === 'unresolved' && resolveAvailable && <Panel>
-      <Heading>Match this place</Heading>
-      <Copy muted>Choose a result to keep the original share attached to this candidate.</Copy>
-      <Input accessibilityLabel="Search for matching places" placeholder="Name or address" value={query} onChangeText={setQuery} onSubmitEditing={() => { if (query.trim()) void search() }} />
-      <Button label={searching ? 'Searching…' : 'Search places'} onPress={() => void search()} disabled={searching || !query.trim()} />
-      {error && <ErrorText message={error} />}
-      {results?.length === 0 && <Copy muted>No matches. Try another address or name.</Copy>}
-      {(results ?? candidate.choices).map((place) => <Button key={place.id} label={[place.name, place.address].filter(Boolean).join(' · ')} selected={choice === place.id} onPress={() => setChoice(place.id)} />)}
-      <View style={common.row}>
-        <Button label="Save match" kind="dark" disabled={busy || !choice} onPress={() => onEdit({ kind: 'resolve', candidateId: candidate.id, placeId: choice })} />
-        <Button label="Not this time" disabled={busy} onPress={() => onEdit({ kind: 'exclude', candidateId: candidate.id })} />
+  return <View style={[{ flex: 1, backgroundColor: p.bg }, sheet ? {
+    borderTopWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18, overflow: 'hidden',
+  } : null]}>
+    {sheet && <View style={{ height: 48, paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      {onCollapse ? <IconButton icon="chevronDown" variant="ghost" iconSize={24} strokeWidth={2.2} accessibilityLabel="Collapse" onPress={onCollapse} /> : <View />}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        {remove && <IconButton icon="trash" variant="danger" size={40} iconSize={18} accessibilityLabel={`Remove ${candidate.label} from the trip`} onPress={remove} disabled={busy} />}
+        {onClose && <IconButton icon="close" variant="ghost" iconSize={20} strokeWidth={2.2} accessibilityLabel="Close" onPress={onClose} />}
       </View>
-    </Panel>}
+    </View>}
 
-    <Panel>
-      <Heading>Group reactions</Heading>
-      <View style={common.row}>{reactions.map(([reaction, label]) => <Button key={reaction} label={`${label} · ${candidate.votes.filter((vote) => vote.value === reaction).length}`}
-        selected={ownVote === reaction} disabled={busy} onPress={() => onEdit({ kind: 'vote', candidateId: candidate.id, value: ownVote === reaction ? null : reaction })} />)}</View>
-      {candidate.votes.map((vote) => <Meta key={vote.memberId}>{view.members.find((member) => member.id === vote.memberId)?.name ?? vote.memberId} · {reactions.find(([id]) => id === vote.value)?.[1]}</Meta>)}
-    </Panel>
+    <ScrollView style={common.screen} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: sheet ? 0 : 4, paddingBottom: 20, gap: 14 }}>
+      <PhotoGrid category={cat.key} uri={thumbnail} />
 
-    <Panel>
-      <Heading>Sources · {candidate.sourceIds.length}</Heading>
-      {!candidate.sourceIds.length && <Copy muted>No source is attached to this place.</Copy>}
-      {candidate.sourceIds.map((id) => {
-        const source = view.memory.sources.find((entry) => entry.id === id)
-        return source ? <SourceLink key={id} source={source} view={view} onExternal={onExternal} /> : <Meta key={id}>Source {id}</Meta>
-      })}
-    </Panel>
-
-    <Panel>
-      <Heading>Your note</Heading>
-      <Input accessibilityLabel="Your note" placeholder="Something the group should know" value={note} onChangeText={setNote} multiline />
-      <Button label="Save note" disabled={busy || note.trim() === (candidate.notes?.find((entry) => entry.memberId === actor)?.text ?? '')} onPress={() => onEdit({ kind: 'set_candidate_note', candidateId: candidate.id, text: note.trim() || null })} />
-      {candidate.notes?.filter((entry) => entry.memberId !== actor).map((entry) => <Copy key={entry.memberId}>{view.members.find((member) => member.id === entry.memberId)?.name ?? entry.memberId} · {entry.text}</Copy>)}
-    </Panel>
-
-    {candidate.state === 'resolved' && <Panel>
-      <Heading>Add to an itinerary</Heading>
-      <Copy muted>Choose a date and time. The accepted itinerary stays as it is until someone applies the proposal.</Copy>
-      <View style={common.row}>
-        {days.map((value, index) => <Button key={value} label={`Day ${index + 1} · ${formatDate(value)}`} selected={date === value} onPress={() => setDate(value)} />)}
-      </View>
-      {!!date && <>
-        <View style={common.row}>
-          <View style={common.grow}><Meta>Start (HH:MM)</Meta><Input accessibilityLabel="Start time" value={start} onChangeText={setStart} placeholder="14:00" /></View>
-          <View style={common.grow}><Meta>End (HH:MM)</Meta><Input accessibilityLabel="End time" value={end} onChangeText={setEnd} placeholder="14:45" /></View>
+      <View style={{ gap: 8 }}>
+        {area.length > 0 && <Meta>{area.join(' › ')}</Meta>}
+        <Title size={28} style={{ lineHeight: 32 }}>{candidate.label}</Title>
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+          <CategoryChip category={cat} size="lg" />
+          {extraTags.map((tag) => <Chip key={tag} label={tag} bg={p.card2} fg={p.soft} size="sm" />)}
+          {candidate.state === 'unresolved' && <Chip label="Needs details" bg={p.warnBg} fg={p.warnInk} size="lg" />}
         </View>
-        <Button label="Preview addition" kind="dark" disabled={busy || !isTime(start) || !isTime(end) || start >= end} onPress={() => onPlan({
-          date, start: localTripTime(date, start, view.trip.timezone), end: localTripTime(date, end, view.trip.timezone),
-        })} />
-      </>}
-    </Panel>}
-  </Page>
+      </View>
+
+      <Pressable accessibilityRole="button" accessibilityLabel={`Show votes. ${reactionOrder.map((reaction) => `${reactionStyles[reaction].label} ${reactionCounts(candidate.votes)[reaction]}`).join(', ')}`}
+        onPress={() => setVotesOpen(true)}
+        style={({ pressed }) => ({ minHeight: 52, paddingHorizontal: 14, borderRadius: 14, borderWidth: stroke, borderColor: p.ink,
+          backgroundColor: p.card, justifyContent: 'center', opacity: pressed ? 0.75 : 1 })}>
+        <ReactionCounts votes={candidate.votes} size="md" style={{ justifyContent: 'space-between' }} />
+      </Pressable>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: -6 }}>
+        <Meta style={common.grow}>Your reaction</Meta>
+        {reactionOrder.map((reaction) => {
+          const on = ownVote === reaction
+          return <Pressable key={reaction} accessibilityRole="button" accessibilityLabel={reactionStyles[reaction].label}
+            accessibilityState={{ selected: on, disabled: busy }} disabled={busy}
+            onPress={() => onEdit({ kind: 'vote', candidateId: candidate.id, value: on ? null : reaction })}
+            style={({ pressed }) => ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.45 : pressed ? 0.7 : 1 })}>
+            <View style={{ padding: 2, borderRadius: 20, borderWidth: 2, borderColor: on ? p.ink : 'transparent' }}>
+              <View style={{ opacity: ownVote && !on ? 0.5 : 1 }}><ReactionGlyph reaction={reaction} size={30} /></View>
+            </View>
+          </Pressable>
+        })}
+      </View>
+
+      {!!candidate.description && <View style={{ paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: p.hl, borderWidth: stroke,
+        borderColor: p.ink, flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
+        <Icon name="spark" size={16} style={{ marginTop: 3 }} />
+        <Copy style={{ flex: 1, lineHeight: 24 }}>{candidate.description}</Copy>
+      </View>}
+
+      {candidate.state === 'unresolved' && !resolveAvailable && <Copy muted>Place lookup is unavailable on this test server.</Copy>}
+      {candidate.state === 'unresolved' && resolveAvailable && <Panel>
+        <Heading>Match this place</Heading>
+        <Copy muted>Choose a result to keep the original share attached to this candidate.</Copy>
+        <SearchPill accessibilityLabel="Search for matching places" placeholder="Name or address" value={query} onChangeText={setQuery}
+          onSubmitEditing={() => { if (query.trim()) void search() }} />
+        <Button label={searching ? 'Searching…' : 'Search places'} onPress={() => void search()} disabled={searching || !query.trim()} />
+        {error && <ErrorText message={error} />}
+        {results?.length === 0 && <Copy muted>No matches. Try another address or name.</Copy>}
+        {(results ?? candidate.choices).map((place) => <Button key={place.id} label={[place.name, place.address].filter(Boolean).join(' · ')} selected={choice === place.id} onPress={() => setChoice(place.id)} />)}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Button grow label="Not this time" disabled={busy} onPress={() => onEdit({ kind: 'exclude', candidateId: candidate.id })} />
+          <Button grow label="Save match" kind="primary" disabled={busy || !choice} onPress={() => onEdit({ kind: 'resolve', candidateId: candidate.id, placeId: choice })} />
+        </View>
+      </Panel>}
+
+      <View style={{ borderWidth: stroke, borderColor: p.ink, borderRadius: 14, backgroundColor: p.card, overflow: 'hidden' }}>
+        {sources.length === 0 && <View style={{ paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: p.line }}>
+          <Meta>No source is attached to this place.</Meta>
+        </View>}
+        {sources.map(({ id, source }) => source
+          ? <SourceRow key={id} source={source} view={view} onExternal={onExternal} showPostLink={!!source.sharedPost?.url && source !== original} />
+          : <View key={id} style={{ paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: p.line }}><Meta>Source {id}</Meta></View>)}
+        <View style={{ paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', gap: 8, alignItems: 'flex-start', borderBottomWidth: venue || original ? 1 : 0, borderColor: p.line }}>
+          <Icon name="pin" size={16} color={p.soft} style={{ marginTop: 2 }} />
+          <Copy size={14} muted={!venue?.address} style={{ flex: 1, lineHeight: 21 }}>
+            {venue?.address || (venue ? 'Address not provided.' : 'Needs a confirmed location.')}
+          </Copy>
+        </View>
+        {(venue || original) && <View style={{ flexDirection: 'row' }}>
+          {venue && <TextLink label="Google Maps" style={{ flex: 1, minHeight: 48 }} onPress={() => onExternal(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([venue.name, venue.address, venue.city].filter(Boolean).join(' '))}`)} />}
+          {venue && original && <View style={{ width: 1, backgroundColor: p.line }} />}
+          {original?.sharedPost && <TextLink label="Original post" accessibilityLabel={`Original ${original.sharedPost.platform} post`} style={{ flex: 1, minHeight: 48 }}
+            onPress={() => onExternal(original.sharedPost!.url)} />}
+        </View>}
+      </View>
+
+      {editingNote ? <View style={{ gap: 8 }}>
+        <Input accessibilityLabel="Your note" placeholder="Something the group should know" value={note} onChangeText={setNote} multiline autoFocus />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Button grow label="Cancel" onPress={() => { setNote(ownNote); setEditingNote(false) }} />
+          <Button grow kind="primary" label="Save note" disabled={busy || note.trim() === ownNote}
+            onPress={() => { onEdit({ kind: 'set_candidate_note', candidateId: candidate.id, text: note.trim() || null }); setEditingNote(false) }} />
+        </View>
+      </View>
+        : <Pressable accessibilityRole="button" accessibilityLabel={ownNote ? `Edit your note: ${ownNote}` : 'Add note'} disabled={busy}
+          onPress={() => { setNote(ownNote); setEditingNote(true) }}
+          style={({ pressed }) => ({ paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12, borderWidth: stroke, borderStyle: 'dashed', borderColor: p.ink,
+            backgroundColor: p.card, flexDirection: 'row', alignItems: 'flex-start', gap: 10, opacity: pressed ? 0.75 : 1 })}>
+          <Icon name="edit" size={16} color={p.soft} style={{ marginTop: 3 }} />
+          <Copy color={p.soft} style={{ flex: 1, lineHeight: 23 }}>{ownNote || 'Add note'}</Copy>
+        </Pressable>}
+      {candidate.notes?.filter((entry) => entry.memberId !== actor).map((entry) => <View key={entry.memberId} style={{ flexDirection: 'row', gap: 8, marginTop: -6 }}>
+        <Copy size={13.5} weight={700}>{memberName(entry.memberId)}</Copy>
+        <Copy size={13.5} color={p.soft} style={common.grow}>{entry.text}</Copy>
+      </View>)}
+
+      {(candidate.state === 'resolved' || visits.length > 0) && <View style={{ gap: 8 }}>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {days.map((value, index) => {
+            const scheduled = booked.has(value)
+            const picked = !scheduled && date === value
+            return <Pressable key={value} accessibilityRole="button"
+              accessibilityLabel={`Day ${index + 1}, ${formatDate(value)}${scheduled ? ', scheduled' : ''}`}
+              accessibilityHint={scheduled ? (onOpenDay ? 'Opens this day in Trip' : undefined) : 'Choose a time to add this place'}
+              accessibilityState={{ selected: scheduled || picked, disabled: busy || (!scheduled && candidate.state !== 'resolved') }}
+              disabled={busy || (scheduled ? !onOpenDay : candidate.state !== 'resolved')}
+              onPress={() => scheduled ? onOpenDay?.(value) : setDate(picked ? '' : value)}
+              style={({ pressed }) => ({ flex: 1, minHeight: 44, borderRadius: 22, borderWidth: picked ? 2 : stroke, borderColor: p.ink,
+                backgroundColor: scheduled ? p.accent : picked ? p.hl : p.card, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.75 : 1 })}>
+              <Text style={[font('body', 700), { fontSize: 14, color: scheduled ? p.onaccent : p.ink }]}>Day {index + 1}</Text>
+            </Pressable>
+          })}
+        </View>
+        {visits.map((visit) => <Meta key={`${visit.date}${visit.start}`}>
+          Scheduled · Day {days.indexOf(visit.date) + 1} · <Mono size={12.5} color={p.soft}>{formatTime(visit.start)}–{formatTime(visit.end)}</Mono>
+        </Meta>)}
+        {!!date && candidate.state === 'resolved' && <View style={{ gap: 8 }}>
+          <Copy muted size={13.5}>Add to Day {days.indexOf(date) + 1} · {formatDate(date)}. The accepted itinerary stays as it is until someone applies the proposal.</Copy>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={common.grow}><Meta>Start (HH:MM)</Meta><Input accessibilityLabel="Start time" value={start} onChangeText={setStart} placeholder="14:00" /></View>
+            <View style={common.grow}><Meta>End (HH:MM)</Meta><Input accessibilityLabel="End time" value={end} onChangeText={setEnd} placeholder="14:45" /></View>
+          </View>
+          <Button label="Preview addition" kind="primary" disabled={busy || !isTime(start) || !isTime(end) || start >= end} onPress={() => onPlan({
+            date, start: localTripTime(date, start, view.trip.timezone), end: localTripTime(date, end, view.trip.timezone),
+          })} />
+        </View>}
+      </View>}
+
+      {!sheet && remove && <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${candidate.label} from the trip`} onPress={remove} disabled={busy}
+        style={({ pressed }) => ({ minHeight: 48, borderRadius: 24, borderWidth: stroke, borderColor: p.warn, backgroundColor: p.card,
+          alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.45 : pressed ? 0.7 : 1 })}>
+        <Icon name="trash" size={20} color={p.warn} />
+      </Pressable>}
+    </ScrollView>
+
+    {votesOpen && <VotesSheet view={view} candidate={candidate} onClose={() => setVotesOpen(false)} />}
+  </View>
+}
+
+/** One imported source: "@handle" over "Instagram Reel · Mia · 11/18", the original message and its Discord link. */
+function SourceRow({ source, view, onExternal, showPostLink }: { source: Source; view: TripView; onExternal(url: string): void; showPostLink: boolean }) {
+  const author = view.members.find((member) => member.id === source.authorId)?.name ?? source.authorId
+  const post = source.sharedPost
+  const platform = post?.platform ?? (source.origin === 'app' ? 'App' : 'Discord')
+  return <View style={{ paddingVertical: 12, paddingHorizontal: 14, gap: 3, borderBottomWidth: 1, borderColor: p.line }}>
+    <Copy size={14.5} weight={700}>{post?.author || author}</Copy>
+    <Meta>{[platform, post?.author ? author : null, shortDate(source.at, view.trip.timezone)].filter(Boolean).join(' · ')}</Meta>
+    {!!source.text && <Copy size={13.5} color={p.soft} numberOfLines={4} style={{ marginTop: 4 }}>{source.text}</Copy>}
+    {(!!source.url || showPostLink) && <View style={{ flexDirection: 'row', gap: 16, marginBottom: -8 }}>
+      {!!source.url && <TextLink label="Discord message" onPress={() => onExternal(source.url!)} />}
+      {showPostLink && post && <TextLink label="Original post" accessibilityLabel={`Original ${post.platform} post`} onPress={() => onExternal(post.url)} />}
+    </View>}
+  </View>
+}
+
+/** Photo grid: a large tile and two small ones. The shared post's thumbnail fills the large tile when there is one. */
+function PhotoGrid({ category, uri }: { category: CategoryKey; uri: string | null }) {
+  const [width, setWidth] = useState(0)
+  const [failed, setFailed] = useState(false)
+  const onLayout = (event: LayoutChangeEvent) => {
+    const next = Math.round(event.nativeEvent.layout.width)
+    if (next !== width) setWidth(next)
+  }
+  const gap = 6
+  const column = Math.max(0, (width - gap * 2) / 3)
+  const bigWidth = column * 2 + gap
+  const tile = { borderRadius: 12, borderWidth: 1, borderColor: p.line2, overflow: 'hidden' as const, backgroundColor: p.card2 }
+  return <View onLayout={onLayout} accessible={false} style={{ height: 76 * 2 + gap, flexDirection: 'row', gap }}>
+    {width > 0 && <>
+      <View style={[tile, { width: bigWidth, height: 76 * 2 + gap }]}>
+        {uri && !failed
+          ? <Image source={{ uri }} accessibilityIgnoresInvertColors resizeMode="cover" style={{ width: '100%', height: '100%' }} onError={() => setFailed(true)} />
+          : <StripeTile category={category} width={bigWidth} height={76 * 2 + gap} stripe={8} />}
+      </View>
+      <View style={{ width: column, gap }}>
+        <View style={[tile, { height: 76 }]}><StripeTile category={category} width={column} height={76} stripe={8} direction="down" /></View>
+        <View style={[tile, { height: 76 }]}><StripeTile category={category} width={column} height={76} stripe={8} reverse /></View>
+      </View>
+    </>}
+  </View>
+}
+
+/** Members by reaction, with a "not yet" column (PlaceSheet.dc.html votes overlay). */
+function VotesSheet({ view, candidate, onClose }: { view: TripView; candidate: Candidate; onClose(): void }) {
+  const valueOf = (memberId: string) => candidate.votes.find((vote) => vote.memberId === memberId)?.value ?? null
+  const columns: { key: Reaction | 'none'; label: string; members: { id: string; name: string; color: string }[] }[] = [
+    ...reactionOrder.map((reaction) => ({
+      key: reaction, label: reactionStyles[reaction].label,
+      members: view.members.filter((member) => valueOf(member.id) === reaction)
+        .map((member) => ({ id: member.id, name: member.name, color: memberColor(view.members, member.id) })),
+    })),
+    { key: 'none', label: reactionPending.label, members: view.members.filter((member) => !valueOf(member.id))
+      .map((member) => ({ id: member.id, name: member.name, color: pendingMemberColor })) },
+  ]
+  return <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 60 }}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Hide votes" onPress={onClose}
+      style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: p.scrim }} />
+    <View accessibilityViewIsModal style={{ position: 'absolute', left: 10, right: 10, bottom: 18, paddingVertical: 16, paddingHorizontal: 6,
+      borderWidth: stroke, borderColor: p.ink, borderRadius: 18, backgroundColor: p.card, flexDirection: 'row', gap: 4 }}>
+      {columns.map((column) => <View key={column.key} accessible accessibilityLabel={`${column.label}: ${column.members.length ? column.members.map((member) => member.name).join(', ') : 'nobody'}`}
+        style={{ flex: 1, minWidth: 0, alignItems: 'center', gap: 8 }}>
+        <View style={{ alignItems: 'center', gap: 4 }}>
+          {column.key === 'none'
+            ? <View style={{ width: 30, height: 30, borderRadius: 15, borderWidth: stroke, borderStyle: 'dashed', borderColor: reactionPending.ring, alignItems: 'center', justifyContent: 'center' }}>
+              <Svg width={15} height={15} viewBox="0 0 24 24"><Path d={reactionPending.d} stroke={reactionPending.ring} strokeWidth={reactionPending.strokeWidth} strokeLinecap="round" /></Svg>
+            </View>
+            : <ReactionGlyph reaction={column.key} size={30} />}
+          <Mono size={14}>{column.members.length}</Mono>
+        </View>
+        {column.members.map((member) => <View key={member.id} style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: member.color, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={[font('body', 700), { color: p.onaccent, fontSize: 14 }]}>{member.name.trim()[0]?.toUpperCase() ?? '?'}</Text>
+        </View>)}
+      </View>)}
+    </View>
+  </View>
 }
 
 export async function launchSafeLink(url: string, onError: (message: string) => void) {
   try { await openExternal(url) }
   catch (err) { onError(err instanceof Error ? err.message : 'Could not open this link.') }
 }
+

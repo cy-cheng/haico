@@ -1,0 +1,69 @@
+import type { ReactNode } from 'react'
+import { Pressable, ScrollView, View } from 'react-native'
+import type { Candidate } from '@waymark/contracts'
+import { Button, CategoryChip, Copy, Heading, IconButton, Meta, Mono, p, stroke } from '../../ui/primitives'
+import { clock, hhmm, shiftTime } from './model'
+
+/** Bottom sheet over the current screen (Transit filter, edit-mode pickers): scrim, handle, card. */
+export function Sheet({ children, onClose, closeLabel = 'Close' }: { children: ReactNode; onClose(): void; closeLabel?: string }) {
+  return <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 50 }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={closeLabel} onPress={onClose}
+      style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: p.scrim }} />
+    <View style={{
+      position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '85%', paddingHorizontal: 16, paddingBottom: 20,
+      backgroundColor: p.card, borderTopWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18,
+    }}>
+      <View style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p.line2 }} />
+      </View>
+      {children}
+    </View>
+  </View>
+}
+
+/** Edit-mode time stepper: quarter-hour and hour steps, so it works the same on every platform. */
+export function TimeSheet({ title, value, min, max, onChange, onClose }: {
+  title: string; value: string; min?: string; max?: string; onChange(next: string): void; onClose(): void;
+}) {
+  const step = (delta: number) => {
+    let next = shiftTime(value, delta)
+    if (min && clock(next) < clock(min)) next = min
+    if (max && clock(next) > clock(max)) next = max
+    onChange(next)
+  }
+  const steps: [string, number][] = [['−1 h', -60], ['−15', -15], ['+15', 15], ['+1 h', 60]]
+  return <Sheet onClose={onClose}>
+    <Heading>{title}</Heading>
+    <View accessibilityLiveRegion="polite" style={{ alignItems: 'center', paddingVertical: 14 }}>
+      <Mono size={34}>{hhmm(value)}</Mono>
+    </View>
+    <View style={{ flexDirection: 'row', gap: 8 }}>
+      {steps.map(([label, delta]) => <Button key={label} grow label={label} accessibilityLabel={`${delta < 0 ? 'Earlier' : 'Later'} by ${Math.abs(delta)} minutes`} onPress={() => step(delta)} />)}
+    </View>
+    <Button kind="primary" height={48} label="Done" onPress={onClose} style={{ marginTop: 14 }} />
+  </Sheet>
+}
+
+/** Edit-mode place picker for Add stop and Replace place: resolved places from the trip memory. */
+export function PlacePicker({ title, candidates, onPick, onClose }: {
+  title: string; candidates: readonly Candidate[]; onPick(candidate: Candidate): void; onClose(): void;
+}) {
+  return <Sheet onClose={onClose}>
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <Heading style={{ flex: 1 }}>{title}</Heading>
+      <IconButton icon="close" variant="ghost" size={36} accessibilityLabel="Close" onPress={onClose} />
+    </View>
+    {candidates.length === 0 && <Copy muted>No other resolved places in the trip memory.</Copy>}
+    <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6, paddingTop: 6 }}>
+      {candidates.map((candidate) => <Pressable key={candidate.id} accessibilityRole="button" accessibilityLabel={candidate.label} onPress={() => onPick(candidate)}
+        style={({ pressed }) => ({
+          minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: p.line2,
+          backgroundColor: pressed ? p.hl : p.card, flexDirection: 'row', alignItems: 'center', gap: 8,
+        })}>
+        <CategoryChip tags={candidate.tags} style={{ alignSelf: 'center' }} />
+        <Copy weight={700} style={{ flex: 1, minWidth: 0 }} numberOfLines={1}>{candidate.label}</Copy>
+        {!!candidate.place?.city && <Meta>{candidate.place.city}</Meta>}
+      </Pressable>)}
+    </ScrollView>
+  </Sheet>
+}

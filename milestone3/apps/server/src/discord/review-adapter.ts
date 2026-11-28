@@ -1,9 +1,17 @@
-import type { Actor, Id, TripPort } from '@waymark/contracts'
+import type { AcceptedPlan, Actor, Id, Itinerary, Proposal, SyncCommand, TripPort, TripView } from '@waymark/contracts'
 import { TripError } from '../review/service.js'
-import { appHttpsOrigin, buildAcceptedCard, buildChangeProposalCard, parseReviewComponent, type ReviewMessage } from './review-cards.js'
+import {
+  appHttpsOrigin, buildAlreadySavedNote, buildCancelledNote, buildChangeProposalCard, buildFinishDialog, buildSavedNote, buildVersionCard, knownBase,
+  parseReviewComponent, type ReviewComponent, type ReviewMessage,
+} from './review-cards.js'
 
 export type ReviewMessageAddress = { channelId: Id; messageId: Id }
-export type ReviewCardBinding = ReviewMessageAddress & { tripId: Id; proposalId: Id }
+// `proposal` is the #20 change card. `version` is the #21 card that Confirm version posts below it.
+export type ReviewCardKind = 'proposal' | 'version'
+export type ReviewCardBinding = ReviewMessageAddress & { tripId: Id; proposalId: Id; card?: ReviewCardKind }
+type Card = Required<ReviewCardBinding>
+// An ephemeral Save & finish dialog, opened from the #21 card `versionCard`.
+type Dialog = ReviewMessageAddress & { tripId: Id; versionCard: Id; planVersion: number }
 
 // The transport has already authenticated the event and resolved the clicker's member ID.
 export type AuthenticatedReviewInteraction = ReviewMessageAddress & {
@@ -14,34 +22,65 @@ export type AuthenticatedReviewInteraction = ReviewMessageAddress & {
 
 export interface ReviewMessageTransport {
   editMessage(address: ReviewMessageAddress, message: ReviewMessage): Promise<void>
+  // Sends a new message to the channel.
+  postMessage(channelId: Id, message: ReviewMessage): Promise<ReviewMessageAddress>
+  // Answers the interaction with an ephemeral message (flags 64) that only the clicker sees.
+  replyPrivately(interaction: AuthenticatedReviewInteraction, message: ReviewMessage): Promise<ReviewMessageAddress>
+  // Replaces the ephemeral message whose button was clicked.
+  updateReply(interaction: AuthenticatedReviewInteraction, message: ReviewMessage): Promise<void>
 }
 
-type ReviewTrips = Pick<TripPort, 'forChannel' | 'view' | 'proposal' | 'run'>
+type ReviewTrips = Pick<TripPort, 'forChannel' | 'view' | 'proposal' | 'run'> & {
+  // Any accepted version of the trip, including archived ones, read with the actor's access.
+  acceptedVersion(actor: Actor, tripId: Id, version: number): Promise<AcceptedPlan>
+}
+
+const cardActions: Record<ReviewCardKind, ReadonlySet<ReviewComponent['action']>> = {
+  proposal: new Set(['apply', 'reject', 'version']),
+  version: new Set(['confirm', 'unconfirm', 'finish']),
+}
 
 function wrongCard(): never {
   throw new TripError(403, 'FORBIDDEN', 'This action does not belong to a review card you can access.')
 }
 
+function staleVersion(view: TripView): never {
+  throw new TripError(409, 'STALE_BASE', 'Refresh this trip and review the new version.',
+    { planVersion: view.accepted?.version ?? 0, memoryRevision: view.memory.revision })
+}
+
 export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessageTransport, appOrigin: string) {
   const origin = appHttpsOrigin(appOrigin)
-  const bindings = new Map<Id, ReviewCardBinding>()
+  const bindings = new Map<Id, Card>()
+  const versionCards = new Map<Id, Id>() // #20 message ID → the #21 message posted below it
+  const dialogs = new Map<Id, Dialog>()
   const edits = new Map<Id, Promise<void>>()
 
   function register(binding: ReviewCardBinding): void {
-    const prior = bindings.get(binding.messageId)
-    if (prior && (prior.channelId !== binding.channelId || prior.tripId !== binding.tripId || prior.proposalId !== binding.proposalId)) {
-      throw new Error('A review message cannot be rebound to another channel, trip, or proposal.')
+    const card: Card = { ...binding, card: binding.card ?? 'proposal' }
+    if (card.card !== 'proposal' && card.card !== 'version') throw new Error('Unknown review card kind.')
+    const prior = bindings.get(card.messageId)
+    if (prior && (prior.channelId !== card.channelId || prior.tripId !== card.tripId || prior.proposalId !== card.proposalId
+      || prior.card !== card.card)) {
+      throw new Error('A review message cannot be rebound to another channel, trip, proposal, or card.')
     }
-    bindings.set(binding.messageId, { ...binding })
+    bindings.set(card.messageId, card)
+    // A restarted bot can re-register both cards in either order; link them so Confirm version does not post twice.
+    const sameReview = (other: Card) => other.channelId === card.channelId && other.tripId === card.tripId && other.proposalId === card.proposalId
+    for (const other of bindings.values()) {
+      if (!sameReview(other)) continue
+      if (card.card === 'version' && other.card === 'proposal' && !versionCards.has(other.messageId)) versionCards.set(other.messageId, card.messageId)
+      if (card.card === 'proposal' && other.card === 'version' && !versionCards.has(card.messageId)) versionCards.set(card.messageId, other.messageId)
+    }
   }
 
-  function originalCard(address: ReviewMessageAddress): ReviewCardBinding {
+  function originalCard(address: ReviewMessageAddress): Card {
     const card = bindings.get(address.messageId)
     if (!card || card.channelId !== address.channelId) return wrongCard()
     return card
   }
 
-  async function checkChannel(actor: Actor, card: ReviewCardBinding): Promise<void> {
+  async function checkChannel(actor: Actor, card: Card): Promise<void> {
     const trip = await trips.forChannel(actor, card.channelId)
     if (trip?.id !== card.tripId || trip.channelId !== card.channelId) wrongCard()
   }
@@ -58,7 +97,18 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     }
   }
 
-  async function repaint(actor: Actor, card: ReviewCardBinding): Promise<ReviewMessage> {
+  async function baseItinerary(actor: Actor, view: TripView, proposal: Proposal): Promise<Itinerary | null> {
+    const known = knownBase(view, proposal)
+    if (known) return known
+    try {
+      return (await trips.acceptedVersion(actor, view.trip.id, proposal.base.planVersion)).itinerary
+    } catch (err) {
+      if (err instanceof TripError && err.code === 'NOT_FOUND') return null
+      throw err
+    }
+  }
+
+  async function render(actor: Actor, card: Card): Promise<{ message: ReviewMessage; view: TripView }> {
     let proposal = await trips.proposal(actor, card.tripId, card.proposalId)
     let view = await trips.view(actor, card.tripId)
     if (proposal.status === 'pending' && !view.pending.some(item => item.id === card.proposalId)) {
@@ -67,42 +117,130 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
       view = await trips.view(actor, card.tripId)
     }
     if (view.trip.id !== card.tripId || view.trip.channelId !== card.channelId) wrongCard()
-    const message = proposal.status === 'accepted'
-      ? buildAcceptedCard(view, proposal, origin)
-      : buildChangeProposalCard(view, proposal, origin)
-    await transport.editMessage({ channelId: card.channelId, messageId: card.messageId }, message)
-    return message
+    const base = await baseItinerary(actor, view, proposal)
+    const message = card.card === 'version'
+      ? buildVersionCard(view, proposal, origin, base)
+      : buildChangeProposalCard(view, proposal, origin, base)
+    return { message, view }
+  }
+
+  async function repaint(actor: Actor, card: Card): Promise<{ message: ReviewMessage; view: TripView }> {
+    const painted = await render(actor, card)
+    await transport.editMessage({ channelId: card.channelId, messageId: card.messageId }, painted.message)
+    return painted
+  }
+
+  async function repaintVersionCard(actor: Actor, proposalCard: Card): Promise<void> {
+    const below = bindings.get(versionCards.get(proposalCard.messageId) ?? '')
+    if (below) await inMessageOrder(below.messageId, () => repaint(actor, below))
+  }
+
+  async function run(actor: Actor, card: Card, command: SyncCommand, key: Id): Promise<void> {
+    try {
+      await trips.run(actor, card.tripId, command, key)
+    } catch (err) {
+      if (err instanceof TripError && (err.code === 'STALE_BASE' || err.code === 'ALREADY_DECIDED')) {
+        await repaint(actor, card)
+      }
+      throw err
+    }
+  }
+
+  async function acceptedProposal(actor: Actor, card: Card, planVersion: number): Promise<void> {
+    const proposal = await trips.proposal(actor, card.tripId, card.proposalId)
+    if (proposal.status !== 'accepted' || planVersion !== proposal.base.planVersion + 1) wrongCard()
+  }
+
+  // Confirm version records the clicker's confirmation, then shows #21 once below #20.
+  async function confirmVersion(actor: Actor, card: Card, planVersion: number, key: Id): Promise<void> {
+    await run(actor, card, { kind: 'confirm', planVersion }, key)
+    if (versionCards.has(card.messageId)) return repaintVersionCard(actor, card)
+    const versionCard: Card = { ...card, card: 'version' }
+    const { message } = await render(actor, versionCard)
+    const posted = await transport.postMessage(card.channelId, message)
+    if (posted.channelId !== card.channelId) throw new Error('Discord posted the version card in another channel.')
+    register({ ...versionCard, messageId: posted.messageId })
+  }
+
+  async function offerFinish(event: AuthenticatedReviewInteraction, actor: Actor, card: Card, planVersion: number) {
+    const view = await trips.view(actor, card.tripId)
+    const proposal = await trips.proposal(actor, card.tripId, card.proposalId)
+    if (view.accepted?.version !== planVersion) {
+      await repaint(actor, card)
+      staleVersion(view)
+    }
+    // An older card can still show the button after another member saved.
+    if (view.collection === 'paused') {
+      await repaint(actor, card)
+      await transport.replyPrivately(event, buildAlreadySavedNote(view))
+      return
+    }
+    const reply = await transport.replyPrivately(event, buildFinishDialog(view, proposal))
+    if (reply.channelId !== card.channelId) throw new Error('Discord posted the dialog in another channel.')
+    dialogs.set(reply.messageId, { ...reply, tripId: card.tripId, versionCard: card.messageId, planVersion })
+  }
+
+  async function answerDialog(event: AuthenticatedReviewInteraction, actor: Actor,
+    component: Extract<ReviewComponent, { planVersion: number }>): Promise<boolean> {
+    const dialog = dialogs.get(event.messageId)
+    if (!dialog || dialog.channelId !== event.channelId || dialog.tripId !== component.tripId
+      || dialog.planVersion !== component.planVersion) return wrongCard()
+    const card = bindings.get(dialog.versionCard) ?? wrongCard()
+    return inMessageOrder(card.messageId, async () => {
+      await checkChannel(actor, card)
+      await acceptedProposal(actor, card, component.planVersion)
+      if (component.action === 'cancel') {
+        await transport.updateReply(event, buildCancelledNote())
+        return true
+      }
+      const current = await trips.view(actor, card.tripId)
+      if (current.accepted?.version !== component.planVersion) {
+        await repaint(actor, card)
+        staleVersion(current)
+      }
+      await run(actor, card, { kind: 'pause' }, event.id)
+      const { view } = await repaint(actor, card)
+      await transport.updateReply(event, buildSavedNote(view, component.planVersion))
+      return true
+    })
   }
 
   async function refresh(actor: Actor, address: ReviewMessageAddress): Promise<ReviewMessage> {
     const card = originalCard(address)
     return inMessageOrder(card.messageId, async () => {
       await checkChannel(actor, card)
-      return repaint(actor, card)
+      const { message } = await repaint(actor, card)
+      if (card.card === 'proposal') await repaintVersionCard(actor, card)
+      return message
     })
   }
 
   async function handle(event: AuthenticatedReviewInteraction): Promise<boolean> {
     const component = parseReviewComponent(event.customId)
     if (!component || !/^[1-9]\d{0,19}$/.test(event.id)) return false
-    const card = originalCard(event)
-    const { tripId, command } = component
-    if (tripId !== card.tripId || (command.kind === 'decide' && command.proposalId !== card.proposalId)) return wrongCard()
     const actor = { memberId: event.memberId }
+    if (component.action === 'save' || component.action === 'cancel') return answerDialog(event, actor, component)
+    const card = originalCard(event)
+    if (component.tripId !== card.tripId || !cardActions[card.card].has(component.action)
+      || ('proposalId' in component && component.proposalId !== card.proposalId)) return wrongCard()
     const id = event.id
     return inMessageOrder(card.messageId, async () => {
       await checkChannel(actor, card)
-      if (command.kind !== 'decide') {
-        const proposal = await trips.proposal(actor, card.tripId, card.proposalId)
-        if (proposal.status !== 'accepted' || command.planVersion !== proposal.base.planVersion + 1) wrongCard()
-      }
-      try {
-        await trips.run(actor, card.tripId, command, id)
-      } catch (err) {
-        if (err instanceof TripError && (err.code === 'STALE_BASE' || err.code === 'ALREADY_DECIDED')) {
-          await repaint(actor, card)
+      if ('proposalId' in component) {
+        await run(actor, card, { kind: 'decide', proposalId: card.proposalId, action: component.action }, id)
+      } else {
+        const { action, planVersion } = component
+        await acceptedProposal(actor, card, planVersion)
+        if (action === 'version') {
+          await confirmVersion(actor, card, planVersion, id)
+          return true
         }
-        throw err
+        if (action === 'finish') {
+          await offerFinish(event, actor, card, planVersion)
+          return true
+        }
+        if (action !== 'confirm' && action !== 'unconfirm') return wrongCard()
+        await run(actor, card, { kind: action, planVersion }, id)
       }
       // `run` can return the cached result of a retry, not the current trip.
       await repaint(actor, card)

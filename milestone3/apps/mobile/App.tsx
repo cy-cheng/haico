@@ -1,23 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AppState, BackHandler, Linking, Platform, Pressable, Share, StatusBar, Text, View } from 'react-native'
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
+import { AppState, BackHandler, Linking, Platform, Share, StatusBar, View } from 'react-native'
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context'
 import type { AsyncCommand, Member, Mode, PlanContext, PlanRequest, Proposal, SyncCommand, TripInfo, TripView } from '@waymark/contracts'
 import { actionKey, RequestError, type Destination, type WaymarkClient } from './src/platform/api'
 import { createDemoClient } from './src/platform/demo'
 import { readDestination } from './src/platform/destination'
-import { ChatScreen, type ChatContext, type ChatEntry, type Clarification } from './src/features/chat/ChatScreen'
+import type { SavedSummary } from '@waymark/contracts'
+import { ChatHeader, ChatScreen, votesLine, type ChatContext, type ChatEntry, type ChatWorking, type Clarification, type ProposalCard } from './src/features/chat/ChatScreen'
+import { firstChangedDate, wantsFullDraft } from './src/features/chat/diff'
 import { ManageScreen } from './src/features/manage/ManageScreen'
 import { MemoryScreen } from './src/features/memory/MemoryScreen'
-import { launchSafeLink, MapScreen, PlaceScreen } from './src/features/map/places'
-import { Button, common, Copy, dateRange, ErrorText, Heading, Icon, localTripTime, Meta, p, Page, Panel, shareCalendar, Title } from './src/ui/primitives'
+import { launchSafeLink, MapScreen, PlaceScreen, type MapSelection } from './src/features/map/places'
+import { Button, common, Copy, dateRange, ErrorText, Heading, localTripTime, Meta, p, Page, Panel, PillLink, shareCalendar, StatusDot, Title, useWaymarkFonts } from './src/ui/primitives'
+import { ScreenHeader, TabBar, type TabItem } from './src/ui/nav'
 import { ConnectPreview } from './src/ui/session'
 import { ProposalScreen, TransportScreen, TripScreen, type Segment } from './src/features/trip/TripScreen'
 
-const tabs = [
-  { id: 'chat', label: 'AI Chat' }, { id: 'map', label: 'Map' },
-  { id: 'trip', label: 'Trip' }, { id: 'manage', label: 'Manage' },
-] as const
-type Tab = typeof tabs[number]['id']
+type Tab = 'chat' | 'map' | 'trip' | 'manage'
+const tabs: readonly TabItem<Tab>[] = [
+  { id: 'chat', label: 'AI Chat', icon: 'sparkle' }, { id: 'map', label: 'Map', icon: 'map' },
+  { id: 'trip', label: 'Trip', icon: 'trip' }, { id: 'manage', label: 'Manage', icon: 'manage' },
+]
 type Screen = { kind: 'memory' } | { kind: 'place'; id: string } | { kind: 'proposal'; id: string } | { kind: 'transport'; segment: Segment }
 type PreviewScenario = Parameters<typeof createDemoClient>[1]
 type Failure = { message: string; retry?: () => void }
@@ -37,16 +40,23 @@ export type WaymarkProps = {
 }
 
 export function Waymark(props: WaymarkProps) {
-  return <Frame><TripWorkspace {...props} /></Frame>
+  // The TabBar pads itself for the bottom inset (so its white background reaches the home indicator).
+  return <Frame edges={['top', 'left', 'right']}><TripWorkspace {...props} /></Frame>
 }
 
-function Frame({ children }: { children: ReactNode }) {
+/** App frame: safe area, status bar and the design fonts, which load before the first screen renders. */
+function Frame({ children, edges }: { children: ReactNode; edges?: Edge[] }) {
+  const fontsReady = useWaymarkFonts()
   return <SafeAreaProvider>
-    <SafeAreaView style={{ flex: 1, backgroundColor: p.bg }}>
+    <SafeAreaView edges={edges} style={{ flex: 1, backgroundColor: p.bg }}>
       <StatusBar barStyle="dark-content" backgroundColor={p.bg} />
-      {children}
+      {fontsReady ? children : null}
     </SafeAreaView>
   </SafeAreaProvider>
+}
+
+function BottomInset() {
+  return <View style={{ height: useSafeAreaInsets().bottom }} />
 }
 
 function TripWorkspace({ client, destination, serverUrl, preview = false, testConnection = false, onConnectPreview, onDisconnect, onResetDemo }: WaymarkProps) {
@@ -58,12 +68,18 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   const [tripPicker, setTripPicker] = useState(false)
   const [view, setView] = useState<TripView | null>(null)
   const [proposal, setProposal] = useState<Proposal | null>(null)
+  /** Every proposal status seen so far (loaded or decided anywhere), so chat cards never fall back to "Out of date" wrongly. */
+  const [statuses, setStatuses] = useState<Record<string, Proposal['status']>>({})
   const [date, setDate] = useState('')
+  // Trip's map/list view lives here so it survives pushing a proposal / place screen and popping back.
+  const [tripMode, setTripMode] = useState<'map' | 'list'>('map')
   const [failure, setFailure] = useState<Failure | null>(null)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [initial, setInitial] = useState(true)
   const [boot, setBoot] = useState(0)
+  // The place open on the Map tab, kept here so it is still open after a pushed screen (proposal) is popped.
+  const [mapSelection, setMapSelection] = useState<MapSelection>({ id: null, level: 'mini' })
   const active = useRef(true)
   const doingWork = useRef(false)
   const viewSequence = useRef(0)
@@ -71,6 +87,9 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   const [clarify, setClarify] = useState<Clarification | null>(null)
   const [context, setContext] = useState<ChatContext | null>(null)
   const [editing, setEditing] = useState('')
+  /** Text typed while a request was running: handed to the chat composer instead of being dropped. */
+  const [chatDraft, setChatDraft] = useState('')
+  const [working, setWorking] = useState<ChatWorking | null>(null)
   const screen = stack.at(-1)
   const shownProposalId = screen?.kind === 'proposal' ? screen.id : ''
   const requestedTripId = destination?.tripId
@@ -81,6 +100,11 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   useEffect(() => {
     active.current = true
     return () => { active.current = false }
+  }, [])
+
+  const loadedProposal = useCallback((next: Proposal) => {
+    setProposal(next)
+    setStatuses((old) => old[next.id] === next.status ? old : { ...old, [next.id]: next.status })
   }, [])
 
   const selectTab = (value: Tab) => { setTab(value); setStack([]); setFailure(null); setTripPicker(false) }
@@ -96,6 +120,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     if (proposalId) setTab('trip')
     setTripPicker(false)
     setProposal(null)
+    setStatuses({})
     setChat([])
     setClarify(null)
     setContext(null)
@@ -157,12 +182,12 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     let live = true
     setProposal(null)
     function load() {
-      void client.proposal(tripId, shownProposalId).then((next) => { if (live) setProposal(next) })
+      void client.proposal(tripId, shownProposalId).then((next) => { if (live) loadedProposal(next) })
         .catch((err) => { if (live) setFailure({ message: messageOf(err), retry: load }) })
     }
     load()
     return () => { live = false }
-  }, [client, tripId, shownProposalId, view?.accepted?.version, view?.memory.revision])
+  }, [client, tripId, shownProposalId, loadedProposal, view?.accepted?.version, view?.memory.revision])
 
   useEffect(() => {
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -173,80 +198,133 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     return () => listener.remove()
   }, [screen, tripPicker, back])
 
-  async function task(operation: () => Promise<void>, label = 'Working…', retryable = true) {
-    if (doingWork.current || !active.current) return
+  /** Resolves true when the operation succeeded; failures are shown to the user and resolve false. */
+  async function task(operation: () => Promise<void>, label = 'Working…', retryable = true): Promise<boolean> {
+    if (doingWork.current || !active.current) return false
     doingWork.current = true
     ++viewSequence.current
     setBusy(true)
     setFailure(null)
     setStatus(label)
-    try { await operation() }
+    try { await operation(); return true }
     catch (err) {
-      if (!active.current) return
+      if (!active.current) return false
       if (err instanceof RequestError && (err.status === 401 || err.status === 403)) {
         setView(null)
         setFailure({ message: messageOf(err), retry: () => setBoot((value) => value + 1) })
       } else {
         if (err instanceof RequestError && err.status === 409 && tripId) {
           await refresh(tripId).catch(() => undefined)
-          if (shownProposalId) await client.proposal(tripId, shownProposalId).then(setProposal).catch(() => undefined)
+          if (shownProposalId) await client.proposal(tripId, shownProposalId).then(loadedProposal).catch(() => undefined)
         }
         setFailure({ message: messageOf(err), retry: retryable && (!(err instanceof RequestError) || err.status >= 500)
           ? () => void task(operation, label, retryable) : undefined })
       }
+      return false
     } finally {
       doingWork.current = false
       if (active.current) { setBusy(false); setStatus('') }
     }
   }
 
-  function command(cmd: SyncCommand, onDone?: () => Promise<void>) {
+  function command(cmd: SyncCommand, onDone?: (next: TripView) => Promise<void>) {
     const key = actionKey()
     return task(async () => {
       const next = await client.command(tripId, cmd, key)
       if (!active.current) return
       setView(next)
-      await onDone?.()
+      await onDone?.(next)
     }, cmd.kind === 'decide' ? 'Saving your decision…' : 'Saving…')
   }
 
-  function work(cmd: AsyncCommand) {
+  /** Where a chat-started planning result goes: into the thread (attached to an A/B/C choice when `entryId` is set). */
+  type ChatTarget = { entryId?: string; context?: PlanContext }
+
+  function stepsFor(cmd: AsyncCommand, snapshot: TripView, context?: PlanContext) {
+    const messages = snapshot.memory.sources.length
+    const places = snapshot.memory.candidates.filter((candidate) => candidate.state === 'resolved').length
+    const days = dateRange(snapshot.trip.firstDate, snapshot.trip.lastDate)
+    const request = cmd.kind === 'plan' && cmd.request.kind !== 'manual' ? cmd.request : null
+    const date = request?.context?.date ?? context?.date
+    return [
+      `Read ${messages} ${messages === 1 ? 'message' : 'messages'}`, `Match ${places} ${places === 1 ? 'place' : 'places'}`,
+      request?.kind === 'draft' ? `Build ${days.length}-day plan` : date && days.includes(date) ? `Plan Day ${days.indexOf(date) + 1}` : 'Update the plan',
+      'Check hours & travel time',
+    ]
+  }
+
+  function work(cmd: AsyncCommand, target?: ChatTarget): Promise<boolean> {
     const key = actionKey()
     let jobId: string | null = null
-    void task(async () => {
-      jobId ??= (await client.command(tripId, cmd, key)).jobId
-      for (let pass = 0; pass < 40 && active.current; pass += 1) {
-        const job = await client.job(tripId, jobId)
-        if (!active.current) return
-        if (job.status === 'cancelled') throw new Error('The trip server cancelled this request.')
-        if (job.status === 'failed') {
-          await refresh(tripId).catch(() => undefined)
-          throw new RequestError(job.error.code === 'STALE_BASE' ? 409 : 422, job.error)
-        }
-        if (job.status === 'succeeded') {
-          const result = job.result
-          await refresh(tripId)
-          if (result.kind === 'proposal') {
-            setClarify(null)
-            setEditing('')
-            setChat((old) => [...old, { role: 'waymark', text: 'Your preview is ready to review.' }])
-            setStack((current) => [...current.filter((entry) => entry.kind !== 'proposal'), { kind: 'proposal', id: result.proposalId }])
-          } else if (result.kind === 'clarify') {
-            setTab('chat')
-            setStack([])
-            setClarify({ jobId, outcome: result })
+    const draft = cmd.kind === 'plan' && cmd.request.kind === 'draft'
+    const steps = target && view ? stepsFor(cmd, view, target.context) : []
+    return task(async () => {
+      const startedAt = Date.now()
+      if (target) setWorking({ steps, entryId: target.entryId, startedAt })
+      try {
+        jobId ??= (await client.command(tripId, cmd, key)).jobId
+        for (let pass = 0; pass < 40 && active.current; pass += 1) {
+          const job = await client.job(tripId, jobId)
+          if (!active.current) return
+          if (job.status === 'cancelled') throw new Error('The trip server cancelled this request.')
+          if (job.status === 'failed') {
+            await refresh(tripId).catch(() => undefined)
+            throw new RequestError(job.error.code === 'STALE_BASE' ? 409 : 422, job.error)
           }
-          return
+          if (job.status === 'succeeded') {
+            const result = job.result
+            // The offline demo answers at once; keep the step list up long enough to read (#17 Working).
+            if (target && preview) await pause(Math.max(0, startedAt + steps.length * 650 - Date.now()))
+            if (!active.current) return
+            const fresh = await refresh(tripId)
+            if (result.kind === 'proposal') {
+              setClarify(null)
+              setEditing('')
+              if (target) {
+                // C3/C4: the preview appears as a card in the thread; "Review" still opens the full proposal screen.
+                const loaded = await client.proposal(tripId, result.proposalId)
+                setStatuses((old) => ({ ...old, [loaded.id]: loaded.status }))
+                const card: ProposalCard = { proposal: loaded, before: fresh.accepted?.itinerary ?? null, draft }
+                if (!active.current) return
+                setChat((old) => target.entryId && old.some((entry) => entry.kind === 'choice' && entry.id === target.entryId)
+                  ? old.map((entry) => entry.kind === 'choice' && entry.id === target.entryId ? { ...entry, card } : entry)
+                  : [...old, { kind: 'proposal', id: `proposal-${result.proposalId}`, card }])
+              } else {
+                setChat((old) => [...old, { role: 'waymark', text: 'Your preview is ready to review.' }])
+                setStack((current) => [...current.filter((entry) => entry.kind !== 'proposal'), { kind: 'proposal', id: result.proposalId }])
+              }
+            } else if (result.kind === 'clarify') {
+              const asked = jobId
+              setTab('chat')
+              setStack([])
+              setClarify({ jobId: asked, outcome: result })
+              const poll = fresh.memory.summaries.findLast((entry) => !!entry.poll)?.poll
+              const detail = (option: { id: string; sourceIds: string[] }) => {
+                const voted = poll?.options.find((entry) => entry.id === option.id)
+                if (voted) return votesLine(voted.voterIds, fresh)
+                const names = [...new Set(option.sourceIds.map((id) => fresh.memory.sources.find((source) => source.id === id)?.authorId).filter((id) => !!id)
+                  .map((id) => fresh.members.find((member) => member.id === id)?.name ?? id))]
+                return names.length ? `From ${names.join(', ')}` : undefined
+              }
+              setChat((old) => [...old, result.options?.length
+                ? { kind: 'choice', id: `choice-${asked}`, question: result.question, origin: { kind: 'clarify', jobId: asked }, context: target?.context,
+                  options: result.options.map((option) => ({ id: option.id, label: option.label, detail: detail(option) })) }
+                : { role: 'waymark', text: result.question }])
+            }
+            return
+          }
+          await pause(Math.min(700 + pass * 170, 2_000))
         }
-        await pause(Math.min(700 + pass * 170, 2_000))
+        throw new Error('Still working. Retry to check this same request.')
+      } finally {
+        if (target && active.current) setWorking(null)
       }
-      throw new Error('Still working. Retry to check this same request.')
     }, cmd.kind === 'retry_import' ? 'Re-analyzing source…' : 'Preparing your preview…')
   }
 
-  function plan(request: PlanRequest, replacesProposalId?: string) {
-    if (!view) return
-    work({ kind: 'plan', base: { planVersion: view.accepted?.version ?? 0, memoryRevision: view.memory.revision }, request, replacesProposalId })
+  function plan(request: PlanRequest, replacesProposalId?: string, target?: ChatTarget): Promise<boolean> {
+    if (!view) return Promise.resolve(false)
+    return work({ kind: 'plan', base: { planVersion: view.accepted?.version ?? 0, memoryRevision: view.memory.revision }, request, replacesProposalId }, target)
   }
 
   function planContext(selectedDate: string, withAfternoon: boolean): PlanContext {
@@ -257,16 +335,108 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     } } : {}) }
   }
 
-  function askFrom(selectedDate: string, origin: string) {
+  /** Opens AI Chat with the day as context (Ask AI from Map/Trip). Typed AskBar text is sent right away (C11). */
+  function askFrom(selectedDate: string, origin: string, text?: string, window?: { start: string; end: string }) {
     if (!view) return
     const days = dateRange(view.trip.firstDate, view.trip.lastDate)
     const day = selectedDate || view.trip.firstDate
+    // A free-time row on Trip passes its own window (T6); otherwise the Day 2 afternoon default applies.
+    const next = window
+      ? { data: { date: day, window }, label: `Day ${days.indexOf(day) + 1} · ${window.start.slice(11, 16)}–${window.end.slice(11, 16)} · from ${origin}` }
+      : { data: planContext(day, day === days[1]), label: `Day ${days.indexOf(day) + 1} · from ${origin}` }
     setTab('chat')
     setStack([])
-    setContext({ data: planContext(day, day === days[1]), label: `Day ${days.indexOf(day) + 1} · from ${origin}` })
+    setContext(next)
     setClarify(null)
     setEditing('')
     setFailure(null)
+    if (text?.trim()) sendChat(text.trim(), { context: next.data, editing: '', clarify: null })
+  }
+
+  /** A typed message: answers an open question, drafts the whole trip ("Plan our 3 days", C1) or revises the accepted plan. */
+  function sendChat(instruction: string, state: { context?: PlanContext; editing: string; clarify: Clarification | null } = { context: context?.data, editing, clarify }) {
+    if (!view) return
+    if (doingWork.current) { setChatDraft(instruction); return }
+    const accepted = view.accepted
+    const days = dateRange(view.trip.firstDate, view.trip.lastDate)
+    setChat((old) => [...old, { role: 'you', text: instruction }])
+    if (state.clarify) {
+      const asked = state.clarify.jobId
+      const entry = chat.find((item) => item.kind === 'choice' && item.origin.kind === 'clarify' && item.origin.jobId === asked)
+      work({ kind: 'answer', jobId: asked, text: instruction }, { context: entry?.kind === 'choice' ? entry.context : undefined })
+      return
+    }
+    const whole = !state.editing && wantsFullDraft(instruction)
+    const requestContext = whole ? undefined : state.context
+      ?? (!state.editing && accepted && days[1] && /day\s*2|second day|afternoon/i.test(instruction) ? planContext(days[1], true) : undefined)
+    plan(whole || (!accepted && !state.editing) ? { kind: 'draft', instruction, context: requestContext } : { kind: 'revise', instruction, context: requestContext },
+      state.editing || undefined, { context: requestContext })
+  }
+
+  /** C7: picking an A/B/C option. A new pick replaces the still-pending proposal of the previous pick. */
+  function requestPick(entry: Extract<ChatEntry, { kind: 'choice' }>, optionId: string): Promise<boolean> {
+    const option = entry.options.find((item) => item.id === optionId)
+    if (!view || !option) return Promise.resolve(false)
+    const replaces = entry.card && view.pending.some((item) => item.id === entry.card!.proposal.id) ? entry.card.proposal.id : undefined
+    const target = { entryId: entry.id, context: entry.context }
+    if (entry.origin.kind === 'poll') {
+      const days = dateRange(view.trip.firstDate, view.trip.lastDate)
+      return plan({ kind: 'revise', instruction: `Plan Day 2 afternoon: ${option.label}.`, context: {
+        ...(entry.context ?? planContext(days[1] ?? days[0], !!days[1])),
+        selectedOption: { summaryId: entry.origin.summaryId, pollId: entry.origin.pollId, optionId },
+      } }, replaces, target)
+    }
+    if (replaces) return plan({ kind: 'revise', instruction: `Switch to ${option.label} instead.`, context: entry.context }, replaces, target)
+    return work({ kind: 'answer', jobId: entry.origin.jobId, optionId }, target)
+  }
+
+  /** A failed pick (409, 422, network) leaves the card as it was: the option is only kept once the request went through. */
+  function revertPick(entryId: string, optionId: string, previous: string | undefined) {
+    setChat((old) => old.map((item) => item.kind === 'choice' && item.id === entryId && item.picked === optionId ? { ...item, picked: previous } : item))
+  }
+
+  function pickChoice(entryId: string, optionId: string) {
+    const entry = chat.find((item) => item.kind === 'choice' && item.id === entryId)
+    if (doingWork.current || entry?.kind !== 'choice' || (entry.picked === optionId && entry.card)) return
+    setChat((old) => old.map((item) => item.kind === 'choice' && item.id === entryId ? { ...item, picked: optionId } : item))
+    void requestPick({ ...entry, picked: optionId }, optionId).then((done) => { if (!done) revertPick(entryId, optionId, entry.picked) })
+  }
+
+  /** The saved Discord poll: picking an option starts a choice in the thread. Votes do not change. */
+  function pickPoll(summary: SavedSummary, optionId: string) {
+    if (!view || !summary.poll || doingWork.current) return
+    const days = dateRange(view.trip.firstDate, view.trip.lastDate)
+    const snapshot = view
+    const entry: Extract<ChatEntry, { kind: 'choice' }> = {
+      kind: 'choice', id: `poll-${summary.id}-${actionKey()}`, question: summary.poll.question, picked: optionId,
+      note: 'Saved poll from Discord · Picking an option previews a change. It does not change the votes.',
+      origin: { kind: 'poll', summaryId: summary.id, pollId: summary.poll.id }, context: planContext(days[1] ?? days[0], !!days[1]),
+      options: summary.poll.options.map((option) => ({ id: option.id, label: option.label, detail: votesLine(option.voterIds, snapshot) })),
+    }
+    setChat((old) => [...old, entry])
+    void requestPick(entry, optionId).then((done) => { if (!done) revertPick(entry.id, optionId, undefined) })
+  }
+
+  /** A decided proposal: remember its status and show Applied / Kept on its chat card, wherever the decision was made. */
+  function recordDecision(id: string, action: 'apply' | 'reject', version: number) {
+    const outcome = { kind: action === 'apply' ? 'applied' : 'kept', version } as const
+    setStatuses((old) => ({ ...old, [id]: action === 'apply' ? 'accepted' : 'rejected' }))
+    setChat((old) => old.map((entry) => entry.kind !== undefined && entry.card?.proposal.id === id ? { ...entry, card: { ...entry.card, outcome } } : entry))
+  }
+
+  /** Apply / Keep original on a chat card. Apply lands on Trip on the changed day; Keep original stays in chat with a note. */
+  function decideInChat(card: ProposalCard, action: 'apply' | 'reject') {
+    const id = card.proposal.id
+    const version = card.proposal.base.planVersion + (action === 'apply' ? 1 : 0)
+    void command({ kind: 'decide', proposalId: id, action }, async () => {
+      recordDecision(id, action, version)
+      if (action === 'apply') {
+        setStack([])
+        setTab('trip')
+        setTripMode('list')
+        setDate(firstChangedDate(card.proposal.preview, card.before) ?? date)
+      } else setChat((old) => [...old, { role: 'waymark', text: `Kept the original itinerary. It stays at v${version}.` }])
+    })
   }
 
   const segment = screen?.kind === 'transport' ? screen.segment : null
@@ -286,7 +456,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     if (screen?.kind === 'memory') return 'Trip memory'
     if (screen?.kind === 'proposal') return 'Review proposal'
     if (screen?.kind === 'transport') return 'Transport'
-    if (screen?.kind === 'place') return snapshot.memory.candidates.find((candidate) => candidate.id === screen.id)?.label ?? 'Saved place'
+    // Place.dc.html: the back chevron only; the name is shown once, in the page.
+    if (screen?.kind === 'place') return ''
     if (tab === 'chat') return 'AI assistant'
     if (tab === 'map') return 'Saved places'
     if (tab === 'trip') return 'Itinerary'
@@ -295,22 +466,40 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
 
   function renderScreen(snapshot: TripView, actor: string) {
     const accepted = snapshot.accepted
-    if (screen?.kind === 'memory') return <MemoryScreen view={snapshot} busy={busy} onPlace={showPlace} onRetry={testConnection ? undefined : (sourceId) => work({ kind: 'retry_import', sourceId })} onExternal={secureExternal} />
+    if (screen?.kind === 'memory') return <MemoryScreen view={snapshot} busy={busy} onPlace={showPlace} onRetry={testConnection ? undefined : (sourceId) => work({ kind: 'retry_import', sourceId })} onExternal={secureExternal}
+      onResolve={testConnection ? undefined : (candidateId, placeId) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'resolve', candidateId, placeId } })}
+      onSearch={(query) => client.search(tripId, query)}
+      onEditNote={testConnection ? undefined : (summaryId, noteId, text) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'edit_note', summaryId, noteId, text } })} />
+    // Place details: a pushed page (from Trip, Memory, proposals) or the in-place sheet over the Map.
+    const excludePlace = (id: string, onDone?: () => Promise<void>) => void command({
+      kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'exclude', candidateId: id },
+    }, onDone)
+    const placeDetails = (entry: TripView['memory']['candidates'][number], sheet?: { onCollapse(): void; onClose(): void }) => <PlaceScreen key={entry.id} view={snapshot}
+      candidate={entry} actor={actor} busy={busy} resolveAvailable={!testConnection} onEdit={(edit) => void command({
+        kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit,
+      })} onPlan={(slot) => plan({ kind: 'manual', changes: [{ kind: 'add_stop', candidateId: entry.id, ...slot }] })}
+      onSearch={(query) => client.search(tripId, query)} onExternal={secureExternal} {...sheet}
+      onRemove={testConnection ? undefined : () => excludePlace(entry.id, sheet ? undefined : async () => back())}
+      onOpenDay={(day) => { setStack([]); setTab('trip'); setDate(day) }} />
     if (screen?.kind === 'place') {
       const entry = snapshot.memory.candidates.find((candidate) => candidate.id === screen.id)
       if (!entry) return <Page><Copy>This place is no longer in the trip memory.</Copy></Page>
-      return <PlaceScreen key={entry.id} view={snapshot} candidate={entry} actor={actor} busy={busy} resolveAvailable={!testConnection} onEdit={(edit) => void command({
-        kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit,
-      })} onPlan={(slot) => plan({ kind: 'manual', changes: [{ kind: 'add_stop', candidateId: entry.id, ...slot }] })}
-        onSearch={(query) => client.search(tripId, query)} onExternal={secureExternal} />
+      return placeDetails(entry)
     }
     if (screen?.kind === 'proposal') {
       if (!proposal || proposal.id !== screen.id) return <Page><Copy muted>{failure ? 'This proposal could not be loaded.' : 'Opening proposal…'}</Copy></Page>
-      const decide = (action: 'apply' | 'reject') => void command({ kind: 'decide', proposalId: screen.id, action }, async () => {
-        setProposal(await client.proposal(tripId, screen.id))
+      const decide = (action: 'apply' | 'reject') => void command({ kind: 'decide', proposalId: screen.id, action }, async (next) => {
+        recordDecision(screen.id, action, next.accepted?.version ?? proposal.base.planVersion + (action === 'apply' ? 1 : 0))
+        loadedProposal(await client.proposal(tripId, screen.id))
         if (action === 'apply') {
+          // Applied: clear the stack and land on Trip, on the first day the proposal changed.
+          setStack([])
           setTab('trip')
+          setTripMode('list')
           setDate(proposal.preview.days.find((day) => JSON.stringify(day) !== JSON.stringify(accepted?.itinerary.days.find((old) => old.date === day.date)))?.date ?? date)
+        } else {
+          // Kept original: pop the proposal and return to wherever it was opened from.
+          setStack((current) => current.filter((entry) => !(entry.kind === 'proposal' && entry.id === screen.id)))
         }
       })
       return <ProposalScreen key={proposal.id} proposal={proposal} view={snapshot} busy={busy} onPlace={showPlace}
@@ -325,14 +514,27 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     if (screen?.kind === 'transport') return <TransportScreen key={`${screen.segment.from}/${screen.segment.to}`} segment={screen.segment}
       busy={busy} onLoad={loadRoutes} onUse={(option) => plan({ kind: 'manual', changes: [{
         kind: 'choose_route', fromStopId: screen.segment.from, toStopId: screen.segment.to, optionId: option.id,
-      }] })} />
-    if (tab === 'map') return <MapScreen view={snapshot} onPlace={showPlace} onAsk={testConnection ? undefined : () => askFrom(date, 'Map')} />
-    if (tab === 'trip') return <TripScreen view={snapshot} date={date} onDate={setDate} actor={actor} busy={busy} onPlace={showPlace}
-      onTransport={testConnection ? undefined : (value) => push({ kind: 'transport', segment: value })} onAsk={testConnection ? undefined : (value) => askFrom(value, 'Trip')} onProposal={showProposal}
-      onConfirm={() => { if (accepted) void command({ kind: accepted.confirmedBy.includes(actor) ? 'unconfirm' : 'confirm', planVersion: accepted.version }) }} />
+      }] })} onBack={back} onExternal={secureExternal} />
+    if (tab === 'map') return <MapScreen view={snapshot} busy={busy} onPlace={showPlace} onAsk={testConnection ? undefined : (text) => askFrom(date, 'Map', text)}
+      onRemove={testConnection ? undefined : (id) => excludePlace(id)} selection={mapSelection} onSelection={setMapSelection}
+      renderDetails={(id, sheet) => {
+        const entry = snapshot.memory.candidates.find((candidate) => candidate.id === id)
+        return entry ? placeDetails(entry, sheet) : null
+      }} />
+    if (tab === 'trip') return <TripScreen view={snapshot} date={date} onDate={setDate} mode={tripMode} onMode={setTripMode} actor={actor} busy={busy} onPlace={showPlace}
+      onTransport={testConnection ? undefined : (value) => push({ kind: 'transport', segment: value })} onAsk={testConnection ? undefined : (value, text, window) => askFrom(value, 'Trip', text, window)} onProposal={showProposal}
+      onConfirm={() => { if (accepted) void command({ kind: accepted.confirmedBy.includes(actor) ? 'unconfirm' : 'confirm', planVersion: accepted.version }) }}
+      // Inline Apply / Keep original on the Trip bar (#6): stay on Trip, on this day.
+      onDecide={(proposalId, action) => void command({ kind: 'decide', proposalId, action }, async (next) => {
+        recordDecision(proposalId, action, next.accepted?.version ?? (view?.accepted?.version ?? 0) + (action === 'apply' ? 1 : 0))
+      })}
+      // Edit mode (T5): the day's edits as one manual plan; the preview opens when it is ready.
+      onManual={(changes) => plan({ kind: 'manual', changes })} onMap={() => selectTab('map')} />
     if (tab === 'manage') return <ManageScreen view={snapshot} actor={actor} busy={busy} preview={preview} onMemory={() => push({ kind: 'memory' })}
       onPause={() => void command({ kind: 'pause' })} onResume={testConnection ? undefined : () => void command({ kind: 'collect', scope: { mode: 'from_now' } })}
       onConnect={onConnectPreview} onExit={onDisconnect} onResetDemo={onResetDemo}
+      connection={preview ? 'Offline demo' : testConnection ? 'Test server' : 'Connected'}
+      onSwitchTrip={trips.length > 1 ? () => setTripPicker(true) : undefined}
       onShare={serverUrl && !testConnection ? () => void task(async () => {
         const invitation = `${serverUrl}/trips/${encodeURIComponent(tripId)}?join=1`
         if (Platform.OS === 'web') await navigator.clipboard.writeText(invitation)
@@ -341,35 +543,34 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       onExport={() => {
         if (accepted) void task(async () => shareCalendar(await client.calendar(tripId, accepted.version), `waymark-v${accepted.version}.ics`), 'Preparing calendar…')
       }} />
-    return <ChatScreen offline={preview} planning={!testConnection} context={context} view={snapshot} busy={busy} conversation={chat} clarify={clarify} onProposal={showProposal}
-      onResetContext={() => setContext(null)} onPlan={(instruction, suggestion) => {
-        setChat((old) => [...old, { role: 'you', text: instruction }])
-        const days = dateRange(snapshot.trip.firstDate, snapshot.trip.lastDate)
-        const requestContext = suggestion?.summary.poll ? {
-          ...planContext(days[1] ?? days[0], !!days[1]),
-          selectedOption: { summaryId: suggestion.summary.id, pollId: suggestion.summary.poll.id, optionId: suggestion.optionId },
-        } : context?.data ?? (!editing && accepted && days[1] && /day\s*2|second day|afternoon/i.test(instruction) ? planContext(days[1], true) : undefined)
-        plan(accepted || editing ? { kind: 'revise', instruction, context: requestContext } : { kind: 'draft', instruction, context: requestContext }, editing || undefined)
-      }} onAnswer={(answer) => {
-        if (!clarify) return
-        const text = 'text' in answer ? answer.text : clarify.outcome.options?.find((option) => option.id === answer.optionId)?.label ?? answer.optionId
-        setChat((old) => [...old, { role: 'you', text }])
-        work({ kind: 'answer', jobId: clarify.jobId, ...answer })
-      }} />
+    return <ChatScreen offline={preview} planning={!testConnection} context={context} view={snapshot} busy={busy} conversation={chat} clarify={clarify}
+      working={working} statuses={statuses} draft={chatDraft} onDraftTaken={() => setChatDraft('')} onSend={(text) => sendChat(text)} onPick={pickChoice} onPoll={pickPoll}
+      onDecide={decideInChat} onReview={showProposal} onResetContext={() => setContext(null)} onMemory={() => push({ kind: 'memory' })} />
   }
 
+  const connectionLabel = preview ? 'Offline demo' : testConnection ? 'Test server' : 'Connected'
   return <View style={{ flex: 1 }}>
-    <View style={[common.rail, { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 9, borderBottomWidth: 1, borderColor: p.line }]}>
-      {screen ? <Button label="Back" icon="back" kind="quiet" onPress={back} style={{ alignSelf: 'flex-start', paddingHorizontal: 0 }} />
-        : <Meta style={{ letterSpacing: 1 }}>{preview ? 'WAYMARK · OFFLINE DEMO' : testConnection ? 'WAYMARK · TEST SERVER' : 'WAYMARK · CONNECTED'}</Meta>}
-      <View style={common.between}>
-        <View style={common.grow}><Title>{view ? titleFor(view) : 'Waymark'}</Title>
-          {view && !screen && tab !== 'manage' && <Meta>{view.trip.name}</Meta>}
+    {screen && view ? screen.kind === 'transport' ? null /* Transport draws its own back + filter bar (Transit.dc.html). */
+      : <View style={common.rail}><ScreenHeader title={titleFor(view)} onBack={back} /></View>
+      // Trip draws its own day switcher as the header (Trip.dc.html).
+      : view && !tripPicker && tab === 'trip' ? null
+      // Map and Manage draw their own top bar / title (Map.dc.html, Manage.dc.html).
+      : view && !tripPicker && (tab === 'map' || tab === 'manage') ? null
+      // AI Chat header (#1): "AI assistant", teal dot + "Waymark · #channel", Trip memory pill.
+      : view && !tripPicker && tab === 'chat' ? <View style={common.rail}><ChatHeader channel={view.trip.channelName ?? view.trip.channelId}
+        note={testConnection ? 'Test server' : undefined} onMemory={() => push({ kind: 'memory' })} /></View>
+      : <View style={[common.rail, { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, borderBottomWidth: 1, borderColor: p.line }]}>
+        <View style={[common.between, { alignItems: 'flex-start' }]}>
+          <View style={common.grow}>
+            <Title size={24}>{view ? titleFor(view) : 'Waymark'}</Title>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+              <StatusDot color={preview ? p.muted : p.teal} />
+              <Meta>{view && tab !== 'manage' ? `${view.trip.name} · ${connectionLabel}` : `Waymark · ${connectionLabel}`}</Meta>
+            </View>
+          </View>
+          {!!view && tab === 'manage' && trips.length > 1 && <Button label="Switch trip" height={36} onPress={() => setTripPicker(true)} />}
         </View>
-        {view && !screen && tab === 'chat' && <Button label="Trip memory" onPress={() => push({ kind: 'memory' })} icon="memory" />}
-        {!!view && !screen && tab === 'manage' && trips.length > 1 && <Button label="Switch trip" onPress={() => setTripPicker(true)} />}
-      </View>
-    </View>
+      </View>}
     {failure && <View style={[common.rail, { paddingHorizontal: 16, paddingTop: 8, gap: 4 }]}>
       <ErrorText message={failure.message} />
       <View style={common.row}>
@@ -377,7 +578,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         {view && <Button label="Dismiss" kind="quiet" onPress={() => setFailure(null)} />}
       </View>
     </View>}
-    {!!status && <View accessibilityLiveRegion="polite" style={[common.rail, { paddingHorizontal: 16, paddingTop: 7 }]}><Meta>{status}</Meta></View>}
+    {!!status && !(working && tab === 'chat' && !screen) && <View accessibilityLiveRegion="polite" style={[common.rail, { paddingHorizontal: 16, paddingTop: 7 }]}><Meta>{status}</Meta></View>}
     {initial ? <Page><Copy muted>Opening your trips…</Copy></Page>
       : tripPicker && view ? <Page>
         <Heading>Your trips</Heading>
@@ -390,13 +591,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           {onDisconnect && <Button label="Disconnect test session" onPress={onDisconnect} />}
           {onConnectPreview && <Button label="Connect to test server" onPress={onConnectPreview} />}
         </Page>}
-    {view && <View style={[common.rail, { flexDirection: 'row', borderTopWidth: 1, borderColor: p.fine, backgroundColor: p.paper, paddingVertical: 4 }]} accessibilityRole="tablist">
-      {tabs.map(({ id, label }) => <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: tab === id }} onPress={() => selectTab(id)}
-        style={({ pressed }) => ({ flex: 1, minHeight: 52, justifyContent: 'center', alignItems: 'center', gap: 2, paddingHorizontal: 2, opacity: pressed ? 0.66 : 1 })}>
-        <View style={{ borderRadius: 14, paddingVertical: 3, paddingHorizontal: 15, backgroundColor: tab === id ? p.tint : 'transparent' }}><Icon name={id} size={19} color={p.forest} /></View>
-        <Text style={{ color: p.ink, fontSize: 11, fontWeight: tab === id ? '800' : '500', textAlign: 'center' }}>{label}</Text>
-      </Pressable>)}
-    </View>}
+    {view ? <TabBar tabs={tabs} active={tab} onSelect={selectTab} /> : <BottomInset />}
   </View>
 }
 

@@ -1,140 +1,386 @@
-import { useEffect, useState } from 'react'
-import { Text, View } from 'react-native'
-import type { Candidate, Day, Leg, Mode, Proposal, RouteOption, Stop, TripView } from '@waymark/contracts'
-import { Plot } from '../map/places'
-import { Button, Copy, ErrorText, Heading, Meta, Page, Panel, common, dateRange, formatDate, formatTime, p } from '../../ui/primitives'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Pressable, ScrollView, Text, View } from 'react-native'
+import type { Day, Leg, ManualChange, Proposal, TripView } from '@waymark/contracts'
+import { MapCanvas, type MapPin, type MapSegment } from '../../ui/MapCanvas'
+import { PlaceCard, placeCardProps } from '../../ui/PlaceCard'
+import { AskBar } from '../../ui/nav'
+import {
+  Avatar, Button, ButtonPair, Copy, ErrorText, Heading, Icon, IconButton, Meta, Mono, Page, Panel, TextLink, Title,
+  categoryOf, dateRange, font, groupColors, memberColor, p, shadow, stroke,
+} from '../../ui/primitives'
+import { AddStopButton, DraftsTray, ItineraryList, LegChips, segmentOf, type EditHandlers } from './ItineraryList'
+import {
+  allStops, applyDraft, buildItems, buildRail, candidateOf, clock, dayCities, dayEnd, dayTitle, draftChanges, draftOf,
+  durationText, fareText, hhmm, legChips, legMinutes, legMode, nextSlot, shiftTime, stopName, type DayDraft,
+} from './model'
+import { TimelineRail } from './Rail'
+import { PlacePicker, TimeSheet } from './Sheet'
 
-export type Segment = { from: string; to: string; title: string }
+export { TransportScreen } from './TransportScreen'
+export type { Segment } from './model'
+import type { Segment } from './model'
 
-function stopName(view: TripView, stop: Stop) {
-  return view.memory.candidates.find((candidate) => candidate.id === stop.candidateId)?.label ?? stop.candidateId
-}
-function allStops(day: Day) { return [...day.stops, ...(day.split?.branches.flatMap((branch) => branch.stops) ?? [])] }
-
-export function DayTimeline({ day, view, onPlace, onTransport, readonly = false }: {
-  day: Day; view: TripView; onPlace(id: string): void; onTransport?(segment: Segment): void; readonly?: boolean;
-}) {
-  const names = (memberIds: string[]) => memberIds.map((id) => view.members.find((member) => member.id === id)?.name ?? id).join(' · ')
-  const departure = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Meta style={{ width: 56 }}>{formatTime(day.departAt)}</Meta>
-    <View style={{ height: 11, width: 11, borderRadius: 7, borderWidth: 2, borderColor: p.forest }} /><Heading>Departure</Heading></View>
-  const stopCard = (stop: Stop, label?: string, compact = false) => <View style={{ flexDirection: compact ? 'column' : 'row', gap: compact ? 3 : 9, alignItems: compact ? 'stretch' : 'center' }}>
-    <View style={compact ? undefined : { width: 51 }}><Meta>{formatTime(stop.start)}{compact ? `–${formatTime(stop.end)}` : ''}</Meta>{!compact && <Meta style={{ fontWeight: '400' }}>{formatTime(stop.end)}</Meta>}</View>
-    <Panel style={[{ flex: compact ? undefined : 1, alignItems: 'flex-start' }, label ? { backgroundColor: p.tint, borderColor: p.fine } : {}]}>
-      {label && <Meta>{label}</Meta>}
-      <Heading>{stopName(view, stop)}</Heading>
-      {!compact && !readonly && <Button label="Place details" onPress={() => onPlace(stop.candidateId)} kind="quiet" />}
-    </Panel>
-  </View>
-  const transport = (leg: Leg, compact = false) => {
-    const from = allStops(day).find((stop) => stop.id === leg.fromStopId)
-    const to = allStops(day).find((stop) => stop.id === leg.toStopId)
-    if (!from || !to) return null
-    const routeLabel = leg.route?.steps.find((step) => step.mode !== 'walk')?.mode ?? leg.mode
-    const title = `${stopName(view, from)} to ${stopName(view, to)}`
-    const summary = `${routeLabel === 'transit' ? 'Transit' : routeLabel[0].toUpperCase() + routeLabel.slice(1)}${leg.minutes == null ? '' : ` · ${leg.minutes} min`}`
-    return <View key={`${leg.fromStopId}/${leg.toStopId}`} style={{ marginLeft: compact ? 0 : 60, alignItems: 'flex-start' }}>
-      {onTransport && !readonly
-        ? <Button label={`Transport · ${summary}`} onPress={() => onTransport({ from: leg.fromStopId, to: leg.toStopId, title })} kind="quiet" />
-        : <Meta>{summary}</Meta>}
-    </View>
-  }
-  return <View style={common.column}>
-    {departure}
-    {!day.stops.length && <Copy muted>No stops scheduled.</Copy>}
-    {day.stops.map((stop) => <View key={stop.id} style={{ gap: 8 }}>
-      {stopCard(stop, day.split?.meetingStopId === stop.id ? 'MEET BOTH GROUPS' : undefined)}
-      {day.legs.filter((leg) => leg.fromStopId === stop.id).map((leg) => transport(leg))}
-      {day.split?.afterStopId === stop.id && <View style={{ gap: 8 }}>
-        <Meta style={{ paddingLeft: 60 }}>SPLIT INTO TWO GROUPS</Meta>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
-          {day.split.branches.map((branch, index) => <View key={index}
-            style={{ backgroundColor: index === 0 ? p.blueWash : p.blush, borderColor: index === 0 ? p.blue : p.orange, borderWidth: 1, borderRadius: 12, padding: 9, gap: 7, flex: 1, minWidth: 132 }}>
-            <Meta style={{ color: index === 0 ? p.blue : p.orange }}>GROUP {index + 1} · {names(branch.memberIds)}</Meta>
-            {branch.stops.map((entry) => <View key={entry.id} style={{ gap: 3 }}>{branch.legs.filter((leg) => leg.toStopId === entry.id).map((leg) => transport(leg, true))}
-              {stopCard(entry, undefined, true)}</View>)}
-            {branch.legs.filter((leg) => leg.toStopId === day.split?.meetingStopId).map((leg) => transport(leg, true))}
-          </View>)}
-        </View>
-      </View>}
-    </View>)}
-  </View>
+const sameDay = (a: Day | undefined, b: Day | undefined) => JSON.stringify(a) === JSON.stringify(b)
+const changesDay = (proposal: Proposal, date: string, accepted: Day | undefined) => {
+  const next = proposal.preview.days.find((entry) => entry.date === date)
+  return !!next && !sameDay(next, accepted)
 }
 
-export function TripScreen({ view, date, onDate, actor, busy, onPlace, onTransport, onAsk, onProposal, onConfirm }: {
-  view: TripView; date: string; onDate(date: string): void; actor: string; busy: boolean;
-  onPlace(id: string): void; onTransport?(segment: Segment): void; onAsk?(date: string): void; onProposal(id: string): void; onConfirm(): void;
+type TimeTarget = { stopId: string | 'start'; which: 'start' | 'end' }
+
+/**
+ * Trip tab (#3 rail layout, #5 split day, #6 change proposal): day switcher, a map with the timeline rail, and a
+ * list view with the proposal / confirmation bar, inline proposal diff, edit mode and the Drafts tray.
+ */
+export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, onPlace, onTransport, onAsk, onProposal, onConfirm, onDecide, onManual, onMap }: {
+  view: TripView; date: string; onDate(date: string): void
+  /** Map or list view; owned by the parent so it survives opening a proposal or place screen and coming back. */
+  mode: 'map' | 'list'; onMode(mode: 'map' | 'list'): void
+  actor: string; busy: boolean
+  onPlace(id: string): void
+  onTransport?(segment: Segment): void
+  /** Ask AI with the day, the typed text and, from a free-time row, that window (ISO times). */
+  onAsk?(date: string, text: string, window?: { start: string; end: string }): void
+  onProposal(id: string): void
+  onConfirm(): void
+  onDecide(proposalId: string, action: 'apply' | 'reject'): void
+  /** Sends edit-mode changes as a manual plan (opens its preview). Resolves true when it succeeded. */ onManual?(changes: ManualChange[]): Promise<boolean>
+  /** "Pick from map" on a free-time row. */ onMap?(): void
 }) {
-  const [map, setMap] = useState(false)
   const dates = dateRange(view.trip.firstDate, view.trip.lastDate)
+  const index = dates.indexOf(date)
   const accepted = view.accepted
   const day = accepted?.itinerary.days.find((entry) => entry.date === date)
+  const setMode = onMode
+  const [selected, setSelected] = useState<string | null>(null)
+  const [segmentId, setSegmentId] = useState<string | null>(null)
+  const [draft, setDraft] = useState<DayDraft | null>(null)
+  const [timeTarget, setTimeTarget] = useState<TimeTarget | null>(null)
+  const [picker, setPicker] = useState<{ replace?: string } | null>(null)
+  useEffect(() => {
+    setSelected(null); setSegmentId(null); setDraft(null); setTimeTarget(null); setPicker(null)
+  }, [date, accepted?.version])
+
+  const proposalForDay = view.pending.find((proposal) => changesDay(proposal, date, day))
+  const previewDay = proposalForDay?.preview.days.find((entry) => entry.date === date)
+  const items = useMemo(() => day ? buildItems(view, day) : [], [view, day])
+  const rail = useMemo(() => buildRail(items, { ink: p.ink, draft: p.draft }), [items])
+  // The rail ends with the last stop, or with a trailing free window after it.
+  const railEnd = items.reduce((end, item) => item.kind === 'gap' && clock(item.end) > clock(end) ? item.end : end, day ? dayEnd(day) : '')
+  const laneColor = new Map(day?.split?.branches.flatMap((branch, lane) => branch.stops.map((stop) => [stop.id, groupColors[lane % groupColors.length]] as const)) ?? [])
+  const pins: MapPin[] = day ? allStops(day).flatMap((stop) => {
+    const candidate = candidateOf(view, stop.candidateId)
+    const at = candidate?.place?.coordinates
+    return candidate && at ? [{
+      id: stop.id, label: candidate.label, lat: at.lat, lng: at.lng, category: categoryOf(candidate.tags).key, city: candidate.place?.city ?? null,
+      ring: laneColor.get(stop.id), anchor: stop.id === day.split?.meetingStopId,
+    }] : []
+  }) : []
+  const legs: { leg: Leg; color?: string }[] = day ? [
+    ...day.legs.map((leg) => ({ leg })),
+    ...(day.split?.branches.flatMap((branch, lane) => branch.legs.map((leg) => ({ leg, color: groupColors[lane % groupColors.length] }))) ?? []),
+  ] : []
+  const segments: MapSegment[] = legs.map(({ leg, color }) => {
+    const stops = day ? allStops(day) : []
+    const from = stops.find((stop) => stop.id === leg.fromStopId)
+    const to = stops.find((stop) => stop.id === leg.toStopId)
+    return {
+      id: `${leg.fromStopId}>${leg.toStopId}`, from: leg.fromStopId, to: leg.toStopId, color,
+      label: `Transport from ${from ? stopName(view, from) : leg.fromStopId} to ${to ? stopName(view, to) : leg.toStopId}`,
+    }
+  })
+  const selectedStop = day && selected ? allStops(day).find((stop) => stop.id === selected) : undefined
+  const selectedCandidate = selectedStop ? candidateOf(view, selectedStop.candidateId) : undefined
+  const selectedLeg = segmentId ? legs.find(({ leg }) => `${leg.fromStopId}>${leg.toStopId}` === segmentId)?.leg : undefined
   const scheduled = new Set(accepted?.itinerary.days.flatMap((entry) => allStops(entry).map((stop) => stop.candidateId)) ?? [])
-  const draft = view.memory.candidates.filter((entry) => entry.state !== 'excluded' && !scheduled.has(entry.id))
-  const inMap = new Set(day ? allStops(day).map((stop) => stop.candidateId) : [])
-  const number = dates.indexOf(date)
-  const confirmed = accepted?.confirmedBy.includes(actor)
-  return <Page>
-    <View style={common.row}>
-      {dates.map((value, index) => <Button key={value} label={`Day ${index + 1}`} selected={date === value} onPress={() => onDate(value)} />)}
-    </View>
-    <View style={common.between}>
-      <View style={common.grow}>
-        <Meta>{date ? formatDate(date) : 'TRIP DATES'}</Meta>
-        <Heading>{number >= 0 ? `Day ${number + 1}` : 'Itinerary'}</Heading>
-      </View>
-      {onAsk && <Button label="Ask AI" kind="dark" icon="chat" onPress={() => onAsk(date)} />}
-    </View>
-    {accepted ? <Panel style={{ backgroundColor: p.tint }}>
-      <View style={common.between}><View style={common.grow}>
-        <Meta>ACCEPTED · V{accepted.version}</Meta>
-        <Copy>{accepted.confirmedBy.length}/{view.members.length} confirmed</Copy>
-      </View>
-      <Button label={confirmed ? 'Unconfirm' : 'Confirm'} onPress={onConfirm} disabled={busy} />
-      </View>
-    </Panel> : <Panel><Heading>No accepted itinerary yet</Heading><Copy muted>Ask Waymark to draft your trip, or review a pending proposal.</Copy></Panel>}
-    {view.pending.map((proposal) => <Panel key={proposal.id}>
-      <Meta>AWAITING REVIEW · {proposal.id}</Meta>
-      <Copy>{proposal.differences[0] ?? 'Preview the proposed itinerary.'}</Copy>
-      <Button label="Review proposal" icon="arrow" onPress={() => onProposal(proposal.id)} style={{ alignSelf: 'flex-start' }} />
-    </Panel>)}
-    {!!day && <>
-      <View style={common.row}><Button label="Timeline" selected={!map} onPress={() => setMap(false)} /><Button label="Day map" selected={map} onPress={() => setMap(true)} /></View>
-      {map ? <Plot candidates={view.memory.candidates.filter((entry) => inMap.has(entry.id))} stops={day.stops.map((stop) => stop.candidateId)} onPlace={onPlace} />
-        : <DayTimeline day={day} view={view} onPlace={onPlace} onTransport={onTransport} />}
-    </>}
-    {!!accepted && !day && <Copy muted>No stops scheduled for this day.</Copy>}
-    <View style={common.column}><Heading>Drafts · {draft.length}</Heading>
-      <Copy muted>Saved places not yet in the accepted itinerary.</Copy>
-      {draft.length === 0 ? <Copy muted>No unplaced candidates.</Copy> : <View style={common.row}>
-        {draft.map((entry) => <Button key={entry.id} label={entry.label} onPress={() => onPlace(entry.id)} />)}
+  const drafts = view.memory.candidates.filter((entry) => entry.state !== 'excluded' && !scheduled.has(entry.id))
+  const legend = day?.split?.branches.map((branch, lane) => ({
+    who: branch.memberIds.map((id) => view.members.find((member) => member.id === id)?.name ?? id).join(' · '), color: groupColors[lane % groupColors.length],
+  })) ?? []
+
+  const editing = !!draft
+  const shownDay = day && draft ? applyDraft(day, draft) : previewDay && day ? previewDay : day
+  const dirty = !!day && !!draft && draftChanges(day, draft).length > 0
+  const sheetOpen = !!timeTarget || !!picker
+  const cardOpen = mode === 'map' && (!!selectedCandidate || !!selectedLeg)
+
+  function toggleEdit() {
+    if (!day) return
+    if (!draft) { setDraft(draftOf(day)); return }
+    const changes = draftChanges(day, draft)
+    if (!changes.length || !onManual) { setDraft(null); return }
+    // Keep the edits until the manual plan has gone through, so a failed request loses nothing.
+    void onManual(changes).then((done) => { if (done) setDraft(null) })
+  }
+  const handlers: EditHandlers = {
+    onTime: setTimeTarget,
+    onDelete: (stopId) => setDraft((current) => current && { ...current, stops: current.stops.filter((stop) => stop.id !== stopId) }),
+    onReplace: (stopId) => setPicker({ replace: stopId }),
+  }
+  function setTime(target: TimeTarget, value: string) {
+    setDraft((current) => {
+      if (!current) return current
+      if (target.stopId === 'start') return { ...current, departAt: value }
+      return {
+        ...current, stops: current.stops.map((stop) => {
+          if (stop.id !== target.stopId) return stop
+          // Moving the start keeps the length of the visit; the end never goes before start + 15 min.
+          if (target.which === 'start') return { ...stop, start: value, end: shiftTime(value, Math.max(15, clock(stop.end) - clock(stop.start))) }
+          return { ...stop, end: value }
+        }),
+      }
+    })
+  }
+  const timeStop = draft && timeTarget && timeTarget.stopId !== 'start' ? draft.stops.find((stop) => stop.id === timeTarget.stopId) : undefined
+  const pickable = view.memory.candidates.filter((entry) => entry.state === 'resolved' && !(shownDay ? allStops(shownDay) : []).some((stop) => stop.candidateId === entry.id))
+
+  const pendingBars = view.pending.map((proposal) => <PendingBar key={proposal.id} proposal={proposal} busy={busy}
+    onApply={() => onDecide(proposal.id, 'apply')} onKeep={() => onDecide(proposal.id, 'reject')} onReview={() => onProposal(proposal.id)} />)
+
+  let body: ReactNode
+  if (!accepted) {
+    body = <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 90, gap: 10 }}>
+      <Panel><Heading>No accepted itinerary yet</Heading><Copy muted>Ask Waymark to draft your trip, or review a pending proposal.</Copy></Panel>
+      {pendingBars}
+      <DraftsTray drafts={drafts} onPlace={onPlace} />
+    </ScrollView>
+  } else if (mode === 'map') {
+    body = <MapCanvas pins={pins} selectedId={selected} segments={segments} selectedSegmentId={segmentId}
+      onPin={(id) => { setSegmentId(null); setSelected((current) => current === id ? null : id) }}
+      onSegment={(id) => { setSelected(null); setSegmentId((current) => current === id ? null : id) }}
+      onBackground={() => { setSelected(null); setSegmentId(null) }}
+      insets={{ left: 56, bottom: 72, top: legend.length ? 36 : 0 }} accessibilityLabel={`Map of ${dayTitle(dates, date)}`}>
+      {day && rail.length > 0
+        ? <TimelineRail rail={rail} start={hhmm(day.departAt)} end={hhmm(railEnd)} onOpenList={() => setMode('list')}
+          onPick={(stopId) => { setSegmentId(null); setSelected(stopId) }} />
+        : <View style={{ position: 'absolute', left: 8, top: 10, zIndex: 12 }}>
+          <Button label="List" icon="trip" height={36} onPress={() => setMode('list')} accessibilityLabel="Show the itinerary list" />
+        </View>}
+      {legend.length > 0 && <View style={{ position: 'absolute', right: 10, top: 10, zIndex: 11, alignItems: 'flex-end', gap: 6 }}>
+        {legend.map((entry) => <View key={entry.color} style={{ height: 28, paddingLeft: 8, paddingRight: 10, borderRadius: 14, borderWidth: stroke, borderColor: entry.color, backgroundColor: p.card, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: entry.color }} />
+          <Text style={[font('body', 700), { fontSize: 12.5, color: p.ink }]}>{entry.who}</Text>
+        </View>)}
       </View>}
+      {view.pending.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="A change is waiting for review. Show it in the list"
+        onPress={() => setMode('list')} style={({ pressed }) => ({ position: 'absolute', left: 62, top: 6, zIndex: 11, minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.75 : 1 })}>
+        <View style={{ height: 34, paddingHorizontal: 10, borderRadius: 17, borderWidth: stroke, borderColor: p.ink, backgroundColor: p.card, flexDirection: 'row', alignItems: 'center', gap: 6, boxShadow: shadow(4, 14, 0.16) }}>
+          <VersionChips from={view.pending[0].base.planVersion} to={view.pending[0].base.planVersion + 1} pending />
+          <Text style={[font('body', 700), { fontSize: 13, color: p.link }]}>Review</Text>
+        </View>
+      </Pressable>}
+      {!!day && pins.length === 0 && <View style={{ position: 'absolute', left: 64, right: 16, top: '40%', alignItems: 'center', pointerEvents: 'none' }}>
+        <Text style={[font('body', 500), { fontSize: 13.5, color: p.soft, textAlign: 'center', backgroundColor: p.card, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, overflow: 'hidden' }]}>
+          {allStops(day).length ? 'These stops have no map location yet.' : 'No stops scheduled for this day.'}
+        </Text>
+      </View>}
+      {!day && <View style={{ position: 'absolute', left: 64, right: 16, top: '40%', alignItems: 'center', pointerEvents: 'none' }}>
+        <Copy muted>No stops scheduled for this day.</Copy>
+      </View>}
+    </MapCanvas>
+  } else {
+    body = <View style={{ flex: 1 }}>
+      <View style={{ height: 48, paddingLeft: 8, paddingRight: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <IconButton icon="map" variant="ghost" size={44} iconSize={22} accessibilityLabel="Back to map" disabled={editing}
+          onPress={() => { setMode('map'); setSelected(null); setSegmentId(null) }} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          {dirty && <Button kind="quiet" size="sm" label="Discard" onPress={() => setDraft(null)} accessibilityLabel="Discard edits" />}
+          {!!day && !!onManual && <EditToggle editing={editing} disabled={busy} onPress={toggleEdit} />}
+        </View>
+      </View>
+      {!editing && pendingBars}
+      {!editing && <ConfirmBar view={view} actor={actor} busy={busy} onConfirm={onConfirm} />}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 90 }} keyboardShouldPersistTaps="handled">
+        {shownDay
+          ? <ItineraryList view={view} day={shownDay} baseline={!editing && previewDay ? day : null} edit={editing ? handlers : undefined}
+            onPlace={onPlace} onMove={!editing && !previewDay ? onTransport : undefined}
+            onAskGap={onAsk && !editing ? (start, end) => onAsk(date, '', { start, end }) : undefined}
+            onPickFromMap={onMap && !editing ? onMap : undefined} />
+          : <Copy muted>No stops scheduled for this day.</Copy>}
+        {editing && <AddStopButton onPress={() => setPicker({})} />}
+        {!editing && <DraftsTray drafts={drafts} onPlace={onPlace} />}
+      </ScrollView>
     </View>
-  </Page>
+  }
+
+  return <View style={{ flex: 1, width: '100%', maxWidth: 660, alignSelf: 'center' }}>
+    <View style={{ paddingTop: 10, paddingHorizontal: 8, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <IconButton icon="chevronLeft" variant="ghost" size={44} iconSize={24} strokeWidth={2.2} accessibilityLabel="Previous day"
+        disabled={index <= 0 || editing} onPress={() => onDate(dates[index - 1])} />
+      <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+        <Title size={22} numberOfLines={1} style={{ textAlign: 'center' }}>{dayTitle(dates, date)}</Title>
+        {!!dayCities(view, day) && <Text numberOfLines={1} style={[font('body', 400), { fontSize: 13, color: p.muted, marginTop: 1 }]}>{dayCities(view, day)}</Text>}
+      </View>
+      <IconButton icon="chevronRight" variant="ghost" size={44} iconSize={24} strokeWidth={2.2} accessibilityLabel="Next day"
+        disabled={index < 0 || index >= dates.length - 1 || editing} onPress={() => onDate(dates[index + 1])} />
+    </View>
+    <View style={{ flex: 1, minHeight: 0, borderTopWidth: stroke, borderColor: p.ink, overflow: 'hidden' }}>
+      {body}
+      {mode === 'map' && !!selectedLeg && day && <TransitCard view={view} day={day} leg={selectedLeg}
+        onOpen={onTransport ? () => {
+          const from = allStops(day).find((stop) => stop.id === selectedLeg.fromStopId)
+          const to = allStops(day).find((stop) => stop.id === selectedLeg.toStopId)
+          onTransport(segmentOf(view, selectedLeg.fromStopId, selectedLeg.toStopId, from?.candidateId ?? '', to?.candidateId ?? ''))
+        } : undefined}
+        onClose={() => setSegmentId(null)} />}
+      {mode === 'map' && !!selectedCandidate && <PlaceCard {...placeCardProps(selectedCandidate, view)}
+        onOpen={() => onPlace(selectedCandidate.id)} onClose={() => setSelected(null)}
+        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 30 }} />}
+      {!!onAsk && <AskBar hidden={cardOpen || editing || sheetOpen} disabled={busy} placeholder="Ask AI, e.g. “Make the afternoon lighter”"
+        onSubmit={(text) => onAsk(date, text)} />}
+      {draft && timeTarget && <TimeSheet
+        title={timeTarget.stopId === 'start' ? 'Departure' : `${timeStop ? candidateOf(view, timeStop.candidateId)?.label ?? 'Stop' : 'Stop'} · ${timeTarget.which === 'start' ? 'start' : 'end'}`}
+        value={timeTarget.stopId === 'start' ? draft.departAt : timeStop ? timeStop[timeTarget.which] : draft.departAt}
+        min={timeStop && timeTarget.which === 'end' ? shiftTime(timeStop.start, 15) : undefined}
+        onChange={(value) => setTime(timeTarget, value)} onClose={() => setTimeTarget(null)} />}
+      {draft && picker && <PlacePicker title={picker.replace ? 'Replace place' : 'Add stop'} candidates={pickable} onClose={() => setPicker(null)}
+        onPick={(candidate) => {
+          setDraft((current) => {
+            if (!current || !day) return current
+            if (picker.replace) return { ...current, stops: current.stops.map((stop) => stop.id === picker.replace ? { ...stop, candidateId: candidate.id } : stop) }
+            return { ...current, stops: [...current.stops, { id: `new-${Date.now()}`, candidateId: candidate.id, ...nextSlot(day, current), added: true }] }
+          })
+          setPicker(null)
+        }} />}
+    </View>
+  </View>
+}
+
+function EditToggle({ editing, disabled, onPress }: { editing: boolean; disabled?: boolean; onPress(): void }) {
+  const fg = editing ? p.onaccent : p.ink
+  return <Pressable accessibilityRole="button" accessibilityLabel={editing ? 'Done editing' : 'Edit this day'} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+    style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: disabled ? 0.45 : pressed ? 0.75 : 1 })}>
+    <View style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, borderWidth: stroke, borderColor: p.ink, backgroundColor: editing ? p.accent : p.card, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <Icon name="edit" size={14} color={fg} />
+      <Text style={[font('body', 500), { fontSize: 13.5, color: fg }]}>{editing ? 'Done' : 'Edit'}</Text>
+    </View>
+  </Pressable>
+}
+
+/** "v1 › v2": the second chip is dashed while pending and accent-filled once applied. */
+export function VersionChips({ from, to, pending = false, faded = false }: { from: number | null; to: number; pending?: boolean; faded?: boolean }) {
+  const chip = { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 }
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+    {from !== null && from > 0 && <>
+      <View style={[chip, { borderWidth: 1, borderColor: p.line2 }]}><Mono size={12} color={p.muted}>{`v${from}`}</Mono></View>
+      <Icon name="chevronRight" size={12} color={p.muted} strokeWidth={2.4} />
+    </>}
+    <View style={[chip, faded ? { borderWidth: 1, borderColor: p.line2 }
+      : pending ? { borderWidth: stroke, borderStyle: 'dashed', borderColor: p.ink } : { borderWidth: stroke, borderColor: p.accent, backgroundColor: p.accent }]}>
+      <Mono size={12} color={faded ? p.muted : pending ? p.ink : p.onaccent} style={faded ? { textDecorationLine: 'line-through' } : null}>{`v${to}`}</Mono>
+    </View>
+  </View>
+}
+
+const barStyle = { marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 10, paddingVertical: 4, borderWidth: stroke, borderColor: p.ink, borderRadius: 12, backgroundColor: p.card } as const
+
+/** Pending change (#6): v1 › v2 (dashed) with inline Apply / Keep original, and a line linking to the full proposal. */
+function PendingBar({ proposal, busy, onApply, onKeep, onReview }: { proposal: Proposal; busy: boolean; onApply(): void; onKeep(): void; onReview(): void }) {
+  const from = proposal.base.planVersion
+  const more = proposal.differences.length > 1 ? ` · +${proposal.differences.length - 1} more` : ''
+  return <View style={barStyle}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Review proposal, version ${from} to ${from + 1}`} onPress={onReview}
+        style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
+        <VersionChips from={from} to={from + 1} pending />
+      </Pressable>
+      <View style={{ flex: 1 }} />
+      <Button kind="primary" size="sm" label="Apply" disabled={busy} onPress={onApply} accessibilityLabel="Apply this change" />
+      <Button size="sm" label="Keep original" disabled={busy} onPress={onKeep} />
+    </View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderTopWidth: 1, borderColor: p.line }}>
+      <Text numberOfLines={1} style={[font('body', 400), { flex: 1, minWidth: 0, fontSize: 12.5, color: p.soft }]}>{(proposal.differences[0] ?? 'Preview the proposed itinerary.') + more}</Text>
+      <TextLink label="Details" icon="chevronRight" onPress={onReview} accessibilityLabel="Open the full proposal" />
+    </View>
+  </View>
+}
+
+/** Applied version (#6 "Applied"): version chips, member avatars with check badges, n/N and Confirm ↔ Confirmed. */
+function ConfirmBar({ view, actor, busy, onConfirm }: { view: TripView; actor: string; busy: boolean; onConfirm(): void }) {
+  const accepted = view.accepted
+  if (!accepted) return null
+  const mine = accepted.confirmedBy.includes(actor)
+  const shown = view.members.slice(0, 5)
+  return <View style={[barStyle, { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }]}>
+    <VersionChips from={accepted.version > 1 ? accepted.version - 1 : null} to={accepted.version} />
+    <View accessible accessibilityLabel={`${accepted.confirmedBy.length} of ${view.members.length} confirmed version ${accepted.version}`}
+      style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingLeft: 4 }}>
+      {shown.map((member, position) => <Avatar key={member.id} name={member.name} color={memberColor(view.members, member.id)} size={28} ring
+        confirmed={accepted.confirmedBy.includes(member.id)} style={{ marginLeft: position === 0 ? 0 : -8 }} />)}
+      <Mono size={12.5} weight={400} color={p.soft} style={{ marginLeft: 8 }}>{`${accepted.confirmedBy.length}/${view.members.length}`}</Mono>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={mine ? 'Confirmed. Tap to unconfirm' : `Confirm version ${accepted.version}`}
+      accessibilityState={{ selected: mine, disabled: busy }} disabled={busy} onPress={onConfirm}
+      style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: busy ? 0.45 : pressed ? 0.75 : 1 })}>
+      <View style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', backgroundColor: mine ? p.hl : p.accent, borderWidth: mine ? stroke : 0, borderColor: p.ink }}>
+        <Text style={[font('body', 700), { fontSize: 13.5, color: mine ? p.ink : p.onaccent }]}>{mine ? 'Confirmed' : 'Confirm'}</Text>
+      </View>
+    </Pressable>
+  </View>
+}
+
+/** Transit card (#3): from → to, time, cost and mode chips; tapping opens Transport. */
+function TransitCard({ view, day, leg, onOpen, onClose }: { view: TripView; day: Day; leg: Leg; onOpen?(): void; onClose(): void }) {
+  const stops = allStops(day)
+  const from = stops.find((stop) => stop.id === leg.fromStopId)
+  const to = stops.find((stop) => stop.id === leg.toStopId)
+  const a = from ? stopName(view, from) : leg.fromStopId
+  const b = to ? stopName(view, to) : leg.toStopId
+  const minutes = legMinutes(leg)
+  const cost = fareText(leg.route?.fare) ?? (legMode(leg) === 'walk' ? 'Free' : null)
+  return <View style={{
+    position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 30, paddingHorizontal: 14, paddingBottom: 14, backgroundColor: p.card,
+    borderTopWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18, boxShadow: shadow(-8, 24, 0.14),
+  }}>
+    <Pressable accessibilityRole="button" disabled={!onOpen} accessibilityLabel={`${a} to ${b}, ${durationText(minutes)}${cost ? `, ${cost}` : ''}${onOpen ? '. Show transport' : ''}`}
+      onPress={onOpen} style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}>
+      <View style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}><View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p.line2 }} /></View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 40, flexWrap: 'wrap' }}>
+        <Text style={[font('body', 700), { fontSize: 16, lineHeight: 21, color: p.ink }]}>{a}</Text>
+        <Icon name="arrowRight" size={16} strokeWidth={2.4} />
+        <Text style={[font('body', 700), { fontSize: 16, lineHeight: 21, color: p.ink }]}>{b}</Text>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 8 }}>
+        <Mono size={20}>{minutes == null ? '– min' : durationText(minutes)}</Mono>
+        {!!cost && <Text style={[font('body', 400), { fontSize: 13, color: p.soft }]}>{cost}</Text>}
+        {minutes == null && <Text style={[font('body', 400), { fontSize: 13, color: p.soft }]}>No route chosen yet</Text>}
+      </View>
+      <View style={{ marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <LegChips legs={legChips(leg)} />
+        {!!onOpen && <Icon name="chevronRight" size={18} color={p.soft} />}
+      </View>
+    </Pressable>
+    <IconButton icon="close" variant="ghost" size={36} iconSize={18} strokeWidth={2.2} accessibilityLabel="Close" onPress={onClose}
+      style={{ position: 'absolute', right: 4, top: 6 }} />
+  </View>
 }
 
 const statusText = { pending: 'Pending review', accepted: 'Applied', stale: 'Out of date', rejected: 'Kept original' } as const
 
+/** Full proposal (#6, still reachable from the Trip bar and the chat): status, Apply / Keep original, changes, days with the inline diff, sources. */
 export function ProposalScreen({ proposal, view, busy, onApply, onReject, onEdit, onPlace }: {
   proposal: Proposal; view: TripView; busy: boolean; onApply(): void; onReject(): void; onEdit?(): void; onPlace(id: string): void;
 }) {
+  const dates = dateRange(view.trip.firstDate, view.trip.lastDate)
   const inOriginal = (day: Day) => view.accepted?.itinerary.days.find((entry) => entry.date === day.date)
-  const changed = proposal.preview.days.filter((day) => JSON.stringify(day) !== JSON.stringify(inOriginal(day)))
+  const changed = proposal.preview.days.filter((day) => !sameDay(day, inOriginal(day)))
   const [showAll, setShowAll] = useState(false)
   const preview = showAll || changed.length === 0 ? proposal.preview.days : changed
   const unchanged = proposal.preview.days.length - changed.length
   const waiting = proposal.status === 'pending'
+  const from = proposal.base.planVersion
   return <Page>
-    <Panel style={{ backgroundColor: waiting ? p.tint : p.paper, borderColor: p.fine }}>
-      <Meta>{statusText[proposal.status].toUpperCase()} · {proposal.id}</Meta>
-      <Heading>Version {proposal.base.planVersion} → {waiting ? 'preview' : statusText[proposal.status].toLowerCase()}</Heading>
-      <Copy muted>{waiting ? `This preview does not change the accepted itinerary until you apply it.`
+    <Panel style={{ gap: 10, backgroundColor: waiting ? p.card : p.card2 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <VersionChips from={from} to={from + 1} pending={waiting} faded={proposal.status === 'stale' || proposal.status === 'rejected'} />
+        <Mono size={11.5} color={p.soft} letterSpacing={0.6}>{statusText[proposal.status].toUpperCase()}</Mono>
+        <Meta style={{ marginLeft: 'auto' }}>{proposal.id}</Meta>
+      </View>
+      <Copy muted>{waiting ? 'This preview does not change the accepted itinerary until you apply it.'
         : proposal.status === 'stale' ? 'The trip changed after this proposal was made. Review the current itinerary before proposing a new change.'
           : `The current accepted version is v${view.accepted?.version ?? 0}.`}</Copy>
-      {waiting && <View style={common.row}>
-        <Button label="Apply" kind="dark" disabled={busy} onPress={onApply} />
-        <Button label="Keep original" disabled={busy} onPress={onReject} />
-        {onEdit && <Button label="Edit" kind="quiet" disabled={busy} onPress={onEdit} />}
-      </View>}
+      {waiting && <ButtonPair disabled={busy} primary={{ label: 'Apply', onPress: onApply }} secondary={{ label: 'Keep original', onPress: onReject }} />}
+      {waiting && onEdit && <Button kind="quiet" icon="spark" label="Change it with AI" disabled={busy} onPress={onEdit} style={{ alignSelf: 'flex-start' }} />}
     </Panel>
     <Panel>
       <Heading>What changes</Heading>
@@ -142,13 +388,16 @@ export function ProposalScreen({ proposal, view, busy, onApply, onReject, onEdit
       {proposal.differences.map((difference, index) => <Copy key={index}>• {difference}</Copy>)}
       {proposal.warnings.map((warning, index) => <ErrorText key={index} message={warning.message} />)}
     </Panel>
-    {waiting && unchanged > 0 && <View style={common.between}>
-      <Meta style={common.grow}>{unchanged} {unchanged === 1 ? 'day stays' : 'days stay'} unchanged</Meta>
+    {waiting && unchanged > 0 && <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+      <Meta style={{ flex: 1 }}>{unchanged} {unchanged === 1 ? 'day stays' : 'days stay'} unchanged</Meta>
       <Button label={showAll ? 'Show changed days' : 'Show all days'} kind="quiet" onPress={() => setShowAll(!showAll)} />
     </View>}
-    {preview.map((day) => <View key={day.date} style={common.column}>
-      <Heading>{formatDate(day.date)}</Heading>
-      <DayTimeline day={day} view={view} onPlace={onPlace} readonly />
+    {preview.map((day) => <View key={day.date} style={{ gap: 6 }}>
+      <View>
+        <Title size={20}>{dayTitle(dates, day.date)}</Title>
+        {!!dayCities(view, day) && <Meta color={p.muted}>{dayCities(view, day)}</Meta>}
+      </View>
+      <ItineraryList view={view} day={day} baseline={view.accepted ? inOriginal(day) ?? null : null} onPlace={onPlace} />
     </View>)}
     {proposal.sourceIds.length > 0 && <Panel>
       <Heading>Sources for this proposal</Heading>
@@ -157,42 +406,5 @@ export function ProposalScreen({ proposal, view, busy, onApply, onReject, onEdit
         return <Copy key={id}>{source ? source.text : id}</Copy>
       })}
     </Panel>}
-  </Page>
-}
-
-export function TransportScreen({ segment, busy, onLoad, onUse }: {
-  segment: Segment; busy: boolean; onLoad(modes: Mode[]): Promise<RouteOption[]>; onUse(option: RouteOption): void;
-}) {
-  const [modes, setModes] = useState<Mode[]>(['rail', 'bus'])
-  const [options, setOptions] = useState<RouteOption[] | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [repeat, setRepeat] = useState(0)
-  useEffect(() => {
-    let live = true
-    setLoading(true)
-    setOptions(null)
-    setError('')
-    onLoad(modes).then((results) => { if (live) setOptions(results) })
-      .catch((err) => { if (live) setError(err instanceof Error ? err.message : 'Could not load transport.') })
-      .finally(() => { if (live) setLoading(false) })
-    return () => { live = false }
-  }, [modes, repeat, onLoad])
-  const toggle = (mode: Mode) => setModes((current) => current.includes(mode) ? current.length === 1 ? current : current.filter((entry) => entry !== mode) : [...current, mode])
-  return <Page>
-    <Heading>{segment.title}</Heading>
-    <View style={common.row}>
-      <Button label="Rail" selected={modes.includes('rail')} onPress={() => toggle('rail')} />
-      <Button label="Bus" selected={modes.includes('bus')} onPress={() => toggle('bus')} />
-    </View>
-    {loading && <Copy muted>Looking up transport options…</Copy>}
-    {error && <Panel><ErrorText message={error} /><Button label="Retry transport" onPress={() => setRepeat((value) => value + 1)} /></Panel>}
-    {options?.length === 0 && <Copy muted>No options for these modes.</Copy>}
-    {options?.map((option) => <Panel key={option.id}>
-      <Heading>{option.minutes === null ? 'Time not available' : `${option.minutes} min`}</Heading>
-      <Copy>{option.fare ? `${option.fare.amount} ${option.fare.currency}` : 'Fare not available'} · {option.transfers === null ? 'Transfers unknown' : `${option.transfers} ${option.transfers === 1 ? 'transfer' : 'transfers'}`}</Copy>
-      {option.steps.map((step, index) => <Copy key={index} muted>{step.label}{step.minutes === null ? '' : ` · ${step.minutes} min`}</Copy>)}
-      <Button label="Use this route" kind="dark" disabled={busy} onPress={() => onUse(option)} style={{ alignSelf: 'flex-start' }} />
-    </Panel>)}
   </Page>
 }

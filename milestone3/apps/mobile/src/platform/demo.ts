@@ -1,6 +1,6 @@
 import type {
   AcceptedPlan, AsyncCommand, Candidate, Command, Day, Itinerary, Job, JobRef, ManualChange,
-  Member, Outcome, Place, Proposal, RouteOption, Source, Stop, SyncCommand, TripView,
+  Member, Outcome, Place, Proposal, Reaction, RouteOption, Source, Stop, SyncCommand, TripView,
 } from '@waymark/contracts'
 import data from '../../../../fixtures/trip-view.json'
 import day3Patch from '../../../../fixtures/day3-patch.json'
@@ -53,6 +53,17 @@ const baseFixture = (): TripView => {
     nishiki.description = 'A narrow market street with tamagoyaki, pickles, and seafood skewers.'
   }
   for (const candidate of trip.memory.candidates) if (!candidate.tags?.length) candidate.tags = [candidate.id === 'lunch' ? 'Food' : candidate.id === 'namba' ? 'Transit' : 'Sights']
+  // Group reactions from the design's sample data (members in order Mia, Alex, Ben, Yuki; null = not yet).
+  const demoVotes: Record<string, (Reaction | null)[]> = {
+    nishiki: ['heart', 'check', 'check', 'check'], castle: ['check', 'check', 'heart', 'check'],
+    bamboo: ['heart', 'heart', 'check', null], hanamikoji: ['check', 'check', 'heart', 'check'],
+    umeda: ['heart', null, 'check', 'heart'], tsuten: ['check', 'minus', 'check', null], lunch: ['check', 'heart', 'check', 'check'],
+  }
+  for (const candidate of trip.memory.candidates) {
+    const values = demoVotes[candidate.id]
+    if (!values || candidate.votes.length) continue
+    candidate.votes = trip.members.flatMap((member, index) => values[index] ? [{ memberId: member.id, value: values[index]! }] : [])
+  }
   if (!trip.memory.candidates.some((candidate) => candidate.id === 'riverside')) {
     trip.memory.candidates.push({ id: 'riverside', label: 'Riverside café', state: 'unresolved', place: null, choices: [café], sourceIds: ['demo-cafe'], votes: [], tags: ['Food'] })
     trip.memory.sources.push({ id: 'demo-cafe', origin: 'discord', authorId: 'ben', url: null, at: '2026-11-19T18:07:00+09:00',
@@ -63,7 +74,7 @@ const baseFixture = (): TripView => {
       text: 'Shared a clip with no accessible location.', importState: { status: 'failed', jobId: 'demo-failed', reason: 'The original clip was not accessible.' } })
   }
   for (const source of trip.memory.sources) {
-    if (source.id === 'm1' || source.id === 'ky1') source.importState ??= { status: 'imported', jobId: source.id }
+    if (source.id === 'm0' || source.id === 'm1' || source.id === 'ky1') source.importState ??= { status: 'imported', jobId: source.id }
   }
   if (!trip.memory.sources.some((source) => source.id === 'm3')) trip.memory.sources.push({
     id: 'm3', origin: 'discord', authorId: 'mia', url: null, at: '2026-11-19T18:09:00+09:00',
@@ -138,6 +149,16 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
           differences.push(`Remove ${candidate(entry.candidateId).label} from the day and return it to Drafts`)
         }
       }
+      if (change.kind === 'retime') {
+        // Trip edit mode (T5): new start/end for a stop, as the server's manual preview does.
+        const entry = preview.days.flatMap((day) => [...day.stops, ...(day.split?.branches.flatMap((branch) => branch.stops) ?? [])])
+          .find((s) => s.id === change.stopId) ?? fail(422, 'INVALID_INPUT', 'That stop is no longer in the itinerary.')
+        if (change.end <= change.start) fail(422, 'INVALID_INPUT', 'A stop has to end after it starts.')
+        differences.push(`${candidate(entry.candidateId).label}: ${entry.start.slice(11, 16)}–${entry.end.slice(11, 16)} → ${change.start.slice(11, 16)}–${change.end.slice(11, 16)}`)
+        entry.start = change.start
+        entry.end = change.end
+        for (const day of preview.days) day.stops.sort((a, b) => a.start.localeCompare(b.start))
+      }
       if (change.kind === 'choose_route') {
         const route = sampleRoutes.find((entry) => entry.id === change.optionId) ?? fail(422, 'INVALID_INPUT', 'No preview route matches that option.')
         const leg = preview.days.flatMap((day) => [...day.legs, ...(day.split?.branches.flatMap((branch) => branch.legs) ?? [])])
@@ -193,12 +214,17 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
         if (command.kind === 'plan' && (command.base.planVersion !== current().planVersion || command.base.memoryRevision !== current().memoryRevision))
           fail(409, 'STALE_BASE', 'The trip changed. Review the latest version and try again.')
         const replacing = command.kind === 'plan' && command.replacesProposalId ? proposal(command.replacesProposalId) : null
-        const preview = copy(replacing?.preview ?? state.accepted?.itinerary ?? (data as TripView).accepted!.itinerary)
         const request = command.kind === 'plan' ? command.request : null
-        const selected = command.kind === 'answer'
-          ? command.optionId ?? (/gion|祇園/i.test(command.text ?? '') ? 'gion' : /arashiyama/i.test(command.text ?? '') ? 'arashiyama' : 'rest')
-          : request?.kind !== 'manual' ? request?.context?.selectedOption?.optionId : undefined
         const instruction = request && request.kind !== 'manual' ? request.instruction ?? '' : ''
+        const named = (text: string) => /gion|祇園/i.test(text) ? 'gion' : /arashiyama/i.test(text) ? 'arashiyama' : /free|rest|easy/i.test(text) ? 'rest' : undefined
+        // A typed answer names a direction; a revise that replaces an earlier pick ("Switch to Gion instead") names the new one.
+        const selected = command.kind === 'answer'
+          ? command.optionId ?? named(command.text ?? '') ?? 'rest'
+          : request?.kind !== 'manual' ? request?.context?.selectedOption?.optionId ?? (replacing && request?.kind === 'revise' ? named(instruction) : undefined) : undefined
+        // A draft starts from the saved places (the sample itinerary), a new direction from the accepted plan, anything else
+        // from the proposal it replaces. Nothing here touches the accepted itinerary until Apply.
+        const fresh = (data as TripView).accepted!.itinerary
+        const preview = copy(request?.kind === 'draft' ? fresh : selected ? state.accepted?.itinerary ?? fresh : replacing?.preview ?? state.accepted?.itinerary ?? fresh)
         const day3 = /day 3|third day|castle|大阪城|第三天/i.test(instruction) || (request?.kind === 'revise' && request.context?.date === '2026-11-22')
         if (command.kind === 'answer') {
           const previous = job(command.jobId)
@@ -211,7 +237,7 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
           fail(422, 'INVALID_INPUT', 'There is already a plan for this afternoon.')
         }
         const differences = request?.kind === 'manual' ? manual(preview, request.changes)
-          : selected ? afternoon(preview, selected) : day3 ? seedDay3(preview) : ['Draft three days in Osaka and Kyoto']
+          : selected ? afternoon(preview, selected) : day3 && request?.kind !== 'draft' ? seedDay3(preview) : [`Draft ${preview.days.length} days in Osaka and Kyoto`]
         const id = makeProposal(preview, differences, selected ? directions.find((option) => option.id === selected)?.sourceIds ?? [] : day3 ? ['m3'] : ['m1', 'm2'])
         if (replacing) replacing.status = 'stale'
         return finish({ kind: 'proposal', proposalId: id })
@@ -262,6 +288,11 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
           }
         } else if (edit.kind === 'exclude') {
           candidate(edit.candidateId).state = 'excluded'
+        } else if (edit.kind === 'edit_note') {
+          const summary = state.memory.summaries.find((entry) => entry.id === edit.summaryId) ?? fail(404, 'NOT_FOUND', 'This summary does not exist.')
+          const note = summary.notes.find((entry) => entry.id === edit.noteId) ?? fail(404, 'NOT_FOUND', 'This note does not exist.')
+          if (!edit.text.trim()) fail(422, 'INVALID_INPUT', 'A note cannot be empty.')
+          note.text = edit.text.trim()
         } else {
           fail(422, 'INVALID_INPUT', 'This edit is not available in the preview.')
         }

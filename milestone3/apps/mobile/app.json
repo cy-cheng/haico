@@ -8,6 +8,7 @@
     "userInterfaceStyle": "light",
     "ios": { "bundleIdentifier": "org.waymark.trip", "supportsTablet": true },
     "android": { "package": "org.waymark.trip" },
-    "web": { "bundler": "metro" }
+    "web": { "bundler": "metro" },
+    "plugins": ["expo-font"]
   }
 }

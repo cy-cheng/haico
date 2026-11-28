@@ -10,10 +10,14 @@
     "bundle": "expo export --platform all"
   },
   "dependencies": {
+    "@expo-google-fonts/fraunces": "^0.4.1",
+    "@expo-google-fonts/ibm-plex-mono": "^0.4.2",
+    "@expo-google-fonts/noto-sans": "^0.4.2",
     "@expo/metro-runtime": "~6.1.2",
     "@waymark/contracts": "*",
     "expo": "~54.0.0",
     "expo-file-system": "~19.0.24",
+    "expo-font": "~14.0.12",
     "expo-sharing": "~14.0.8",
     "react": "19.1.0",
     "react-dom": "19.1.0",
