@@ -1,30 +1,33 @@
 import type { AcceptedPlan, Day, Id, Itinerary, Proposal, Stop, TripView } from '@waymark/contracts'
 
 // Left bars of the #20 and #21 artboards: orange pending, green applied, grey closed, blurple version.
-const colors = { pending: 0xefa12a, applied: 0x248046, closed: 0x4e5058, version: 0x5865f2 } as const
+export const colors = { pending: 0xefa12a, applied: 0x248046, closed: 0x4e5058, version: 0x5865f2 } as const
 
 // Discord button styles: 1 blurple, 2 grey, 3 green, 4 red. Links are style 5.
-type Style = 1 | 2 | 3 | 4
-type CommandButton = { type: 2; style: Style; label: string; custom_id: string }
-type LinkButton = { type: 2; style: 5; label: string; url: string }
+export type Style = 1 | 2 | 3 | 4
+// `emoji` and `disabled` are used by the place, summary and scope cards.
+export type CommandButton = { type: 2; style: Style; label: string; custom_id: string; emoji?: { name: string }; disabled?: boolean }
+export type LinkButton = { type: 2; style: 5; label: string; url: string }
 export type ReviewButton = CommandButton | LinkButton
 export type ReviewEmbed = {
   title: string
   description?: string
   color?: number
-  fields?: { name: string; value: string }[]
+  fields?: { name: string; value: string; inline?: boolean }[]
   footer?: { text: string }
+  thumbnail?: { url: string }
 }
+export type ActionRow = { type: 1; components: ReviewButton[] }
 export type ReviewMessage = {
   content: '' // Clears the text of a card posted before cards used embeds.
   embeds: [ReviewEmbed]
-  components: [] | [{ type: 1; components: ReviewButton[] }]
+  components: ActionRow[]
   allowed_mentions: { parse: [] }
   flags?: 64 // Ephemeral: only the member who clicked sees it.
 }
 
 const cardPrefix = 'wm:review:'
-const reviewId = /^[A-Za-z0-9_-]{1,40}$/
+export const reviewId = /^[A-Za-z0-9_-]{1,40}$/
 type VersionAction = 'version' | 'confirm' | 'unconfirm' | 'finish' | 'save' | 'cancel'
 const versionActions = new Set<string>(['version', 'confirm', 'unconfirm', 'finish', 'save', 'cancel'])
 
@@ -62,7 +65,7 @@ export function appHttpsOrigin(value: string): string {
   return url.origin
 }
 
-function appButton(appOrigin: string, label: string, tripId: Id,
+export function appButton(appOrigin: string, label: string, tripId: Id,
   target?: { proposalId: Id } | { calendarVersion: number }): LinkButton {
   const proposalId = target && 'proposalId' in target ? target.proposalId : undefined
   const version = target && 'calendarVersion' in target ? target.calendarVersion : undefined
@@ -75,7 +78,7 @@ function appButton(appOrigin: string, label: string, tripId: Id,
   return { type: 2, style: 5, label, url: new URL(path, appHttpsOrigin(appOrigin)).href }
 }
 
-function clip(text: string, max: number): string {
+export function clip(text: string, max: number): string {
   const chars = [...text.replace(/\s+/g, ' ').trim()]
   return chars.length <= max ? chars.join('') : chars.slice(0, max - 1).join('') + '…'
 }
@@ -85,17 +88,17 @@ function escape(text: string): string {
 }
 
 // Member-supplied text is shortened, then escaped, so it can take up to twice `max` characters.
-function plain(text: string, max: number): string {
+export function plain(text: string, max: number): string {
   return escape(clip(text, max))
 }
 
 // Angle brackets keep Discord from previewing links quoted from a source.
-function withLinks(text: string, max: number): string {
+export function withLinks(text: string, max: number): string {
   return clip(text, max).split(/(https?:\/\/[^\s<>]+)/)
     .map((part, index) => index % 2 ? `<${part}>` : escape(part)).join('')
 }
 
-function clock(time: string, timezone: string): string {
+export function clock(time: string, timezone: string): string {
   const date = new Date(time)
   if (Number.isNaN(date.getTime())) return plain(time, 40)
   try {
@@ -110,11 +113,11 @@ function readableTimes(text: string, timezone: string): string {
   return text.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})/g, time => clock(time, timezone))
 }
 
-function lines(parts: (string | null | undefined)[]): string {
+export function lines(parts: (string | null | undefined)[]): string {
   return parts.filter(part => typeof part === 'string').join('\n').replace(/^\n+|\n+$/g, '')
 }
 
-function plural(count: number, noun: string): string {
+export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`
 }
 

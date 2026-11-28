@@ -1,0 +1,80 @@
+import type { Actor, Id, TripPort, TripView } from '@waymark/contracts'
+import type { AuthenticatedReviewInteraction, ReviewCardBinding, ReviewMessageAddress, ReviewMessageTransport } from './review-adapter.js'
+import type { CardModal, ClarifyPending, EarlierInfo, SummaryChoice, SummaryDecision } from './cards.js'
+import type { ReviewMessage } from './review-cards.js'
+
+// Everything the #18, #11, #22, #12 and #19 cards need from the rest of the server. A later package connects these.
+
+// The slice of TripPort the cards call. `run` carries `collect`, `summarize`, `plan`, `answer` and `edit_memory` (vote, resolve, exclude,
+// vote_option) with the interaction ID as the Idempotency-Key, `job` feeds #19's progress and `searchPlaces` backs Add place.
+// TripPort must resolve the Discord clicker to a member and reject someone who cannot read the bound channel with 403 FORBIDDEN.
+export type CardTrips = Pick<TripPort, 'forChannel' | 'view' | 'proposal' | 'run' | 'job' | 'searchPlaces'>
+
+// The slice of the #20/#21 adapter the generate card needs, so a finished draft shows up as a #20 card the review adapter owns.
+export interface ReviewCards {
+  register(binding: ReviewCardBinding): void
+  refresh(actor: Actor, address: ReviewMessageAddress): Promise<ReviewMessage>
+}
+
+// A click, or a dialog submit, that the transport has already authenticated.
+export type CardInteraction = AuthenticatedReviewInteraction & {
+  guildId?: string
+  // Values of a submitted dialog, by field ID.
+  fields?: Record<string, string>
+}
+
+export interface CardTransport extends ReviewMessageTransport {
+  // Answers the interaction with a dialog. It must be the first answer, so the transport does not defer these clicks.
+  openModal(interaction: CardInteraction, modal: CardModal): Promise<void>
+}
+
+// What the bot remembers about each card it posted: which trip and candidate, summary, job or message it stands for.
+// B1 should persist these (channel, message ID and the fields below) so cards keep working after a restart.
+type Base = { channelId: Id; messageId: Id; tripId: Id; guildId?: string; actorId: Id }
+export type CardBinding = Base & (
+  | {
+    kind: 'scope'; mode: 'first' | 'summary'; anchorMessageId: Id; replyMessageId: Id | null; dismissed?: boolean
+    earlier?: EarlierInfo | null; changing?: boolean
+    summarizing?: { choice: SummaryChoice; by: Id; jobId: Id; key: Id }; summarized?: SummaryChoice; failure?: string | null
+    summaryMessageId?: Id
+  }
+  | { kind: 'place'; candidateId: Id }
+  | { kind: 'clarify'; candidateId: Id; pending?: ClarifyPending | null }
+  | { kind: 'summary'; summaryId: Id; decision?: SummaryDecision | null; decisionKey?: Id; generateMessageId?: Id; pollMessageId?: Id }
+  | { kind: 'poll'; summaryId: Id }
+  | { kind: 'generate'; jobId: Id; summaryId?: Id; by: Id; proposalId?: Id; reviewMessageId?: Id }
+)
+
+// A binding before Discord has given it a message ID; the adapter fills in the channel, message and actor.
+export type NewCardBinding = CardBinding extends infer B ? B extends unknown ? Omit<B, 'channelId' | 'messageId' | 'actorId'> : never : never
+
+export interface CardStore {
+  get(address: ReviewMessageAddress): Promise<CardBinding | null>
+  save(binding: CardBinding): Promise<void>
+  // Cards waiting on this job: a #19 card, or a summary chooser.
+  byJob(jobId: Id): Promise<CardBinding[]>
+}
+
+export function jobOf(binding: CardBinding): Id | null {
+  if (binding.kind === 'generate') return binding.jobId
+  return binding.kind === 'scope' ? binding.summarizing?.jobId ?? null : null
+}
+
+export function memoryCardStore(): CardStore {
+  const bindings = new Map<Id, CardBinding>()
+  return {
+    async get(address) {
+      const binding = bindings.get(address.messageId)
+      return binding && binding.channelId === address.channelId ? structuredClone(binding) : null
+    },
+    async save(binding) {
+      bindings.set(binding.messageId, structuredClone(binding))
+    },
+    async byJob(jobId) {
+      return [...bindings.values()].filter(binding => jobOf(binding) === jobId).map(binding => structuredClone(binding))
+    },
+  }
+}
+
+// The earliest message the trip may read. `null` means every earlier message is authorised (or that it is unknown and the server caps it).
+export type ScopeStart = (actor: Actor, view: TripView) => Promise<Id | null>

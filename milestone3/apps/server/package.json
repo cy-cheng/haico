@@ -3,9 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "check": "tsc --noEmit" },
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
   "dependencies": {
     "@waymark/contracts": "*",
+    "discord.js": "^14.28.1",
     "fastify": "^5.12.8",
     "tsx": "^4.20.0"
   }
