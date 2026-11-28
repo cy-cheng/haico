@@ -4,7 +4,21 @@
 
 主對話按任務難度與相依關係派工。A 做手機前端與發佈，B 做 Discord、API 與部署，C 做旅程記憶和地點，D 做規劃、交通和版本。Q1 獨立驗收。第 2 節定義共用的操作，第 4 節提供關西行程測資，文末附 TypeScript 契約。[跳到模型分級與 11 張任務卡](#agent-dispatch)
 
-**11/25 實作交接。** 四個分頁已可操作。A 的離線示範能重播祇園提案與地點來源；切到本機後端後，Alex 和 Mia 能各自審閱、套用、確認同一份旅程。B、D 已串好手動加站、改時、拒絕、衝突處理和歷史日曆；Q1 用兩個成員身分驗過 v1 → v2 → 1/4 確認。下批接 Discord 登入與頻道收集、模型產生提案、公開 HTTPS 及簽署安裝。啟動、重播與安裝設定見 [英文 README](README.md)。
+**11/29 實作狀態。** 最新提交 `5899c21`（標籤 `m3-preview-1`）是目前的測試版。手機 App 的全部設計畫面與流程能在離線示範模式（`apps/mobile/src/platform/demo.ts`）操作，外觀已對齊 M2 畫板。本機後端（`apps/server/src/`，Fastify 加 SQLite，只有開發用 token）已接上旅程、提案、工作的讀取、手動規劃、套用／拒絕、確認、暫停、地點投票與筆記、方向票及日曆匯出；切到本機後端後，Alex 和 Mia 能各自審閱、套用、確認同一份旅程。Discord 只有 #20、#21 兩張卡，經假傳輸層由測試驗證。其餘命令回 422 `UNSUPPORTED_COMMAND`，尚無 `memory/`、`planner/`、`routes/`、`trip/`、`jobs/` 模組，沒有 Discord 閘道、登入、公開 HTTPS 及簽署安裝。**新決定：** AI 改經 OpenRouter 呼叫低價模型（見 §3）。逐項狀態見下表；啟動、重播與安裝設定見 [英文 README](README.md)。
+
+### `m3-preview-1` 實作狀態
+
+後文各節描述的是完成後的行為。標示「已實作」的項目，才是 `m3-preview-1` 已驗證的現況；標示「待做」的項目仍在計畫內，沒有刪除。
+
+| 範圍 | 已實作（`m3-preview-1`） | 待做 |
+|---|---|---|
+| 手機 App | 四個分頁、Import log、地點詳情、Transport、Day 3 審閱。離線示範重播 AI Chat、Re-analyze、補地點、路線選擇；連本機後端時可審閱、套用、確認、暫停、手動加站、投票、筆記、匯出日曆。`waymark://trips/{t}[/proposals/{p}][?join=1]` 與同源 HTTPS 網址可開到旅程或提案。8 秒輪詢，回前景重讀 | Discord 登入回跳、SecureStore、冷啟與背景恢復、HTTPS 連結的 app link／universal link 設定、連後端時的 AI Chat、Ask AI、路線選擇、補地點、重新分析、邀請連結、改用 OpenRouter 後端 |
+| HTTP API | `GET /health`；`/api/v1` 下 `GET /me`、`/trips`（只回示範旅程 `osaka`）、`/trips/{t}`、`/proposals/{p}`、`/jobs/{j}`、`/calendar.ics?version=N`、`POST /trips/{t}/commands`。bearer 為啟動時印出的兩個兩小時 token，存在記憶體 | `/auth/*`、`POST /trips`、`POST /trips/{t}/join`、`GET /places/search`、`GET /routes`。這些路徑目前回 404 `NOT_FOUND` |
+| 命令 | `plan`（只接 `request.kind="manual"`，`retime_day`／`add_stop`／`remove_stop`／`retime`）、`decide`、`confirm`、`unconfirm`、`pause`、`edit_memory` 的 `vote`／`set_candidate_note`／`vote_option` | `collect`、`summarize`、`answer`、`retry_import`、`plan` 的 `draft`／`revise`、手動 `reorder`／`split`／`choose_route`、`edit_memory` 的 `resolve`／`add_place`／`exclude`／`preference`／`edit_note`。目前一律回 422 `UNSUPPORTED_COMMAND` |
+| 記憶、規劃、交通 | 無獨立模組。手動提案、差異與日曆在 `apps/server/src/review/` | `memory/`、`planner/`、`routes/`、`trip/`、`jobs/`，模型呼叫、擷取、摘要、背景工作、epoch |
+| Discord | #20 變更提案、#21 版本確認、Save & finish 對話框（`apps/server/src/discord/`），經假傳輸層測試 | 閘道、成員身分解析、其餘五種卡片（#18、#11、#22、#12、#19）、卡片綁定的持久化 |
+| 供應商 | `model/` 的 Anthropic 與 Whisper 相容轉錄 adapter、`places/` 的 Google Places adapter，各有重播測試，尚未接到任何程序 | OpenRouter adapter、轉錄端點設定、Google Routes、金鑰注入、用量與成本記錄 |
+| 部署 | 本機 `127.0.0.1:3000`、SQLite 位於 `data/waymark.sqlite`（`WAYMARK_DB_PATH`）、`eas.json` 的 `preview` 設定 | 公開 HTTPS、可設定的主機與連接埠、持久磁碟、簽署安裝包、`/.well-known/` 驗證檔 |
 
 ## 產品範圍與畫板對照
 
@@ -34,18 +48,18 @@
 
 ## 1. 誰負責哪個模組
 
-一個 Codex 協調者維護相依關係、派工、整合及交件狀態。A／B／C／D 是四個模組邊界，共用一份 v1 契約，可先用第 4 節的測資開發。Q1 獨立審查功能與證據，模組缺陷交回協調者安排修正。所有目錄都相對於 `milestone3/`。
+一個 Codex 協調者維護相依關係、派工、整合及交件狀態。A／B／C／D 是四個模組邊界，共用一份 v1 契約，可先用第 4 節的測資開發。Q1 獨立審查功能與證據，模組缺陷交回協調者安排修正。所有目錄都相對於 `milestone3/`。各卡在 `m3-preview-1` 的完成度見 §5 的完成度表。
 
 | 工作包／角色 | 執行方式 | 擁有的程式與決定 | 第一次交接 |
 |---|---|---|---|
-| **A　手機 App** | Codex 的模組任務 | `apps/mobile/`。Expo／React Native 的四個分頁、共用元件、登入回跳與深層連結、前景刷新、日曆分享、iOS／Android 安裝包 | 用測資從 Discord 連結打開指定提案，展示待審、接受後與過期三種狀態。將連結格式、使用者提供的真機測試結果交給 B |
-| **B　Discord 與後端整合** | Codex 的模組任務 | `apps/server/src/{discord,http,trip,jobs}/`。七種卡片、登入、旅程權限、來源範圍、命令去重、背景工作與部署。把同一個操作轉給 C 或 D | 給 A 一個可用手機網路登入的 HTTPS 網址；給 C 一筆含授權範圍的來源；給 D 一筆有身分、版本及來源的規劃請求 |
-| **C　記憶與地點** | Codex 的模組任務 | `apps/server/src/{memory,places,model}/`。Understand、Ground、摘要、匯入狀態、候選／偏好、成員修正、投票、Places 查詢及共用模型連線 | 交一份包含錦市場與兩個來源、待澄清咖啡店、已決／未決摘要及方向票的記憶快照。A 用來畫地圖，D 用來規劃 |
-| **D　行程、交通與版本** | Codex 的模組任務 | `apps/server/src/{planner,routes,review}/`。Draft、Revise、路段比較、分組與集合、提案差異、接受版本、個別確認和日曆 | 交一筆會保留前兩天與分組的 Day 3 提案。A、B 都能用同一個 ID 檢視、接受或拒絕，再讀回同一版本 |
-| **Q1　獨立驗收** | 獨立 reviewer | `tests/integration/`、`evaluation/`。依契約與情境檢查整合、重現步驟及實測證據，不兼任 A／B／C／D 的功能實作 | 先列 §4 的預期結果；整合後回報可重現缺陷與尚缺的人類實測證據 |
+| **A　手機 App** | Codex 的模組任務 | `apps/mobile/`（入口 `App.tsx`、`index.ts`，程式在 `src/{platform,ui,features}/`）。Expo／React Native 的四個分頁、共用元件、登入回跳與深層連結、前景刷新、日曆分享、iOS／Android 安裝包。四個分頁、`waymark://` 連結解析、8 秒刷新與日曆分享已實作；登入回跳與 SecureStore 待做 | 用測資從 Discord 連結打開指定提案，展示待審、接受後與過期三種狀態。將連結格式、使用者提供的真機測試結果交給 B |
+| **B　Discord 與後端整合** | Codex 的模組任務 | `apps/server/src/{discord,http,trip,jobs}/`。其中 `discord/`、`http/` 已有 #20、#21 與命令入口，`trip/`、`jobs/` 尚未建立；命令去重與旅程成員檢查目前在 `review/service.ts`，由 B1 搬入 `trip/`。七種卡片、登入、旅程權限、來源範圍、命令去重、背景工作與部署。把同一個操作轉給 C 或 D | 給 A 一個可用手機網路登入的 HTTPS 網址；給 C 一筆含授權範圍的來源；給 D 一筆有身分、版本及來源的規劃請求 |
+| **C　記憶與地點** | Codex 的模組任務 | `apps/server/src/{memory,places,model}/`。`places/`、`model/` 的 adapter 已有，`memory/` 尚未建立。Understand、Ground、摘要、匯入狀態、候選／偏好、成員修正、投票、Places 查詢及共用的 OpenRouter 模型連線 | 交一份包含錦市場與兩個來源、待澄清咖啡店、已決／未決摘要及方向票的記憶快照。A 用來畫地圖，D 用來規劃 |
+| **D　行程、交通與版本** | Codex 的模組任務 | `apps/server/src/{planner,routes,review}/`。`review/` 已有手動提案、差異、套用／拒絕、確認和日曆，`planner/`、`routes/` 尚未建立。Draft、Revise、路段比較、分組與集合、提案差異、接受版本、個別確認和日曆 | 交一筆會保留前兩天與分組的 Day 3 提案。A、B 都能用同一個 ID 檢視、接受或拒絕，再讀回同一版本 |
+| **Q1　獨立驗收** | 獨立 reviewer | `tests/integration/`、`evaluation/`（現有 `tests/review-flow.test.ts` 與 `evaluation/day3-review/` 截圖）。依契約與情境檢查整合、重現步驟及實測證據，不兼任 A／B／C／D 的功能實作 | 先列 §4 的預期結果；整合後回報可重現缺陷與尚缺的人類實測證據 |
 | **使用者　人類操作者** | 一位使用者 | 外部帳號與憑證、頻道與主機權限、iOS 簽署、手機操作、邀請經同意的受測者、收集實測及錄影證據、最終提交 | 提供可用的外部服務與兩平台測試裝置，依驗收步驟回傳實際結果。真正使用者／受測者是自願參與測試的人，不是額外開發者 |
 
-B 管共用 SQLite 連線、migration runner 和工作佇列，C、D 各管自己資料表的寫入與 migration。C 維護擷取及模型呼叫，D 維護規劃 prompt 和行程驗證。C 交地點與座標，D 交交通時間與選項，A 呈現與收集成員選擇。Codex 依模組任務接通 M2 提案的 Whisper／Places／Routes 與兩級模型；使用者提供所需外部權限與獲准資料。記錄實際模型 ID、失敗情況與每趟成本，對照簡報的 US$2 估算。[M2 簡報第 23–25、28–31 頁](../milestone2/slides_presentation.pdf)
+B 管共用 SQLite 連線、migration runner 和工作佇列，C、D 各管自己資料表的寫入與 migration。C 維護擷取及模型呼叫，D 維護規劃 prompt 和行程驗證。C 交地點與座標，D 交交通時間與選項，A 呈現與收集成員選擇。Codex 依模組任務接通 M2 提案的 Whisper／Places／Routes；AI 模型改經 OpenRouter 呼叫（§3「模型呼叫與費用」），仍分擷取與規劃兩級，模型 ID 由環境變數設定。使用者提供所需外部權限與獲准資料。記錄實際模型 ID、失敗情況與每趟成本，對照簡報的 US$2 估算。[M2 簡報第 23–25、28–31 頁](../milestone2/slides_presentation.pdf)
 
 ```mermaid
 flowchart LR
@@ -68,25 +82,29 @@ flowchart LR
     end
     Chat <--> Bot
     Mobile <-->|"HTTPS /api/v1"| Entry
-    Memory -->|"擷取、地點辨識"| ToolsC["模型 / Whisper / Places"]
-    Planner -->|"經 C 的 ModelPort 呼叫規劃模型"| Models["規劃模型"]
+    Memory -->|"擷取、摘要、地點辨識（經 ModelPort）"| OR["OpenRouter<br/>chat completions"]
+    Memory -->|"轉錄（另設端點）"| Whisper["Whisper 相容端點"]
+    Memory -->|"地點查詢"| Places["Google Places"]
+    Planner -->|"經 C 的 ModelPort 呼叫規劃模型"| OR
     Planner --> Routes["Google Routes"]
 ```
 
 ### 真機測試與後端部署
 
-課程要求能依 README 在本機重現。為了讓組員和受測者離開開發電腦也能使用，團隊另外提供雙平台安裝包及一個固定的 HTTPS 網址。一台常駐主機即可執行 Fastify、Discord Bot 與工作處理，SQLite 放在重新部署仍保留的磁碟上。[M3 作業規格](https://docs.google.com/document/d/1f_e977FQVdIpVFO7rHM773MVLVu1sZUJekJLDzXhDFg/edit)
+課程要求能依 README 在本機重現。為了讓組員和受測者離開開發電腦也能使用，團隊另外提供雙平台安裝包及一個固定的 HTTPS 網址。一台常駐主機即可執行 Fastify、Discord Bot 與工作處理，SQLite 放在重新部署仍保留的磁碟上（路徑由 `WAYMARK_DB_PATH` 設定）。目前程序固定綁 `127.0.0.1:3000`，部署前需改成可設定的主機與連接埠。[M3 作業規格](https://docs.google.com/document/d/1f_e977FQVdIpVFO7rHM773MVLVu1sZUJekJLDzXhDFg/edit)
 
-- **B 管網址。** Discord 旅程卡用 `/trips/{t}`，提案卡用 `/trips/{t}/proposals/{p}`。已安裝時開到指定內容，未安裝時同一網址顯示測試版安裝說明。A 處理冷啟動、背景返回、未登入後恢復原目的地；B 逐次驗證旅程權限。
-- **A 管兩個安裝包。** Android 交付簽署的 APK。iOS 用團隊的 Apple Developer Program 帳號登記測試機 UDID，產生 ad hoc 安裝連結。A 提供 App ID、Android 套件名及簽章指紋，B 在網域的 `/.well-known/` 提供兩平台驗證檔。兩支手機均應能關掉開發電腦後從 Discord 進入同一筆提案。[Expo 安裝與簽署](https://docs.expo.dev/build/internal-distribution/) · [App 連結](https://docs.expo.dev/linking/overview/)
+- **B 管網址。** Discord 旅程卡用 `{HTTPS 網址}/trips/{t}`，提案卡用 `{HTTPS 網址}/trips/{t}/proposals/{p}`，加入邀請用 `/trips/{t}?join=1`。App 另認 `waymark://trips/{t}[/proposals/{p}][?join=1]`。HTTPS 網址只在其來源等於 App 連線的來源（網頁版為當前來源，否則為已連線的伺服器或 `EXPO_PUBLIC_API_URL`）時被接受，其他來源、帶帳密、fragment 或其他 query 的連結一律忽略。已安裝時開到指定內容，未安裝時同一網址顯示測試版安裝說明。**已實作：** 連結解析與卡片網址產生。**待做：** 伺服器目前沒有 `/trips/...` 路徑（回 404 JSON），`app.json` 沒有 associatedDomains 或 Android intent filter，因此 HTTPS 連結現在只會開瀏覽器；安裝說明頁與 `/.well-known/` 由 B0 補。A 處理冷啟動、背景返回、未登入後恢復原目的地；B 逐次驗證旅程權限。
+- **A 管兩個安裝包。** Android 交付簽署的 APK（`eas.json` 的 `preview` 設定已備，實際建置結果待使用者回報）。iOS 用團隊的 Apple Developer Program 帳號登記測試機 UDID，產生 ad hoc 安裝連結。App ID 與 Android 套件名現為 `org.waymark.trip`。A 提供簽章指紋，B 在網域的 `/.well-known/` 提供兩平台驗證檔。兩支手機均應能關掉開發電腦後從 Discord 進入同一筆提案。[Expo 安裝與簽署](https://docs.expo.dev/build/internal-distribution/) · [App 連結](https://docs.expo.dev/linking/overview/)
 
 ## 2. 大家共用的 API
 
-A 的 App 經由 HTTPS 呼叫下表的路徑，全部以 `/api/v1` 開頭。B 的 Discord Bot 在同一個後端程序呼叫 `TripPort`。兩端共用旅程權限、操作與版本。可從附錄複製完整 TypeScript 型別，或從 repo 匯入。[共用契約](packages/contracts/src/index.ts)
+A 的 App 經由 HTTPS 呼叫下表的路徑，全部以 `/api/v1` 開頭。B 的 Discord Bot 在同一個後端程序呼叫 `TripPort`。兩端共用旅程權限、操作與版本。可從附錄複製完整 TypeScript 型別，或從 repo 匯入。[共用契約](packages/contracts/src/index.ts)。附錄與該檔逐字相同。`m3-preview-1` 的本機後端只實作下表的一部分，現況見上方「實作狀態」表；Bot 端目前只有 `discord/review-adapter.ts`，它接收的 `ReviewTrips` 是 `TripPort` 的 `forChannel`、`view`、`proposal`、`run` 加上契約沒有的 `acceptedVersion(actor, tripId, version)`（讀取包含歷史的接受版）。`TripPort` 尚無實作，B1 須將 `acceptedVersion` 納入契約或改用 `ReviewPort`。
 
 ### 手機從 Discord 登入
 
 使用者從 Discord 開啟旅程或提案時，A 先在手機保存要開的 `tripId`、選用的 `proposalId` 與加入意圖。若尚未登入，A 產生隨機 `state` 和 PKCE `code_verifier`，暫存於 SecureStore，再用系統瀏覽器開啟登入網址。`code_challenge` 是 verifier 的 SHA-256 雜湊經 base64url 編碼（無 padding）。[原生 App 登入流程](https://www.rfc-editor.org/rfc/rfc8252) · [PKCE S256](https://www.rfc-editor.org/rfc/rfc7636)
+
+**狀態：下表四條 `/auth` 路徑均未實作，屬待做。** 現況是本機後端啟動時為 Alex、Mia 各印一個兩小時的隨機 token（存在記憶體，重啟即失效），App 在 Manage 的 **Connect to test server** 貼上後以 bearer 呼叫 `GET /api/v1/me` 驗證，token 只放記憶體，不寫入 SecureStore（專案沒有 `expo-secure-store`、`expo-web-browser`）。這個入口只在開發模式或 `EXPO_PUBLIC_ALLOW_TEST_SESSION=1`（`preview` 設定已開）時出現。App 的連結解析刻意拒絕 `waymark://auth/callback`，登入回跳須另行加入處理器。正式 session 為 24 小時，現行為兩小時。未帶或帶了無效 token 回 401 `UNAUTHENTICATED`；不是旅程成員回 403 `FORBIDDEN`。
 
 | 方法與路徑 | 輸入 | 成功回應與用途 |
 |---|---|---|
@@ -108,9 +126,11 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | GET `/trips/{t}` | 無 body | 200 `TripView`，包括基本資料、成員、收集狀態、記憶、已接受版本及待審提案。A 的四個分頁共用這份快照 |
 | GET `/trips/{t}/proposals/{p}` | 無 body | 200 `Proposal`，可查看已套用、拒絕或過期的提案。Bot 卡片可用 ID 重新讀取狀態 |
 | GET `/trips/{t}/jobs/{j}` | 無 body | 200 `Job`。輪詢至終態，取回提案、澄清問題、摘要、記憶版本或失敗原因 |
-| GET `/trips/{t}/places/search?q=...` | 成員輸入的地名或地址 | 200 `Place[]`。B 驗證成員，C 搜尋 Places。選中的 placeId 可綁回原候選，或從地圖加新地點 |
-| GET `/trips/{t}/routes?version=2&from=s1&to=s2&modes=rail,bus` | 已接受版本、同一段交通的站點 ID、允許的方式 | 200 `RouteOption[]`。預設 Rail + Bus。顯示可取得的時間、票價、轉乘、步驟。Use 將 optionId 送入手動提案。無可用選項回空陣列 |
-| GET `/trips/{t}/calendar.ics?version=2` | 已接受版本號 | 200 `text/calendar`。D 匯出指定版本，A 以登入憑證讀取檔案，透過手機的分享選單匯出。版本不存在回 404 |
+| GET `/trips/{t}/places/search?q=...` | 成員輸入的地名或地址 | 200 `Place[]`。B 驗證成員，C 搜尋 Places。選中的 placeId 可綁回原候選，或從地圖加新地點。路徑待做（`places/` 的 `searchPlaces` 已有 adapter） |
+| GET `/trips/{t}/routes?version=2&from=s1&to=s2&modes=rail,bus` | 已接受版本、同一段交通的站點 ID、允許的方式 | 200 `RouteOption[]`。預設 Rail + Bus。顯示可取得的時間、票價、轉乘、步驟。Use 將 optionId 送入手動提案。無可用選項回空陣列。路徑與 Routes adapter 待做；App 的 Transport 目前只用離線示範的樣本路線 |
+| GET `/trips/{t}/calendar.ics?version=2` | 已接受版本號 | 200 `text/calendar`。D 匯出指定版本，A 以登入憑證讀取檔案，透過手機的分享選單匯出。版本不存在回 404，`version` 缺漏或不是正整數回 422 `INVALID_INPUT`。已實作，可匯出歷史版本 |
+
+**已實作的讀取。** `GET /health`（無需登入，不在 `/api/v1` 下）回 `{status:"ok"}`。`/me`、`/trips`、`/trips/{t}`、`/proposals/{p}`、`/jobs/{j}`、`/calendar.ics` 皆已實作。`/trips` 與 `/trips/{t}` 目前只認示範旅程 `osaka`，其他 ID 回 404 `NOT_FOUND`。`POST /trips`、`POST /trips/{t}/join`、`/places/search`、`/routes` 未註冊，回 404 `NOT_FOUND`；App 的 `?join=1` 連結因此在本機後端上會失敗。Manage 的邀請連結格式為 `{伺服器網址}/trips/{t}?join=1`，只在非測試連線的模式出現。Origin 標頭不是 localhost 的瀏覽器請求回 403 `FORBIDDEN`，原生 App 不帶 Origin 不受影響。
 
 新旅程的 `collection=inactive`、`accepted=null`、基準行程版本為 0。B 由 bearer token 或 Discord 事件取得操作者，逐次檢查旅程與頻道權限，並檢查所用的 job、source、candidate、proposal 歸屬該旅程。Discord 按鈕可攜帶旅程與版本，但身分取自當下的點擊者。
 
@@ -118,17 +138,19 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 所有操作都送到 **POST `/trips/{t}/commands`**。每一列的欄位放在同一個 JSON 物件。例：`{"kind":"confirm","planVersion":2}`。HTTP 回應使用下表的型別本身，不另包一層 `data`。
 
-| `kind` | 除 kind 外的欄位 | 負責執行 | 成功回應 |
-|---|---|---|---|
-| `collect` | `scope: ReadScope` | B，確認範圍後啟動或恢復 | 200 `TripView` |
-| `pause` | 無 | B，保存目前接受版、停止收集 | 200 `TripView` |
-| `edit_memory` | `memoryRevision, edit: MemoryEdit` | C，人工補景點、澄清、改偏好、排除或投票 | 200 `TripView` |
-| `retry_import` | `sourceId` | B 載入原先獲准的分享與媒體，C 重試該筆失敗的匯入 | 202 `JobRef`，成功結果為 `{kind:"memory",revision}` |
-| `summarize` | `range: SummaryRange` | B 篩選獲准訊息，C 保存摘要、筆記及可選的方向投票，回傳 summaryId | 202 `JobRef` |
-| `plan` | `base: Base, request: PlanRequest, replacesProposalId?` | B 固定輸入快照，D 生成首案、自然語言修改或手動修改的預覽 | 202 `JobRef` |
-| `answer` | `jobId` 及 `text` 或 `optionId`，二選一 | B 讀出原規劃工作保存的 `clarify`。選項 ID 須屬於該題，再將回答與來源交給 D | 202 新的 `JobRef` |
-| `decide` | `proposalId, action: "apply" 或 "reject"` | D，套用或拒絕指定提案 | 200 `TripView` |
-| `confirm`／`unconfirm` | `planVersion` | D，記錄或撤回呼叫者對該版本的同意 | 200 `TripView` |
+| `kind` | 除 kind 外的欄位 | 負責執行 | 成功回應 | `m3-preview-1` |
+|---|---|---|---|---|
+| `collect` | `scope: ReadScope` | B，確認範圍後啟動或恢復 | 200 `TripView` | 待做，回 422 |
+| `pause` | 無 | B，保存目前接受版、停止收集 | 200 `TripView` | 已實作，只把 `collection` 設為 `paused`，尚無 epoch 與取消進行中的工作 |
+| `edit_memory` | `memoryRevision, edit: MemoryEdit` | C，人工補景點、澄清、改偏好、排除或投票 | 200 `TripView` | 部分：`vote`、`set_candidate_note`、`vote_option` 已實作。`resolve`、`add_place`、`exclude`、`preference`、`edit_note` 待做，回 422 |
+| `retry_import` | `sourceId` | B 載入原先獲准的分享與媒體，C 重試該筆失敗的匯入 | 202 `JobRef`，成功結果為 `{kind:"memory",revision}` | 待做，回 422 |
+| `summarize` | `range: SummaryRange` | B 篩選獲准訊息，C 保存摘要、筆記及可選的方向投票，回傳 summaryId | 202 `JobRef` | 待做，回 422 |
+| `plan` | `base: Base, request: PlanRequest, replacesProposalId?` | B 固定輸入快照，D 生成首案、自然語言修改或手動修改的預覽 | 202 `JobRef` | 部分：只接 `request.kind="manual"` 的 `retime_day`、`add_stop`、`remove_stop`、`retime`，工作在同一個請求內結束。`draft`、`revise`、`reorder`、`split`、`choose_route` 待做，回 422 |
+| `answer` | `jobId` 及 `text` 或 `optionId`，二選一 | B 讀出原規劃工作保存的 `clarify`。選項 ID 須屬於該題，再將回答與來源交給 D | 202 新的 `JobRef` | 待做，回 422 |
+| `decide` | `proposalId, action: "apply" 或 "reject"` | D，套用或拒絕指定提案 | 200 `TripView` | 已實作 |
+| `confirm`／`unconfirm` | `planVersion` | D，記錄或撤回呼叫者對該版本的同意 | 200 `TripView` | 已實作 |
+
+目前的本機實作要求每個 `commands` 請求帶 `Idempotency-Key`（1–200 個可見 ASCII 字元），缺少回 422 `INVALID_INPUT`；多餘欄位也回 422 `INVALID_INPUT`；一個請求的手動變更最多 64 筆。手動規劃必須已有接受版，否則工作以 `failed`、`INFEASIBLE` 結束。手動規劃的工作立即結束，所以 `GET /jobs/{j}` 只會看到 `succeeded` 或 `failed`，不會是 `queued`／`running`。工作與提案的 ID 是隨機 UUID，只有示範提案固定為 `p7`；本文的 `j7`、`p7` 是範例代稱。
 
 來源 `sourceId`、候選 `candidateId`、地點供應商的 `placeId` 和行程站點 `stopId` 分開使用。同一地點的多則分享可以合併成一個候選，同一候選可以出現在不同站點。A 用這些 ID 連起原文、地點卡與行程，保留被移出行程的候選。
 
@@ -136,14 +158,14 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 | 入口 | 讀取與操作 |
 |---|---|
-| **AI Chat** | 生成首案送 `plan/draft`，修改接受版送 `plan/revise`。規劃 Day 2 下午時指定 `request.context.date` 和帶 UTC offset 的 `window.start/end`。A 保存 jobId。若結果是 `clarify`，點 B · Gion 送 `answer {jobId,optionId}`，也可回覆文字。若沿用已保存的摘要選項，在規劃請求的 context 傳 `selectedOption:{summaryId,pollId,optionId}`。這兩條路都可取得待審提案。Discord 投方向票另送 `edit_memory/vote_option`。 |
-| **Map／Place details** | Map 依座標畫點，用 place.city 與候選標籤篩選。Place details 讀地址、來源及成員反應。四種票依序對應 `heart/check/minus/cross`。筆記用 `edit_memory/set_candidate_note`（`candidateId,text`，傳 null 清除本人筆記）。點 Day 1／2／3 後選時段，以 `plan/manual` 加入 `add_stop`，預覽通過才寫入該日。移除一站用 `remove_stop`，略過整個候選用 `edit_memory/exclude`。 |
-| **Trip／Transport** | 用 `accepted.itinerary.days` 畫時間表、分組與會合點，從未排入且未排除的候選顯示 Drafts。點交通段帶入該版本與首尾 stop ID，按 Use 送 `plan/manual` 的 `choose_route`。提案畫面用 `proposal.preview/differences/warnings`。Apply 與 Keep original 分別對應 `decide/apply`、`decide/reject`。 |
-| **Manage／Trip memory** | Manage 從 `trip` 讀名稱、日期、時區、`creatorId`、`details`（城市、住宿、航班、步調）和 B 從 Discord 取得的 `channelName`（缺值時顯示 `channelId`），從 `members` 顯示成員。缺少選填資料時顯示未提供。M3 核心提供唯讀資料、分享加入連結與匯出 .ics。Trip memory 以 `memory.sources[].importState` 顯示匯入進度、結果與失敗原因，再依 `candidate.sourceIds` 找到地點。Re-analyze 用 `retry_import`，Needs details 用搜尋 → `edit_memory/resolve`。 |
-| **Discord · Scope、Place card、Clarify** | Scope 的選擇送 `collect`。獲准分享完成後，Place card 以 `edit_memory/vote` 記錄實際按鈕者。Clarify 的 Add place 用搜尋與 `resolve` 綁回原候選，Not this time 用 `exclude`。 |
-| **Discord · Summary & options、Generate、Change proposal、Confirm & finish** | `summarize` 產生摘要卡，Memory only 停在已存的摘要。Generate plan 和 Edit 經 `plan` 產生提案。Open in app 打開旅程或該提案。變更卡呼叫 `decide`，版本卡呼叫 `confirm/unconfirm`。Save & finish 先顯示保存內容，成員確認後送 `pause`。 |
+| **AI Chat**（離線示範可操作；連本機後端時停用，因 `draft`／`revise`／`answer` 待做） | 生成首案送 `plan/draft`，修改接受版送 `plan/revise`。規劃 Day 2 下午時指定 `request.context.date` 和帶 UTC offset 的 `window.start/end`。A 保存 jobId。若結果是 `clarify`，點 B · Gion 送 `answer {jobId,optionId}`，也可回覆文字。若沿用已保存的摘要選項，在規劃請求的 context 傳 `selectedOption:{summaryId,pollId,optionId}`。這兩條路都可取得待審提案。Discord 投方向票另送 `edit_memory/vote_option`。 |
+| **Map／Place details**（讀取、投票、筆記、`add_stop` 已接本機後端；`exclude`、補地點、搜尋待做） | Map 依座標畫點，用 place.city 與候選標籤篩選。Place details 讀地址、來源及成員反應。四種票依序對應 `heart/check/minus/cross`。筆記用 `edit_memory/set_candidate_note`（`candidateId,text`，傳 null 清除本人筆記）。點 Day 1／2／3 後選時段，以 `plan/manual` 加入 `add_stop`，預覽通過才寫入該日。移除一站用 `remove_stop`，略過整個候選用 `edit_memory/exclude`。 |
+| **Trip／Transport**（時間表、差異、Apply／Keep original、Confirm 已接本機後端；Transport 的 `choose_route` 待做） | 用 `accepted.itinerary.days` 畫時間表、分組與會合點，從未排入且未排除的候選顯示 Drafts。點交通段帶入該版本與首尾 stop ID，按 Use 送 `plan/manual` 的 `choose_route`。提案畫面用 `proposal.preview/differences/warnings`。Apply 與 Keep original 分別對應 `decide/apply`、`decide/reject`。 |
+| **Manage／Trip memory**（Manage、日曆匯出、Pause 已接本機後端；Re-analyze、`resolve`、邀請連結待做） | Manage 從 `trip` 讀名稱、日期、時區、`creatorId`、`details`（城市、住宿、航班、步調）和 B 從 Discord 取得的 `channelName`（缺值時顯示 `channelId`），從 `members` 顯示成員。缺少選填資料時顯示未提供。M3 核心提供唯讀資料、分享加入連結與匯出 .ics。Trip memory 以 `memory.sources[].importState` 顯示匯入進度、結果與失敗原因，再依 `candidate.sourceIds` 找到地點。Re-analyze 用 `retry_import`，Needs details 用搜尋 → `edit_memory/resolve`。 |
+| **Discord · Scope、Place card、Clarify**（待做） | Scope 的選擇送 `collect`。獲准分享完成後，Place card 以 `edit_memory/vote` 記錄實際按鈕者。Clarify 的 Add place 用搜尋與 `resolve` 綁回原候選，Not this time 用 `exclude`。 |
+| **Discord · Summary & options、Generate、Change proposal、Confirm & finish**（只有 Change proposal 與 Confirm & finish 已實作） | `summarize` 產生摘要卡，Memory only 停在已存的摘要。Generate plan 和 Edit 經 `plan` 產生提案。Open in app 打開旅程或該提案。變更卡呼叫 `decide`，版本卡呼叫 `confirm/unconfirm`。Save & finish 先顯示保存內容，成員確認後送 `pause`。 |
 
-旅程的三種 POST（建立、加入、commands）各帶 `Idempotency-Key`，例如一次點擊產生的 UUID。Bot 使用 Discord interaction ID。索引以操作者、路徑、key 為範圍。完全相同的重試回原先結果或同一個 job ID，用相同 key 送不同內容回 409。登入交換與登出各用上方的憑證規則。A 在旅程畫面開啟時短輪詢，App 回到前景時重讀快照，以伺服器回傳的版本為準。
+旅程的三種 POST（建立、加入、commands）各帶 `Idempotency-Key`，例如一次點擊產生的 UUID。Bot 使用 Discord interaction ID（`review-adapter.ts` 只接受 1–20 位數字的 ID）。已實作的 commands 以（旅程、操作者、key）為範圍，保存正規化後的命令與回應；完全相同的重試（欄位順序不論）回原先結果或同一個 job ID，用相同 key 送不同內容回 409 `KEY_REUSED`。失敗的請求不保存回應。建立與加入的去重待做。登入交換與登出各用上方的憑證規則。A 在旅程畫面開啟時每 8 秒短輪詢，App 回到前景時重讀快照，以伺服器回傳的版本為準；收到 401 或 403 時停止並顯示重試。
 
 ### 錯誤與狀態
 
@@ -151,23 +173,27 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 |---|---|---|
 | 尚未登入、session 過期或已撤銷／無權存取旅程 | 401 `UNAUTHENTICATED`／403 `FORBIDDEN` | 401 清除失效憑證，保存原畫面目的地並顯示登入入口。403 說明所需頻道權限 |
 | 旅程中的物件不存在 | 404 `NOT_FOUND` | 重新載入旅程 |
-| 格式或參照錯誤／已知不可行的行程 | 422 `INVALID_INPUT`／`INFEASIBLE` | 顯示原因，讓使用者修改 |
+| 格式或參照錯誤 | 422 `INVALID_INPUT` | 顯示原因，讓使用者修改 |
+| 已知不可行的行程 | 本機手動規劃：工作 `failed` 並帶 `INFEASIBLE`（HTTP 仍為 202 與 200）。完整版：同上，或 422 `INFEASIBLE` | 顯示原因，讓使用者修改 |
+| 命令或變更在目前版本尚未提供 | 422 `UNSUPPORTED_COMMAND`（`m3-preview-1` 的暫時狀態，所有待做的命令都回這個碼） | 隱藏或停用該操作 |
+| 伺服器內部錯誤 | 500 `INTERNAL` | 顯示重試 |
 | 基準過期／提案已結案／key 重用 | 409 `STALE_BASE`／`ALREADY_DECIDED`／`KEY_REUSED` | 取回最新快照，重新預覽後再操作 |
 | 匯入已完成或已超出本次收集範圍 | 409 `IMPORT_NOT_RETRYABLE` | 重新讀取該筆 Import log。失去旅程或頻道讀取權仍回 403 |
-| 外部模型或地圖服務失敗 | 已受理的 job 進入 `failed`，附 `UPSTREAM_UNAVAILABLE` 與原因 | 顯示重試。單站缺少營業時間、交通估計則以 warning 或 null 呈現 |
+| 外部模型或地圖服務失敗（含 OpenRouter 回應不符結構且已修復重試過） | 已受理的 job 進入 `failed`，附 `UPSTREAM_UNAVAILABLE` 與原因 | 顯示重試。單站缺少營業時間、交通估計則以 warning 或 null 呈現 |
+| 媒體無法取用（空檔、不支援的容器、無語音） | adapter 的 `MEDIA_UNAVAILABLE` 與原因，不是 `UPSTREAM_UNAVAILABLE`；對外的 job 狀態待 C2 與 B1 定義 | 該分享標為失敗並顯示原因 |
 
-錯誤 body 格式為 `{"error":{"code":"STALE_BASE","message":"Refresh this trip and review the new version.","current":{"planVersion":2,"memoryRevision":4}}}`。若 job 開始後才發現資料已變動，查詢 job 仍回 HTTP 200，body 的 `status` 為 `failed`，`error.code` 同樣為 `STALE_BASE`。掛起的 job 可回 `queued` 或 `running`，停止收集而取消的擷取工作回 `cancelled`。
+錯誤 body 格式為 `{"error":{"code":"STALE_BASE","message":"Refresh this trip and review the new version.","current":{"planVersion":2,"memoryRevision":4}}}`。若 job 開始後才發現資料已變動，查詢 job 仍回 HTTP 200，body 的 `status` 為 `failed`，`error.code` 同樣為 `STALE_BASE`。掛起的 job 可回 `queued` 或 `running`，停止收集而取消的擷取工作回 `cancelled`（以上三種狀態與 job 開始後才發現的 `STALE_BASE` 待做，現有的手動規劃在同一個請求內結束）。`IMPORT_NOT_RETRYABLE` 待做。
 
 ## 3. 後端模組怎麼接
 
 | 介面與負責人 | 呼叫者 | 輸入、輸出與責任 |
 |---|---|---|
 | `TripPort` · B | A 的 HTTP client、B 的 Discord adapter | 驗證 actor、旅程與權限。以 `forChannel` 找旅程、`onMessage` 收獲准分享、`run` 接成員操作，回傳 `TripView` 或 `JobRef`。保存 Discord 卡片的 channel/message ID 與對應的候選、提案或版本。App 或 Bot 寫入成功後，B 用已提交的狀態更新原卡片，Discord 暫時失敗時重試。 |
-| `MemoryPort`、`TranscriptionPort`、`ModelPort` · C | B 提供來源、C 擷取與整理、D 讀地點事實與呼叫模型 | `ingest` 接已核可的來源和媒體，必要時轉錄可取得的音訊。`snapshot` 回傳同一個 revision 的候選、偏好、來源與摘要。`searchPlaces`、`facts` 回地點及營業區間。C 和 D 各自驗證模型 JSON 與來源 ID。 |
+| `MemoryPort`、`TranscriptionPort`、`ModelPort` · C | B 提供來源、C 擷取與整理、D 讀地點事實與呼叫模型 | `ingest` 接已核可的來源和媒體，必要時轉錄可取得的音訊。`snapshot` 回傳同一個 revision 的候選、偏好、來源與摘要。`searchPlaces`、`facts` 回地點及營業區間。`ModelPort` 的實作是呼叫 OpenRouter 的 adapter（見下方「模型呼叫與費用」）。C 和 D 各自驗證模型 JSON 與來源 ID。`m3-preview-1`：`model/` 有 Anthropic 與 Whisper adapter、`places/` 有 `searchPlaces`／`facts`，皆未接線；`MemoryPort` 尚無整體實作。 |
 | `PlannerPort`、`RoutesPort` · D | B 的規劃工作、D 的 Planner | 固定 `GenerationInput` 的旅程、記憶、接受版本、請求及補答。首案回 `drafted`，修改回有型別的 `patch`，缺資訊可回 `clarify` 與附來源的選項。比較路線時傳地點、出發時間、可接受的交通方式。 |
-| `ReviewPort` · D | B 的工作佇列與同步操作 | `propose` 計算預覽及與接受版的差異。`decide` 接受或拒絕指定提案，`setConfirmation` 寫入實際操作者對該版本的意見，`calendar` 匯出指定接受版本。 |
+| `ReviewPort` · D | B 的工作佇列與同步操作 | `propose` 計算預覽及與接受版的差異。`decide` 接受或拒絕指定提案，`setConfirmation` 寫入實際操作者對該版本的意見，`calendar` 匯出指定接受版本。`m3-preview-1`：這些行為已以函式形式存在於 `review/service.ts`、`manual.ts`、`manual-jobs.ts`、`calendar.ts`，簽名以資料庫連線為參數，尚未包成 `ReviewPort`。 |
 
-**收集與 Import log。** B 在呼叫 C 之前保存來源和工作狀態，故模型失敗仍查得到原分享。未啟用、已暫停、超出範圍的頻道訊息不排入工作。C 合併同一地點的來源，保留人工修正。私人影片或模糊名稱可留下待補資料的候選。B 在 `Source.importState` 提供這筆分享最近一次匯入的 job ID 與狀態。成功可為 imported 或 needs_details，失敗附 reason，因暫停而取消則為 cancelled。重試須是該旅程有權讀取、仍在本次收集範圍內的失敗分享。B 載入原本的媒體，並讓同一來源只執行一個重試工作。暫停後取消舊工作，每次恢復增加 epoch，C 在寫入時再比對 epoch 與狀態。只有影響規劃的記憶變更才增加 revision。
+**收集與 Import log。** B 在呼叫 C 之前保存來源和工作狀態，故模型失敗仍查得到原分享。未啟用、已暫停、超出範圍的頻道訊息不排入工作。C 合併同一地點的來源，保留人工修正。私人影片或模糊名稱可留下待補資料的候選。B 在 `Source.importState` 提供這筆分享最近一次匯入的 job ID 與狀態。成功可為 imported 或 needs_details，失敗附 reason，因暫停而取消則為 cancelled。重試須是該旅程有權讀取、仍在本次收集範圍內的失敗分享。B 載入原本的媒體，並讓同一來源只執行一個重試工作。暫停後取消舊工作，每次恢復增加 epoch，C 在寫入時再比對 epoch 與狀態。只有影響規劃的記憶變更才增加 revision。**現況與此不同：** `m3-preview-1` 的 `vote`、`set_candidate_note`、`vote_option` 只要內容有變就把 revision 加 1，並使 `base.memoryRevision` 不符的待審提案變為 `stale`（測試 `a member vote makes a proposal from the previous memory revision ineligible for Apply`）。這與情境 ② 的「投票數維持原值」、本段原意都不一致，需由協調者決定要改程式（票與筆記不增加 revision）或改規格。
 
 **兩端的使用者輸入。** B 將手機的要求或補答記為 `origin=app`、`url=null`，作者取自 session。Bot 呼叫非同步 `run` 時可傳內部參數 `discordSource`，標為 `origin=discord` 並保留真實的 Discord 原文連結。外部 Reel 或貼文的網址另存 `sharedPost`。只有要匯入的分享才帶 `importState`。B 把來源 ID 放進規劃輸入，C、D 只使用該旅程獲准的來源。B 用同一操作 key 重試時，須取回原來源與原 job。
 
@@ -177,9 +203,87 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 **接受、拒絕與確認。** B 維護 SQLite 連線與 migration runner，各人維護自己模組的資料表。網路請求在交易外執行。D 建提案和套用時都比對 `base.planVersion` 與 `base.memoryRevision`。Apply 在同一筆交易內檢查 pending、寫入新版、結束提案並記錄操作結果。Reject 只結束提案。每個新版本從零位成員確認開始。Edit 以 `replacesProposalId` 指向的預覽作起點，新提案存妥後將舊提案標為 stale，並相對於已接受版本列出完整差異。Save & finish 暫停收集後仍可重開同一版行程、查看來源與待確認者。
 
+### 模型呼叫與費用（OpenRouter）
+
+**決定（2026/11/29，擁有者）。** AI 經 OpenRouter 呼叫低價模型，取代對 Anthropic 的直接呼叫，涵蓋 extract、ground、summarize、draft、revise。OpenRouter 是 OpenAI 相容的 chat completions API，網址 `https://openrouter.ai/api/v1/chat/completions`。Google Places 與 Routes 不變。`ModelPort` 的契約不變，`model/` 新增一個 OpenRouter adapter（待做），沿用現有 `provider.ts` 的 `ProviderError`、`observe` 與重播測試作法。現有的 Anthropic adapter 已實作且有測試，但不再是目標路徑。
+
+| 項目 | 規格 |
+|---|---|
+| 模型 ID | 只由環境變數提供：`WAYMARK_MODEL_EXTRACTION` 給 extract、ground、summarize，`WAYMARK_MODEL_PLANNING` 給 draft、revise。程式與文件不寫死模型名（測試的 `fixtureModels` 只用於離線重播）。金鑰為 `OPENROUTER_API_KEY`，由後端注入 adapter 的 fetch，不進手機也不進回應 |
+| 請求 | system 放指令，user 放文字與 `image_url`。`response_format` 用 `json_schema`（`strict: true`），並設 `provider.require_parameters: true`，只路由到支援該參數的端點。結構化輸出的支援因端點而異，選模型時需在 OpenRouter 的模型頁確認 |
+| 每個回應都驗證 | adapter 只把內容解析成 `unknown`。C2 驗證 extract、ground、summarize，D1 驗證 draft、revise：先對 schema，再檢查所有來源、候選、站點 ID 都在輸入內，不得出現輸入以外的地點 |
+| 有界修復 | 驗證失敗最多再呼叫一次，把驗證錯誤附在輸入後。暫時性失敗（逾時、429、5xx）最多重試一次。仍失敗就停止，工作以 `failed`、`UPSTREAM_UNAVAILABLE` 結束，附原因，且不寫入任何部分記憶或提案 |
+| 用量與費用 | 每次呼叫經 `observe` 回報供應商、操作、要求與實際模型、耗時、HTTP 狀態與用量。用量欄位改成與供應商無關：輸入與輸出 token、快取 token、音訊秒數、`costUsd`（供應商有回報才填，否則留空，不推估）。每次呼叫寫成一筆（旅程、工作、操作、模型、用量、費用）。每趟旅程加總後與簡報的 US$2 估算比較，Places、Routes 與轉錄另列 |
+| 現況 | `provider.ts` 的 `ProviderOperation.provider` 只有 `'anthropic'`，`Usage` 帶 Anthropic 的快取欄位名稱。改成中立格式是 C1 的程式修改 |
+
+**轉錄。** 維持獨立、可設定的 Whisper 相容端點，介面為 `TranscriptionPort`，與聊天模型分開設定。現有 adapter 把網址固定為 OpenAI 的 `https://api.openai.com/v1/audio/transcriptions`（`model/whisper.ts` 的 `TRANSCRIPTIONS_URL`），需要加上可設定的網址、金鑰與模型。OpenRouter 的官方 OpenAPI 文件（`openrouter.ai/openapi.yaml`）列有 `POST /api/v1/audio/transcriptions`，可用 OpenAI 風格的 multipart 上傳（單檔上限 25 MB），回 `{text, usage}`，型號如 `openai/whisper-large-v3`。這些只從規格文件確認，尚未實際呼叫。要用 OpenRouter 還是 OpenAI 直接提供，由擁有者決定。
+
+**設定與環境變數。** 伺服器目前只讀 `WAYMARK_DB_PATH`。下表其餘為擬定名稱，B0 在接線時確認，並寫入 `.env.example`（變數名稱與註解，不放值，檔案本身屬程式，不在本次文件修改範圍）。
+
+| 變數 | 使用者 | 狀態 | 用途 |
+|---|---|---|---|
+| `WAYMARK_DB_PATH` | 伺服器、`seed:demo` | 已實作 | SQLite 檔案，預設 `data/waymark.sqlite` |
+| `EXPO_PUBLIC_API_URL` | 手機 App | 已實作 | 預設伺服器網址，也是 HTTPS 連結的信任來源 |
+| `EXPO_PUBLIC_ALLOW_TEST_SESSION` | 手機 App | 已實作 | `1` 時顯示 Connect to test server，`preview` 設定已開 |
+| `OPENROUTER_API_KEY` | 伺服器 | 擬定，未接線 | OpenRouter bearer 金鑰 |
+| `WAYMARK_MODEL_EXTRACTION` | 伺服器 | 擬定，未接線 | extract、ground、summarize 的 OpenRouter 模型 ID |
+| `WAYMARK_MODEL_PLANNING` | 伺服器 | 擬定，未接線 | draft、revise 的 OpenRouter 模型 ID |
+| 轉錄的網址、金鑰、模型 | 伺服器 | 擬定，待擁有者決定供應商 | 獨立的 Whisper 相容端點 |
+| Google Maps 金鑰 | 伺服器 | 擬定，未接線 | Places 與 Routes |
+| Discord Bot token、OAuth client ID 與 secret、公開 HTTPS 網址 | 伺服器 | 待做 | 閘道、登入、卡片連結 |
+
+### 三條端到端流程
+
+以下把各模組的銜接逐步列出。「狀態」欄標明 `m3-preview-1` 是否已實作。每一步的型別都在附錄。
+
+**流程 A　Discord 分享 → 收集 → 理解與定位 → 記憶 → App**
+
+| 步 | 動作 | 負責模組與契約 | 狀態 |
+|---|---|---|---|
+| A-1 | 成員在頻道提及 Waymark。B2 以 `TripPort.forChannel(actor, channelId)` 找旅程。找不到時，Bot 回覆需先在 App 建立旅程（`POST /trips`，`NewTrip`），因 Discord 事件沒有時區、日期與名稱，Bot 不猜測 | B2、B1 · `TripInfo \| null` | 待做 |
+| A-2 | Scope 卡 #18 的按鈕送 `run(actor, tripId, {kind:"collect", scope}, key)`，key 為 interaction ID。B1 驗證點擊者可讀該頻道，設 `collection="active"`，每次恢復 `epoch + 1`，保存 `scope`。回 `TripView` | B2 → B1 · `SyncCommand`、`ReadScope` | 待做 |
+| A-3 | 閘道收到訊息，B2 組出 `Source`（`origin:"discord"`、`url` 為 Discord 原文連結、外部 Reel 網址放 `sharedPost`）與 `media`，呼叫 `TripPort.onMessage(channelId, source, media)`。B1 對未啟用、已暫停、超出範圍的訊息回 `null`，其餘在同一筆交易保存來源、`importState:{status:"queued", jobId}` 與工作，回 `JobRef` | B2 → B1 · `Source`、`ScopedSource["media"]`、`JobRef` | 待做 |
+| A-4 | 工作執行器在取得獲准媒體後組成 `ScopedSource{tripId, epoch, source, media}`，呼叫 `MemoryPort.ingest`。工作與 epoch 在每次寫入前重驗 | B1 `jobs/` → C2 · `ScopedSource` | 待做 |
+| A-5 | 有音訊時，C2 呼叫 `TranscriptionPort.transcribe({sourceId, audio})`，取得 `{text, sourceId}`。`MEDIA_UNAVAILABLE` 使 `importState` 成為 `failed`（附原因）或 `needs_details` | C2 → C1 · `TranscriptionPort` | adapter 已有，未接線 |
+| A-6 | 理解：`ModelPort.generate({task:"extract", instruction, text, images, jsonSchema})` 走 OpenRouter 擷取模型。C2 以 schema 與來源 ID 驗證，必要時修復一次，結果為提及的地點（標籤、城市、`sourceIds`） | C2 → C1 · `ModelPort` | 待做 |
+| A-7 | 定位：`MemoryPort.searchPlaces(tripId, query)` 查 Google Places，回 `Place[]`；`task:"ground"` 只能從回傳的 `Place[]` 挑選，不得產生輸入以外的地點。唯一明確者 `state:"resolved"`，多個或缺名稱者 `state:"unresolved"` 並放 `choices`（待補資料） | C2 → C1 `places/` · `Place`、`Candidate` | `places/` adapter 已有，未接線 |
+| A-8 | 寫入：一筆交易內再次比對 epoch 與 `collection`，合併同一地點的來源（`sourceIds` 聯集），保留人工修正，更新 `Source.importState`（`imported`、`needs_details`、`failed`）。只有影響規劃的變更才增加 `memory.revision` | C2、B1 · `MemorySnapshot`、`ImportState` | 待做 |
+| A-9 | 提交後 B1 通知 B2，貼出 Place card #11 或 Clarify #22，並持久保存（頻道、訊息 ID）與候選的對應 | B1 → B2 | 待做 |
+| A-10 | App 以 `GET /trips/{t}` 讀 `TripView.memory`，Map 與 Import log 讀同一候選與來源。Re-analyze 送 `retry_import{sourceId}`，回 202 `JobRef`，輪詢 `GET /jobs/{j}` 至 `{kind:"memory", revision}` | A2、B1 · `TripView`、`Job` | App 讀取與離線示範已有，伺服器端待做 |
+| A-11 | 反應：Discord 按鈕或 App 送 `edit_memory{memoryRevision, edit:{kind:"vote", candidateId, value}}`，操作者取自 session 或點擊者。revision 過期回 409 `STALE_BASE` | B2／A2 → B1 → C2 · `MemoryEdit` | `vote` 已實作 |
+
+**流程 B　App 或 Discord 請求 → 規劃工作 → 模型（OpenRouter）→ 驗證後的提案 → 審閱 → 接受版本 → 確認 → 日曆**
+
+| 步 | 動作 | 負責模組與契約 | 狀態 |
+|---|---|---|---|
+| B-1 | 請求：App 送 `POST /trips/{t}/commands`，body 為 `{kind:"plan", base, request, replacesProposalId?}`，帶 `Idempotency-Key`。Discord 的 Generate plan／Edit 呼叫 `run(actor, tripId, cmd, interactionId, discordSource)`。B1 驗證成員、檢查 `base` 等於目前版本（否則 409 `STALE_BASE`），在同一筆交易保存請求來源（App：`origin:"app"`、`url:null`；Discord：原文連結）、工作與操作紀錄，回 202 `JobRef` | A／B2 → B1 · `AsyncCommand`、`PlanRequest`、`JobRef` | 只有 `request.kind="manual"` 已實作 |
+| B-2 | 工作執行器固定 `GenerationInput`：旅程、成員、`MemoryPort.snapshot` 的同版記憶、接受版、請求、`requestSourceId`、被編輯的提案（`editing`）與 `answers`（含 `selectedOption`） | B1 `jobs/` · `GenerationInput` | 待做 |
+| B-3 | `PlannerPort.generate` 取得 `MemoryPort.facts` 的營業區間，呼叫 `ModelPort.generate({task:"draft"\|"revise", ...})`，走 OpenRouter 規劃模型 | D1 → C1 · `ModelPort` | 待做 |
+| B-4 | D1 驗證：schema，再檢查所有 `candidateId` 已解析、`stopId` 存在、`sourceIds` 在輸入內，時窗、營業時間、分組與 16:00 類的會合約束。不符修復一次，仍不符則工作 `failed`、`UPSTREAM_UNAVAILABLE`。資訊不足時回 `clarify`，工作成功並帶 `{kind:"clarify", question, options}`，App 以 `answer{jobId, optionId \| text}` 取得新工作 | D1 · `DraftResult` | 待做 |
+| B-5 | `ReviewPort.propose(tripId, base, draft, replacesProposalId?)` 用同一套手動變更引擎算預覽與差異，保存為 `pending` 提案；被取代的提案同一交易內標為 `stale`。工作以 `{kind:"proposal", proposalId}` 結束 | D2 · `Proposal`、`Outcome` | 手動變更、差異與提案已實作（`review/manual*.ts`），模型產生的 `drafted`／`patch` 待做 |
+| B-6 | 提示：B2 貼出或更新 #20，Open in app 連到 `/trips/{t}/proposals/{p}`。App 輪詢 `GET /jobs/{j}` 到終態，再讀 `GET /proposals/{p}` | B1 → B2、A3 · `Job`、`Proposal` | #20 與 App 的輪詢、讀取已實作；由工作觸發貼卡待做 |
+| B-7 | 審閱：Apply 或 Keep original 送 `decide{proposalId, action}`，Discord 的 key 為 interaction ID。Apply 在單筆交易內要求提案 `pending`、`base` 等於目前版本，寫入 `version = base.planVersion + 1`、`confirmedBy=[]`，保存舊版本、把其他基準過期的提案標為 `stale`。後到者得 409 `STALE_BASE` 或 `ALREADY_DECIDED`；同 key 重送回原結果 | A3／B2 → B1 → D2 · `SyncCommand` | 已實作 |
+| B-8 | 卡片同步：B2 在每次 `run` 成功後重讀已提交狀態並重畫原卡。#20 變為 Applied，其 Confirm version 貼出 #21 | B2 · `ReviewMessageTransport` | 已實作（假傳輸層） |
+| B-9 | 確認：`confirm`／`unconfirm{planVersion}`，操作者取自 session 或點擊者。版本不是目前接受版回 409 `STALE_BASE`。Save & finish 先顯示保存內容，確認後送 `pause` | A3／B2 → D2、B1 | 已實作 |
+| B-10 | 日曆：`GET /trips/{t}/calendar.ics?version=N`（bearer）回 `text/calendar`，歷史版本可匯出；App 用分享選單匯出。Discord #21 的 Download .ics 按鈕目前連到 `{HTTPS 網址}/trips/{t}/calendar.ics?version=N`，該路徑不存在、也沒有帶登入，**是程式缺陷**：須改成開到 App 的匯出，或由 B1 提供受保護的下載網址 | D2、A2 · `ReviewPort.calendar` | API 與 App 匯出已實作，Discord 按鈕連結待修 |
+
+**流程 C　登入 → 加入旅程 → 深層連結**
+
+| 步 | 動作 | 負責模組與契約 | 狀態 |
+|---|---|---|---|
+| C-1 | 連結：Discord 卡片的 HTTPS 網址或 `waymark://trips/{t}[/proposals/{p}][?join=1]`。已安裝時由系統交給 App，否則顯示安裝說明頁 | B2 產生網址；A1 解析；B0 提供網域檔 | 解析、網址產生已實作；系統交接與說明頁待做 |
+| C-2 | App 的 `readDestination` 解出 `Destination{tripId, proposalId?, join?}`。只有 `waymark://trips/...` 或與已連線伺服器同源的 HTTPS 連結有效，其他一律忽略。App 保存目的地（待做：寫入 SecureStore，使冷啟動後仍可恢復） | A1 · `Destination` | 解析已實作 |
+| C-3 | 無有效 session 時，App 產生 `state` 與 PKCE `code_verifier` 存入 SecureStore，開系統瀏覽器到 `GET /api/v1/auth/discord?state&code_challenge&code_challenge_method=S256`（`MobileAuthStart`）。B1 綁定後 302 到 Discord OAuth | A1 → B1 | 待做 |
+| C-4 | Discord 回到後端的 `/auth/discord/callback`。B1 驗證瀏覽器工作階段與 OAuth state，在後端交換 code 取得 Discord 使用者 ID，產生 60 秒、一次性、綁定該成員的 Waymark code，導向 `waymark://auth/callback?state&code` 或 `error=access_denied`（`MobileAuthReturn`） | B1 | 待做 |
+| C-5 | App 比對 `state`，送 `POST /auth/mobile/exchange{code, code_verifier}`，取得 `MobileSession`（24 小時 bearer）並存入 SecureStore。code 過期、已用或 verifier 不符回 401 `UNAUTHENTICATED`，App 重新開始登入，目的地保留 | A1 ↔ B1 · `MobileExchange`、`MobileSession` | 待做 |
+| C-6 | 載入：`GET /me`、`GET /trips`。若 `Destination.join` 為真，送 `POST /trips/{t}/join`（`Idempotency-Key` 對同一個目的地保持不變），B1 以 Discord 使用者 ID 驗證可讀取綁定頻道後加入成員並回 `TripView`；否則 `GET /trips/{t}`。無權回 403 `FORBIDDEN`，App 顯示所需頻道權限 | A1 → B1 · `TripView`、`Member` | App 端已實作，伺服器的 `join` 待做 |
+| C-7 | 若有 `proposalId`，App 開到該提案畫面，讀 `GET /trips/{t}/proposals/{p}`，狀態可為待審、已套用、拒絕或過期。取消登入時清除 verifier 與 state，保留目的地供重試。任何 401 清除 token 並回到 C3；登出 `POST /auth/logout` 回 204 | A1、A3 · `Proposal` | 提案畫面已實作；登出待做 |
+
 ## 4. 三個可重跑的整合情境
 
 用同一趟 Kansai Fall Trip（`osaka`，`Asia/Tokyo`，11/20–22），分別還原每個情境的起始狀態。Mia、Alex、Ben、Yuki 各有自己的身分。以下是開發用合成資料與預期結果。測試版驗收時，把同一套步驟放到經同意的 Discord 測試頻道與實機上執行，記下實際結果。
+
+**`m3-preview-1` 能重跑的範圍。** 情境 ③ 的審閱、套用、確認、Keep original、兩人競爭 Apply、同 key 重送、重啟後保留版本、v1 與 v2 的日曆匯出，能在本機後端與 `npm test` 重跑（`tests/review-flow.test.ts`、`apps/server/src/discord/review.test.ts`）。但提案 `p7` 由 `npm run seed:demo` 以 `fixtures/day3-patch.json` 預先寫入，來源 `m3` 也是預先放入，不是 Discord 訊息經模型產生。情境 ① 與 ② 的 Place card、Re-analyze、Gion 預覽與 AI Chat 只在離線示範（`demo.ts`）；本機後端只支援以手動 `add_stop` 加入 Yasaka Shrine 之類的候選。情境 ② 的「從空行程 Generate」、情境 ① 的收集與補地點都待模型、收集與記憶模組完成。
 
 | 情境與畫板 | 從哪裡開始 | 兩端怎麼驗收 |
 |---|---|---|
@@ -253,7 +357,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 </details>
 
-**用同一筆提案測版本。** B 把 Mia 的修改請求記為新來源 `m3`，先回傳 `202 {"jobId":"j7"}`。背景工作由 D 產生下面的 `DraftResult`，驗算預覽的站點、交通與分組。App 輪詢 `GET /api/v1/trips/osaka/jobs/j7` 得到 `proposalId=p7`，再讀 `GET /api/v1/trips/osaka/proposals/p7`。按 Apply 送 `{"kind":"decide","proposalId":"p7","action":"apply"}`，另一次 Confirm 送 `{"kind":"confirm","planVersion":2}`。
+**用同一筆提案測版本。** 完整流程中，B 把 Mia 的修改請求記為新來源 `m3`，先回傳 `202 {"jobId":"j7"}`。背景工作由 D 經 OpenRouter 規劃模型產生下面的 `DraftResult`，驗證格式與 ID，驗算預覽的站點、交通與分組（流程 B）。`m3-preview-1` 以種子資料直接提供 `p7`，並可用 `plan/manual` 送出同樣的 `retime_day` 與 `remove_stop` 取得等價提案。App 輪詢 `GET /api/v1/trips/osaka/jobs/j7` 得到 `proposalId=p7`，再讀 `GET /api/v1/trips/osaka/proposals/p7`。按 Apply 送 `{"kind":"decide","proposalId":"p7","action":"apply"}`，另一次 Confirm 送 `{"kind":"confirm","planVersion":2}`。
 
 ```json
 {
@@ -265,7 +369,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 }
 ```
 
-**重送與競爭。** 從同一份 v1 建兩個待審提案，用兩支手機分別套用。一次成功，另一支應收到 409 並顯示新版本。成功端因斷線以相同 key 重送，應讀回第一次的 v2。再從 v1 獨立測 Keep original，確認版本與分組都未變。暫停收集後才抵達的擷取結果應被捨棄。
+**重送與競爭。** 從同一份 v1 建兩個待審提案，用兩支手機分別套用。一次成功，另一支應收到 409 並顯示新版本。成功端因斷線以相同 key 重送，應讀回第一次的 v2。再從 v1 獨立測 Keep original，確認版本與分組都未變。暫停收集後才抵達的擷取結果應被捨棄（待做，現有 `pause` 沒有 epoch）。
 
 <a name="agent-dispatch"></a>
 
@@ -275,7 +379,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 ### 本機的模型與難度
 
-依本機 `model-router` 和 2026/11/25 的 Codex 設定分派。表內是開發 Waymark 的模型；Waymark App 用來擷取景點與產生行程的模型由 C1、D1 另行設定。
+依本機 `model-router` 和 2026/11/25 的 Codex 設定分派。表內是開發 Waymark 的模型；Waymark App 用來擷取景點與產生行程的模型改經 OpenRouter 呼叫，由環境變數 `WAYMARK_MODEL_EXTRACTION`、`WAYMARK_MODEL_PLANNING` 設定，C1、D1 驗證選定的模型。
 
 | 難度 | 在此專案使用的 agent | 派給它的工作 |
 |---|---|---|
@@ -302,6 +406,22 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | D2 版本審閱 | **T2** 負責提案生命週期、並行 Apply、逐人確認及同筆交易保存 | 兩人同時按 Apply 只產生一份 v2，重送仍回原結果；Mia 確認後為 1/4 |
 | Q1 獨立驗收 | **T1** 依 §4 從外部入口重跑三情境；**T2** 用第二個視角重現權限、競爭與跨端異常；**T0** 核對交件版號 | 交給主對話可重現輸入、預期／實際結果與證據，並區分本機、真機、真服務 |
 
+### 11 張卡的完成度（`m3-preview-1`，11/29）
+
+| 卡 | 已完成 | 剩餘 |
+|---|---|---|
+| A1 | 四分頁、API client（`src/platform/api.ts`）、離線示範與測試連線切換、連結解析（`destination.ts`）、`preview` 的 EAS 設定、`waymark` scheme | 登入回跳、SecureStore、冷啟與恢復、app link 設定、簽署與真機驗證結果 |
+| A2 | Map、Place details、Manage、Import log、日曆分享、投票與筆記接本機後端 | 補地點、重新分析、邀請連結與 `exclude` 接後端、雙機同步實測 |
+| A3 | 時間軸、分組、差異、Edit、Apply／Keep original、Confirm、8 秒刷新、409 重載 | 連後端的 AI Chat、`answer`、Transport 的路線選擇、有投票與無投票的後端起點 |
+| B0 | workspace、單一 SQLite 連線、交易與 migration runner（`db/index.ts`）、`fixtures/`、`.env.example`、`seed:demo`、`dev:server`、英文 README | `deploy/`、可設定的主機與連接埠、持久磁碟、公開 HTTPS、安裝引導頁與 `/.well-known/` |
+| B1 | 命令入口、`Idempotency-Key` 去重與衝突、成員檢查、手動規劃工作與 `GET /jobs/{j}`（`http/`、`review/`） | 登入、`trip/`、`jobs/`、收集範圍與 epoch、`POST /trips`、`join`、真正的非同步工作 |
+| B2 | #20、#21、Save & finish 對話框、按鈕 ID、點擊者身分、重播去重、跨端重畫 | 閘道、其餘五種卡片、卡片綁定持久化、真實 Discord 傳輸層 |
+| C1 | Anthropic、Whisper 相容、Google Places adapter 與重播測試 | OpenRouter adapter、用量與成本中立化、轉錄網址設定、金鑰注入、真服務紀錄 |
+| C2 | 無（`memory/` 尚未建立） | 全部：`ingest`、`snapshot`、`edit`、`summarize`、匯入狀態與 epoch |
+| D1 | 手動變更的驗證（`review/manual.ts`） | `planner/`、`routes/`、模型產生的 `drafted`／`patch`／`clarify` |
+| D2 | 提案、套用、拒絕、逐人確認、競爭 Apply、歷史版本與日曆（`review/`） | 包成 `ReviewPort`、模型產生的提案接 `propose`、`acceptedVersion` 納入契約 |
+| Q1 | `tests/review-flow.test.ts` 與 11/25 的三張截圖（版面為 M2 重繪前） | `tests/integration/`、三情境的外部入口重跑、真機與真服務證據 |
+
 **交給主對話的開工指令**（準備實作時使用）：
 
 > 依 §5 模型表調度 Waymark，在本機 repo 開工。第一批派 B0 的 T2、A1 的 T1、C1 的 T1，三個 worker 各寫自己範圍。每次派工附上卡號、本次子任務、允許路徑、§4 測資與通過條件。主對話重跑驗收後，再依交接順序派下一個可開工的任務。
@@ -312,7 +432,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 #### A1　手機入口、登入、測試版
 
-- **範圍。** 擁有 `apps/mobile/app/`、`src/platform/`、`src/ui/` 與手機專案設定（均在 `apps/mobile/` 下）。建置 Expo 四分頁、共用 UI、API client、fixture／連線模式與 EAS preview。A2、A3 各自匯出畫面，A1 在此註冊。將 App ID、Android 套件名稱與簽章指紋交給 B0。
+- **範圍。** 擁有 `apps/mobile/` 的 `App.tsx`、`index.ts`、`src/platform/`、`src/ui/` 與手機專案設定（目前沒有 `app/` 目錄，也未使用 expo-router，頁面切換在 `App.tsx` 內以分頁狀態處理）。建置 Expo 四分頁、共用 UI、API client、fixture／連線模式與 EAS preview。A2、A3 各自匯出畫面，A1 在此註冊。將 App ID、Android 套件名稱與簽章指紋交給 B0。
 - **串接。** 系統瀏覽器開啟 `GET /auth/discord`，以 `POST /auth/mobile/exchange` 換取本人 session 並存 SecureStore。記住原本的旅程／提案，授權後先驗證成員再開 p7。401 提示重登，403 顯示權限問題，回前景重讀旅程。
 - **交付 A2、A3、B0。** 一套可切換的 API client、一個 APK、一個登記 iPhone 可裝的 ad hoc 版本。兩支手機從行動網路測冷啟、背景返回、取消登入再重試與開啟指定提案。尚未取得簽署或網域時，分列已通過的本機步驟與待驗的真機步驟。
 
@@ -345,14 +465,16 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 #### B2　Discord 七種卡片
 
 - **範圍。** 擁有 `apps/server/src/discord/`。用假的 `TripPort` 先重播一則分享和一次點擊，再接 B1。完成 #18、11、22、12、19、20、21，並保存原卡識別資料供更新。Bot 元件上的旅程／提案 ID 用於查詢，操作者取自當次 Discord interaction。
+- **已實作的按鈕識別。** 指令按鈕的 `custom_id` 為 `wm:review:{action}:{tripId}:{target}`，`target` 對 `apply`／`reject` 是提案 ID，對 `version`、`confirm`、`unconfirm`、`finish`、`save`、`cancel` 是接受版本號。ID 只用於查詢，操作者取自 interaction。#20 的按鈕：Apply（`apply`）、Keep original（`reject`）、Confirm version（`version`，套用後才出現）、連結按鈕 Open in app。#21：Confirm、Unconfirm、Save & finish（`finish`）、連結按鈕 Open in app 與 Download .ics。Save & finish 對話框（只有點擊者看得到）：Cancel（`cancel`）、Save & finish（`save`，送 `pause`）。`apply`／`reject`／`confirm`／`unconfirm`／`save` 以 interaction ID 作 `Idempotency-Key`。其餘五種卡片的識別格式待定義。
 - **交付 A1、Q1。** 在測試頻道讓兩位成員完成 From now on、分享、四種反應、摘要方向票、草案、澄清與修改。Open in app 打開同一提案；成員在手機套用後原卡也顯示 v2。Save & finish 先預覽保存內容，可取消；確認後新訊息不再匯入。以同一 interaction ID 重播時不重複計票。
 
 ### C 負責 AI 擷取與旅程記憶
 
 #### C1　模型、轉錄、地點查詢
 
-- **範圍。** 擁有 `apps/server/src/{model,places}/`，含轉錄 adapter。實作 `ModelPort.generate`、`TranscriptionPort.transcribe`、地點搜尋與營業時段查詢。C2 透過 MemoryPort 對外提供後兩項地點能力，D1 用 ModelPort 呼叫規劃模型。
-- **交付 C2、D1。** 交一份可重播的供應商回應及實際服務呼叫結果，列實際模型 ID、輸入來源、延遲與可得的成本資料。測營業時段已知、未知、確定未開；驗證同名地點、無法取用的媒體及供應商失敗都保留可判讀結果。金鑰由 B0 記其設定名稱，值只在後端使用。
+- **範圍。** 擁有 `apps/server/src/{model,places}/`，含轉錄 adapter。實作 `ModelPort.generate`（OpenRouter chat completions）、`TranscriptionPort.transcribe`、地點搜尋與營業時段查詢。C2 透過 MemoryPort 對外提供後兩項地點能力，D1 用 ModelPort 呼叫規劃模型。
+- **OpenRouter。** 新增 OpenRouter adapter（`json_schema` 結構化輸出、`provider.require_parameters`），模型 ID 與金鑰由環境變數提供，adapter 不讀環境變數。提供 C2、D1 共用的「驗證、有界修復」包裝：驗證失敗最多再呼叫一次，仍失敗拋出 `UPSTREAM_UNAVAILABLE`。用量與成本改為與供應商無關的格式（輸入／輸出／快取 token、音訊秒數、`costUsd`），每次呼叫寫成一筆供每趟加總。`TRANSCRIPTIONS_URL` 改為可設定。
+- **交付 C2、D1。** 交一份可重播的供應商回應及實際服務呼叫結果，列實際模型 ID、輸入來源、延遲與可得的成本資料。至少對所選的兩個便宜模型各跑一次，記錄結構化輸出的成功率、修復次數與每次呼叫成本。測營業時段已知、未知、確定未開；驗證同名地點、無法取用的媒體及供應商失敗都保留可判讀結果。金鑰由 B0 記其設定名稱，值只在後端使用。
 
 #### C2　Memory、匯入、投票與補正
 
@@ -363,7 +485,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 #### D1　Planner、路線與局部修改
 
-- **範圍。** 擁有 `apps/server/src/{planner,routes}/`。讀 `GenerationInput`，使用 C1 的模型介面及 C2 的同版記憶。首案回 `drafted`，修改回 `patch`，缺資訊回 `clarify`。驗證模型輸出的欄位和來源 ID，檢查時窗、已知營業時間、分組與會合。
+- **範圍。** 擁有 `apps/server/src/{planner,routes}/`。讀 `GenerationInput`，使用 C1 的模型介面（OpenRouter 規劃模型）及 C2 的同版記憶。首案回 `drafted`，修改回 `patch`，缺資訊回 `clarify`。驗證模型輸出的欄位和來源 ID，檢查時窗、已知營業時間、分組與會合。
 - **交付 A3、D2。** 分別以有摘要及無摘要的測資安排 Day 2 13:15–17:30。使用者選祇園後才產生可審預覽，保留窗外行程與票數。Day 3 的 patch 將出發改成 11:00、移除大阪城、保留 16:00 會合。比較同路段的交通，未知票價回 null、無方案回空陣列；Use 的 optionId 綁版本、路段與出發時間。至少留一筆真實模型與路線服務的驗收紀錄。
 
 #### D2　Review、版本與日曆
@@ -401,7 +523,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 | 適用卡 | 用途與安裝量 | 選用時執行 |
 |---|---|---|
-| A1 | 四個分頁、巢狀提案路徑與深層連結，約 35.3K。[expo-router](https://skills.sh/expo/skills/expo-router) | `npx skills add expo/skills --skill expo-router` |
+| A1 | 四個分頁、巢狀提案路徑與深層連結，約 35.3K。專案目前未使用 expo-router，採用前須評估對現有 `App.tsx` 的改動。[expo-router](https://skills.sh/expo/skills/expo-router) | `npx skills add expo/skills --skill expo-router` |
 | A2、A3 | iOS／Android 的原生介面元件，約 41.2K。[expo-native-ui](https://skills.sh/expo/skills/expo-native-ui) | `npx skills add expo/skills --skill expo-native-ui` |
 | A1 發佈 | EAS 簽署與 build 設定，約 29.9K。這次走 APK 與 iOS ad hoc 的 internal distribution。[eas-app-stores](https://skills.sh/expo/skills/eas-app-stores) · [測試版發佈設定](https://docs.expo.dev/build/internal-distribution/) | `npx skills add expo/skills --skill eas-app-stores` |
 
@@ -416,6 +538,8 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | **11/29** | 跑情境③。使用者安排兩位已同意參與測試的實際成員完成跨端修改、確認、Save & finish、重開及匯出日曆；他們參與測試而非分攤開發。Q1 核對 §4 的重試與 409 案例 |
 | **11/30** | 使用者邀請沒看過設計且自願參與的朋友，先只讀英文 User Flows，再自行走上述 2–3 個情境。記下哪一步需要提示、完成時間、手機型號、測試版號與實際結果，交 Q1 核對 |
 | **12/01–02** | 12/01 由 Codex 在乾淨環境按英文 README 本機啟動，使用者安排實際受測者用釋出的測試版走一遍並提供證據。Q1 獨立核對，協調者凍結同一版本完成錄影、報告及 ZIP，12/02 由使用者提交 |
+
+**11/29 進度。** 上表的 11/25–11/28 目標，目前只達成與 App、審閱與日曆有關的部分：手機畫面與離線示範完整，本機後端能完成情境 ③ 的審閱、套用、確認與匯出；11/26 的簽署安裝與行動網路驗證，儲存庫只有 `eas.json` 設定，實際建置與真機結果需使用者回報；11/27 的收集與地點補正、11/28 的祇園規劃都需要尚未建立的 Discord 閘道、`memory/`、`planner/` 與 OpenRouter 呼叫，故未達成。剩餘工作的優先序：登入與公開 HTTPS、收集與記憶、OpenRouter 規劃加驗證與修復、其餘五種 Discord 卡片，最後才是 Manage 的進階操作。
 
 **若整合落後。** 先保住「分享能追來源、AI 可預覽與拒絕、兩端同版且逐人確認」三段操作。畫板 4 的上方時間帶可留作 A/B 比較，Manage 的進階管理操作依前述範圍排在核心驗收後。排程變動由 Codex 協調者記下受影響的 M2 情境、目前可操作部分及替代展示，Q1 核對對應證據。展示真實服務的步驟與合成測資要在報告標明。
 

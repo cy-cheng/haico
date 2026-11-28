@@ -2,6 +2,19 @@
 
 Waymark helps a travel group turn shared places into a reviewed itinerary. This local preview opens the three-day Kansai Fall Trip with four members, an accepted v1 itinerary, and Mia’s pending Day 3 change. The server stores each decision in SQLite. The data in this demo is synthetic.
 
+## What `m3-preview-1` contains
+
+Commit `5899c21`, tagged `m3-preview-1`, is the current test build. The sections below separate what runs today from what the [implementation plan](IMPLEMENTATION_PLAN.md) still schedules.
+
+**Implemented.**
+
+- **Mobile app.** The four tabs, Import log, place details, the Day 3 review and the Transport screen work in offline demo mode (`apps/mobile/src/platform/demo.ts`) in the M2 visual style. Offline mode replays AI Chat, Re-analyze, Add place and route choices from sample data.
+- **Local server** (`apps/server/src/`, Fastify and SQLite, dev tokens only). Reads: `GET /api/v1/me`, `/trips`, `/trips/{t}`, `/trips/{t}/proposals/{p}`, `/trips/{t}/jobs/{j}` and `/trips/{t}/calendar.ics?version=N`, plus `GET /health`. Commands at `POST /api/v1/trips/{t}/commands`: `plan` with manual changes only (`retime_day`, `add_stop`, `remove_stop`, `retime`), `decide`, `confirm`, `unconfirm`, `pause`, and `edit_memory` with `vote`, `set_candidate_note` and `vote_option`. Every command needs an `Idempotency-Key`.
+- **Discord review cards.** Only the change proposal (#20) and the confirm and Save & finish card (#21) exist, in `apps/server/src/discord/`. Tests drive them through a fake transport.
+- **Provider adapters** (`apps/server/src/model/`, `places/`). An Anthropic model adapter, a Whisper-compatible transcription adapter and a Google Places adapter pass replay tests. None is wired into the server.
+
+**Not implemented yet.** Every other command returns `422 UNSUPPORTED_COMMAND`: model plans (`draft`, `revise`, `answer`), `collect`, `retry_import`, `summarize`, and the memory edits `resolve`, `add_place`, `exclude`, `preference` and `edit_note`. Manual `reorder`, `split` and `choose_route` are also refused. Routes `POST /trips`, `POST /trips/{t}/join`, `GET /trips/{t}/places/search`, `GET /trips/{t}/routes` and `/auth/*` do not exist and answer 404. There is no Discord gateway, login, memory, planner, routes, trip or jobs module, no hosted HTTPS backend, and no deep-link or app-link configuration beyond the `waymark://` scheme. The mobile app connects to the local server with a pasted token and keeps it in memory only.
+
 ## Run the preview
 
 Use Node.js 24.2 or newer and npm. From the repository root, enter `milestone3` and run the following commands.
@@ -15,7 +28,7 @@ npm run seed:demo
 npm run dev:server
 ```
 
-Keep the server terminal open. It listens on `http://127.0.0.1:3000` and prints separate, two-hour demo tokens for Alex and Mia. Each restart issues new tokens. The local preview needs no provider credentials. Public hosting and tunnels are outside this release.
+Keep the server terminal open. It listens on `http://127.0.0.1:3000` (host and port are fixed in `apps/server/src/index.ts`) and prints separate, two-hour demo tokens for Alex and Mia. Each restart issues new tokens. The local preview needs no provider credentials. Public hosting and tunnels are outside this release.
 
 In another terminal, open the same `milestone3` directory and start the app in a browser.
 
@@ -35,7 +48,7 @@ Choose **Apply** to create v2. It starts with zero confirmations. Open the app i
 
 To create a new proposal, open **Map**, tap the Yasaka Shrine pin and expand its card, select **Day 2**, enter 14:00–14:45 and choose **Preview addition**. Both members can review the pending change while the accepted itinerary stays on its current version. The server records the member who requested it and checks the requested time against the existing itinerary.
 
-In the offline demo, **AI Chat** replays the sample planning conversations. The live Discord gateway and AI services still need to be connected. The two Discord review cards, the change proposal and the confirm card with **Save & finish**, can be exercised through `npm test`: an Apply click and a confirmation from the mobile API use the same SQLite state, and refreshing the original message shows the new count. The tests provide the Discord transport and the original message binding.
+In the offline demo, **AI Chat** replays the sample planning conversations. Connected to the local server, the app turns off AI Chat planning, Ask AI, Transport route choice, Re-analyze, Add place, removing a candidate, resuming collection and the invitation link, because the server does not implement them yet. The live Discord gateway and the AI services still need to be connected. The two Discord review cards, the change proposal and the confirm card with **Save & finish**, can be exercised through `npm test`: an Apply click and a confirmation from the mobile API use the same SQLite state, and refreshing the original message shows the new count. The tests provide the Discord transport and the original message binding.
 
 ## Replay and persistence
 
@@ -51,15 +64,37 @@ The command prints the new database path. Stop the previous server and start it 
 WAYMARK_DB_PATH="/absolute/path/printed/by/the/seed" npm run dev:server
 ```
 
-To use a persistent location of your choice, set `WAYMARK_DB_PATH` before both seeding and starting the server. You can also copy `.env.example` to `.env` and set it there.
+To use a persistent location of your choice, set `WAYMARK_DB_PATH` before both seeding and starting the server. You can also copy `.env.example` to `.env` and set it there. The `seed:demo` and `dev:server` scripts load `.env` from the directory where you run them (`node --env-file-if-exists=.env`). Today `.env.example` contains only the commented, optional `WAYMARK_DB_PATH`. When the model and Discord adapters are wired in, the same file will also list the variables in the next section, each without a value. Keep real keys in `.env`, which Git ignores, and never in `.env.example`.
+
+## Configuration
+
+| Variable | Read by | Status | Purpose |
+|---|---|---|---|
+| `WAYMARK_DB_PATH` | server and `seed:demo` | implemented | SQLite file. Default `data/waymark.sqlite` in the workspace |
+| `EXPO_PUBLIC_API_URL` | mobile app | implemented | Default server address, also the trusted origin for HTTPS trip links. Empty by default |
+| `EXPO_PUBLIC_ALLOW_TEST_SESSION` | mobile app | implemented | `1` shows **Connect to test server**. Always on in development. The `preview` build profile sets it |
+| `OPENROUTER_API_KEY` | server | proposed, not wired | Bearer key for `https://openrouter.ai/api/v1/chat/completions` |
+| `WAYMARK_MODEL_EXTRACTION` | server | proposed, not wired | OpenRouter model ID for extract, ground and summarize |
+| `WAYMARK_MODEL_PLANNING` | server | proposed, not wired | OpenRouter model ID for draft and revise |
+| Transcription URL, key and model | server | proposed, owner decision open | A separate Whisper-compatible endpoint (see below) |
+| Google Maps key | server | proposed, not wired | Places and Routes. Names are not fixed yet |
+| Discord bot token, OAuth client ID and secret, public HTTPS origin | server | planned | Gateway, sign-in and card links |
+
+Model IDs live only in environment variables, never in code. The code and tests still contain Claude model IDs (`fixtureModels` in `apps/server/src/model/fixtures.ts`) because they drive offline replays only.
+
+### Model provider decision
+
+The agent will call low-cost models through OpenRouter, an OpenAI-compatible chat completions API, instead of the Anthropic API. This replaces extract, ground, summarize, draft and revise. The existing Anthropic adapter is the starting point for an OpenRouter adapter, which is not written yet. Cheap models differ in structured-output support, so the server must validate every response against its JSON schema, make one bounded repair or retry attempt, and otherwise fail the job with `UPSTREAM_UNAVAILABLE`. Token usage and cost are recorded in a provider-neutral shape so each trip can be compared with the plan's US$2 estimate. Google Places and Routes are unchanged.
+
+Transcription stays a separate, configurable Whisper-compatible endpoint. OpenRouter's published OpenAPI document (`openrouter.ai/openapi.yaml`) lists `POST /api/v1/audio/transcriptions` with an OpenAI-style multipart upload and a `{text, usage}` response, so OpenRouter could serve it. The adapter currently hardcodes the OpenAI URL, and the owner has not chosen the provider.
 
 ## Shared data and tests
 
 The checked-in fixtures mirror the three JSON examples in section 4 of the implementation plan. `fixtures/trip-view.json` contains the shared starting snapshot. `fixtures/command.json` supplies the Day 2 Gion request. `fixtures/day3-patch.json` supplies the Day 3 change. The CLI seeds `p7` separately so the same snapshot works for tests that need an empty proposal queue.
 
-The test suite uses isolated databases. It also exercises the same HTTP client used by the app with two members, concurrent decisions, request retries and calendar export across versions. Anthropic, transcription and Google Places adapters are exercised with recorded-format synthetic responses. See the [provider handoff](apps/server/src/model/README.md) for replay instructions and the [implementation plan](IMPLEMENTATION_PLAN.md) for Discord collection, hosted services and device testing.
+The test suite uses isolated databases. It also exercises the same HTTP client used by the app with two members, concurrent decisions, request retries and calendar export across versions. The Anthropic, transcription and Google Places adapters are exercised with recorded-format synthetic responses. The Anthropic adapter is to be replaced by an OpenRouter one. See the [provider handoff](apps/server/src/model/README.md) for replay instructions and the [implementation plan](IMPLEMENTATION_PLAN.md) for Discord collection, hosted services and device testing.
 
-On November 25, Q1 ran the exported web app at 390 × 844 in Chromium against the local HTTP server and a fresh SQLite database. The two sessions used distinct credentials. See [Alex reviewing the change](evaluation/day3-review/alex-review.png), [v2 immediately after Apply](evaluation/day3-review/alex-v2.png) and [v2 after Mia’s confirmation](evaluation/day3-review/mia-v2.png).
+On November 25, before the M2 restyle, Q1 ran the exported web app at 390 × 844 in Chromium against the local HTTP server and a fresh SQLite database. The two sessions used distinct credentials. See [Alex reviewing the change](evaluation/day3-review/alex-review.png), [v2 immediately after Apply](evaluation/day3-review/alex-v2.png) and [v2 after Mia’s confirmation](evaluation/day3-review/mia-v2.png). The screenshots show the earlier layout and need to be recaptured for `m3-preview-1`.
 
 ## Install a preview on Android or iPhone
 
