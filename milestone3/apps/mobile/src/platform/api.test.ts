@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Proposal } from '@waymark/contracts'
-import { createApiClient, RequestError, serverOrigin } from './api'
+import { allCapabilities, createApiClient, noCapabilities, publicServerUrl, RequestError, serverOrigin } from './api'
+import { featuresFor } from './capabilities'
 import { createDemoClient } from './demo'
 
 test('the client limits cleartext HTTP to loopback and private numeric addresses', () => {
@@ -77,4 +78,81 @@ test('Gion preview and Keep original leave the saved poll and accepted plan unch
   const rejected = await client.command('osaka', { kind: 'decide', action: 'reject', proposalId: proposal.id }, 'reject-1')
   assert.deepEqual(rejected.accepted, before.accepted)
   assert.deepEqual(rejected.memory.summaries, before.memory.summaries)
+})
+
+function recorder(body: unknown = {}, status = 200) {
+  const seen: { url: string; init?: RequestInit }[] = []
+  const http = (async (input: string | URL | Request, init?: RequestInit) => {
+    seen.push({ url: String(input), init })
+    return new Response(JSON.stringify(body), { status })
+  }) as typeof fetch
+  return { seen, http }
+}
+
+test('joining sends an empty POST with the same Idempotency-Key and bearer token', async () => {
+  const { seen, http } = recorder({})
+  const client = createApiClient('https://waymark.example', { accessToken: () => 'session-1' }, http)
+  await client.join('osaka', 'join-key-1')
+  assert.equal(seen[0].url, 'https://waymark.example/api/v1/trips/osaka/join')
+  assert.equal(seen[0].init?.method, 'POST')
+  assert.equal(seen[0].init?.body, undefined)
+  const headers = new Headers(seen[0].init?.headers)
+  assert.equal(headers.get('Idempotency-Key'), 'join-key-1')
+  assert.equal(headers.get('Authorization'), 'Bearer session-1')
+})
+
+test('place search and routes use the live endpoints with encoded query values', async () => {
+  const { seen, http } = recorder([])
+  const client = createApiClient('https://waymark.example', { accessToken: () => 'session-1' }, http)
+  await client.search('osaka', 'Café & bar?')
+  await client.routes('osaka', 2, 's1', 's/2', ['rail', 'bus'])
+  assert.equal(seen[0].url, 'https://waymark.example/api/v1/trips/osaka/places/search?q=Caf%C3%A9%20%26%20bar%3F')
+  assert.equal(seen[0].init?.method, 'GET')
+  const url = new URL(seen[1].url)
+  assert.equal(url.pathname, '/api/v1/trips/osaka/routes')
+  assert.deepEqual(Object.fromEntries(url.searchParams), { version: '2', from: 's1', to: 's/2', modes: 'rail,bus' })
+})
+
+test('capabilities are read without a session; an older server without the endpoint reports nothing available', async () => {
+  const ok = recorder({ planner: true, routes: 'yes', placeSearch: true, extra: true })
+  const client = createApiClient('https://waymark.example', { accessToken: () => null }, ok.http)
+  const caps = await client.capabilities()
+  assert.equal(ok.seen[0].url, 'https://waymark.example/api/v1/capabilities')
+  assert.equal(new Headers(ok.seen[0].init?.headers).get('Authorization'), null)
+  assert.deepEqual(caps, { ...noCapabilities, planner: true, placeSearch: true })
+  const old = createApiClient('https://waymark.example', { accessToken: () => null }, recorder({ error: { code: 'NOT_FOUND', message: 'Route not found.' } }, 404).http)
+  assert.deepEqual(await old.capabilities(), noCapabilities)
+  const down = createApiClient('https://waymark.example', { accessToken: () => null }, recorder({}, 500).http)
+  await assert.rejects(() => down.capabilities(), (err: unknown) => err instanceof RequestError && err.status === 500)
+  assert.deepEqual(await createDemoClient().capabilities(), allCapabilities)
+})
+
+test('a signed-out request fails before the network and a 401 reports which token ended', async () => {
+  const { seen, http } = recorder({})
+  const client = createApiClient('https://waymark.example', { accessToken: () => null }, http)
+  await assert.rejects(() => client.trips(), (err: unknown) => err instanceof RequestError && err.status === 401)
+  assert.equal(seen.length, 0)
+})
+
+test('features follow the capabilities: unknown keeps providers off, the offline demo keeps everything on', () => {
+  const publicUrl = 'https://waymark.example'
+  const live = { ...noCapabilities, planner: true, routes: false, placeSearch: true, imports: false }
+  assert.deepEqual(featuresFor({ capabilities: live, offline: false, publicUrl, member: true }),
+    { planning: true, routes: false, reanalyze: false, placeLookup: true, invite: true })
+  assert.deepEqual(featuresFor({ capabilities: null, offline: false, publicUrl, member: true }),
+    { planning: false, routes: false, reanalyze: false, placeLookup: false, invite: true })
+  assert.deepEqual(featuresFor({ capabilities: noCapabilities, offline: true, publicUrl: null, member: false }),
+    { planning: true, routes: true, reanalyze: true, placeLookup: true, invite: false })
+  assert.deepEqual(featuresFor({ capabilities: allCapabilities, offline: false, publicUrl: null, member: true }),
+    { planning: true, routes: true, reanalyze: true, placeLookup: true, invite: false })
+})
+
+test('the Invite button needs a public https server and a member of the trip', () => {
+  assert.equal(publicServerUrl('https://waymark.example/'), 'https://waymark.example')
+  assert.equal(publicServerUrl('https://waymark.example:8443/api/v1'), 'https://waymark.example:8443')
+  for (const value of ['http://waymark.example', 'http://127.0.0.1:3000', 'https://localhost', 'https://192.168.1.5', 'https://intranet', 'https://mac.local', '', null, undefined, 'nonsense']) {
+    assert.equal(publicServerUrl(value), null, String(value))
+  }
+  const caps = allCapabilities
+  assert.equal(featuresFor({ capabilities: caps, offline: false, publicUrl: publicServerUrl('https://waymark.example'), member: false }).invite, false)
 })

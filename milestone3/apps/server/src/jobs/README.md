@@ -53,3 +53,7 @@ queue.register('plan.draft', planDraft)
 - **Retry.** `queue.retry(tripId, jobId)` requeues a failed or cancelled job with a fresh attempt count.
 - **Restart.** `queue.start()` first calls `recover()`: a job left `running` goes back to `queued` if it has attempts left and otherwise fails with `INTERNAL`. `queue.stop()` aborts running handlers and returns their jobs to the queue without using an attempt. Handlers must therefore be safe to run twice, which `commit` makes easy: nothing persists until the last step.
 - **Tests.** Build the queue on an in-memory database, register a handler and call `await queue.drain()`; nothing runs in the background until `start()`.
+
+## Finished-job events
+
+`queue.onFinished(listener)` calls `listener({ tripId, jobId, memberId, kind, payload, status })` once a job has succeeded, failed or been cancelled (including a job that was interrupted and has no attempts left at `recover()`). It is not called when a job waits for a retry or goes back to the queue on shutdown. The listener runs after the job's transaction committed, so reading the job or the trip shows the final state. A listener that throws goes to `onError` and never changes the job. It returns an unsubscribe function. The events are in memory: a listener that must not miss one across a restart (the Discord bot does) records what it handled and rescans finished jobs on start.

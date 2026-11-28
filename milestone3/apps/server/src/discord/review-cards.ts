@@ -28,11 +28,11 @@ export type ReviewMessage = {
 
 const cardPrefix = 'wm:review:'
 export const reviewId = /^[A-Za-z0-9_-]{1,40}$/
-type VersionAction = 'version' | 'confirm' | 'unconfirm' | 'finish' | 'save' | 'cancel'
-const versionActions = new Set<string>(['version', 'confirm', 'unconfirm', 'finish', 'save', 'cancel'])
+type VersionAction = 'version' | 'confirm' | 'unconfirm' | 'finish' | 'save' | 'cancel' | 'download'
+const versionActions = new Set<string>(['version', 'confirm', 'unconfirm', 'finish', 'save', 'cancel', 'download'])
 
 // `version` is Confirm version on #20. `finish` opens the Save & finish dialog on #21, whose
-// buttons are `cancel` and `save`. Every version action names the accepted version it acts on.
+// buttons are `cancel` and `save`. `download` is #21's Download .ics, answered privately with a fresh link. Every version action names the accepted version it acts on.
 export type ReviewComponent =
   | { tripId: Id; action: 'apply' | 'reject'; proposalId: Id }
   | { tripId: Id; action: VersionAction; planVersion: number }
@@ -65,16 +65,12 @@ export function appHttpsOrigin(value: string): string {
   return url.origin
 }
 
-export function appButton(appOrigin: string, label: string, tripId: Id,
-  target?: { proposalId: Id } | { calendarVersion: number }): LinkButton {
-  const proposalId = target && 'proposalId' in target ? target.proposalId : undefined
-  const version = target && 'calendarVersion' in target ? target.calendarVersion : undefined
-  if (!reviewId.test(tripId) || (proposalId !== undefined && !reviewId.test(proposalId))
-    || (version !== undefined && (!Number.isSafeInteger(version) || version < 1))) {
-    throw new Error('The app link has an unsupported trip, proposal, or version ID.')
+export function appButton(appOrigin: string, label: string, tripId: Id, target?: { proposalId: Id }): LinkButton {
+  const proposalId = target?.proposalId
+  if (!reviewId.test(tripId) || (proposalId !== undefined && !reviewId.test(proposalId))) {
+    throw new Error('The app link has an unsupported trip or proposal ID.')
   }
   const path = `/trips/${tripId}` + (proposalId !== undefined ? `/proposals/${proposalId}` : '')
-    + (version !== undefined ? `/calendar.ics?version=${version}` : '')
   return { type: 2, style: 5, label, url: new URL(path, appHttpsOrigin(appOrigin)).href }
 }
 
@@ -387,7 +383,7 @@ export function buildVersionCard(view: TripView, proposal: Proposal, appOrigin: 
   if (view.collection === 'paused') {
     return message({ title: 'Saved · collection paused', color: colors.closed, description: lines([
       `Itinerary v${version} · ${count} confirmed`, '', list,
-    ]) }, [open, appButton(appOrigin, 'Download .ics', tripId, { calendarVersion: version }), ...confirm])
+    ]) }, [open, commandButton(tripId, 'download', version, 'Download .ics', 2), ...confirm])
   }
   return message({ title: `Itinerary v${version}`, color: colors.version, description: lines([summary, '', list, count]) },
     [...confirm, commandButton(tripId, 'finish', version, 'Save & finish', 2), open])
@@ -424,6 +420,19 @@ export function buildSavedNote(view: TripView, version: number): ReviewMessage {
 export function buildAlreadySavedNote(view: TripView): ReviewMessage {
   const version = view.accepted ? `Itinerary v${view.accepted.version}` : undefined
   return message({ title: 'Already saved · collection is paused', color: colors.closed, description: version }, [], true)
+}
+
+// Private reply to Download .ics. The link is signed for the member who pressed the button and expires, so it never goes in the channel.
+export function buildCalendarLinkNote(version: number, link: { url: string; expiresAt: string }): ReviewMessage {
+  const minutes = Math.max(1, Math.round((Date.parse(link.expiresAt) - Date.now()) / 60_000))
+  return message({ title: `Itinerary v${version} · calendar file`,
+    description: `This link is only for you and works for about ${plural(minutes, 'minute')}. Press Download .ics again for a new one.` },
+  [{ type: 2, style: 5, label: 'Download .ics', url: link.url }], true)
+}
+
+// Shown when a Save & finish dialog is pressed after it expired or the bot restarted without it.
+export function buildExpiredDialogNote(): ReviewMessage {
+  return message({ title: 'This dialog has expired', description: 'Press Save & finish on the version card to open it again.' }, [])
 }
 
 export function buildCancelledNote(): ReviewMessage {

@@ -15,6 +15,7 @@ import { readModes, type RouteService } from '../routes/service.js'
 import { verifyCalendarLink } from '../trip/calendar-link.js'
 import { readNewTrip } from '../trip/lifecycle.js'
 import { createTripService, type LocalTripPort } from '../trip/service.js'
+import { readCapabilities, type Capabilities } from './capabilities.js'
 import { readCommand } from './commands.js'
 import {
   appleAppSiteAssociation, assetLinks, openInAppPage, page, pageSecurityHeaders, validLinkId,
@@ -37,6 +38,8 @@ export type ServerDeps = {
   routes?: RouteService
   // Place search and message ingestion. Without it the places route answers 422 UNSUPPORTED_COMMAND.
   memory?: MemoryService
+  // What only start-up knows (a transcription adapter, a running Discord gateway) for GET /api/v1/capabilities.
+  capabilities?: Partial<Pick<Capabilities, 'transcription' | 'discordBot'>>
   now?: () => number
 }
 
@@ -123,6 +126,9 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   })
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Route not found.' } }))
   app.get('/health', async () => ({ status: 'ok' }))
+  // Public: it names no trip or member. The app asks before sign-in to know whether Discord login is on.
+  app.get('/api/v1/capabilities', async (): Promise<Capabilities> =>
+    readCapabilities({ config, queue, memory: deps.memory, routes: deps.routes, extra: deps.capabilities }))
 
   function bearer(req: FastifyRequest): string | null {
     return /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? null

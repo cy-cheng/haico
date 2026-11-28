@@ -1,7 +1,23 @@
 import type { Destination } from './api'
+import { readAuthCallback, type AuthCallback } from './auth'
+
+/** What an incoming link asks the app to do. */
+export type Link =
+  | { kind: 'destination'; destination: Destination }
+  | { kind: 'auth'; callback: AuthCallback }
+
+function trusts(trusted: string | readonly (string | null | undefined)[] | undefined, origin: string): boolean {
+  for (const entry of typeof trusted === 'string' ? [trusted] : trusted ?? []) {
+    try {
+      if (entry && new URL(entry).origin === origin) return true
+    } catch { /* an empty or odd entry trusts nothing */ }
+  }
+  return false
+}
 
 // Links carry trip identifiers. The session and API address come from the app.
-export function readDestination(link: string | null, trustedOrigin?: string): Destination | null {
+// Valid: waymark://trips/{t}[/proposals/{p}][?join=1], and the same path on an https origin the app trusts.
+export function readDestination(link: string | null, trustedOrigin?: string | readonly (string | null | undefined)[]): Destination | null {
   if (!link) return null
   try {
     const url = new URL(link)
@@ -9,7 +25,7 @@ export function readDestination(link: string | null, trustedOrigin?: string): De
     let path: string
     if (url.protocol === 'waymark:' && url.hostname === 'trips' && !url.port) {
       path = '/trips' + url.pathname
-    } else if (trustedOrigin && ['http:', 'https:'].includes(url.protocol) && url.origin === new URL(trustedOrigin).origin) {
+    } else if (['http:', 'https:'].includes(url.protocol) && url.origin !== 'null' && trusts(trustedOrigin, url.origin)) {
       path = url.pathname
     } else {
       return null
@@ -23,4 +39,12 @@ export function readDestination(link: string | null, trustedOrigin?: string): De
   } catch {
     return null
   }
+}
+
+/** Every link the app reacts to: a trip or proposal to open, or the return from the sign-in browser. Anything else is null. */
+export function readLink(link: string | null, trustedOrigin?: string | readonly (string | null | undefined)[]): Link | null {
+  const callback = readAuthCallback(link)
+  if (callback) return { kind: 'auth', callback }
+  const destination = readDestination(link, trustedOrigin)
+  return destination ? { kind: 'destination', destination } : null
 }

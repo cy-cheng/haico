@@ -1,7 +1,8 @@
-import type { AcceptedPlan, Actor, Id, Itinerary, Proposal, SyncCommand, TripPort, TripView } from '@waymark/contracts'
+import type { AcceptedPlan, Actor, CalendarLink, Id, Itinerary, Proposal, SyncCommand, TripPort, TripView } from '@waymark/contracts'
 import { TripError } from '../review/service.js'
 import {
-  appHttpsOrigin, buildAlreadySavedNote, buildCancelledNote, buildChangeProposalCard, buildFinishDialog, buildSavedNote, buildVersionCard, knownBase,
+  appHttpsOrigin, buildAlreadySavedNote, buildCalendarLinkNote, buildCancelledNote, buildChangeProposalCard, buildExpiredDialogNote, buildFinishDialog,
+  buildSavedNote, buildVersionCard, knownBase,
   parseReviewComponent, type ReviewComponent, type ReviewMessage,
 } from './review-cards.js'
 
@@ -11,7 +12,26 @@ export type ReviewCardKind = 'proposal' | 'version'
 export type ReviewCardBinding = ReviewMessageAddress & { tripId: Id; proposalId: Id; card?: ReviewCardKind }
 type Card = Required<ReviewCardBinding>
 // An ephemeral Save & finish dialog, opened from the #21 card `versionCard`.
-type Dialog = ReviewMessageAddress & { tripId: Id; versionCard: Id; planVersion: number }
+export type ReviewDialog = ReviewMessageAddress & { tripId: Id; versionCard: Id; planVersion: number }
+type Dialog = ReviewDialog & { createdAt?: number }
+
+// Where the adapter keeps what it must not forget across a restart: which messages are #20 and #21 cards, and the open
+// Save & finish dialogs. Synchronous because the adapter registers cards while it handles a click.
+export interface ReviewStore {
+  saveCard(card: Required<ReviewCardBinding>): void
+  cards(): Required<ReviewCardBinding>[]
+  saveDialog(dialog: ReviewDialog, createdAt: number): void
+  dialog(address: ReviewMessageAddress): (ReviewDialog & { createdAt: number }) | null
+}
+
+export type ReviewAdapterOptions = {
+  // Signs a download link for one member and one accepted version. Without it, Download .ics answers that it is unavailable.
+  calendarLinks?: (tripId: Id, version: number, memberId: Id) => CalendarLink
+  store?: ReviewStore
+  // How long a Save & finish dialog works. Discord's private messages stop answering after 15 minutes anyway.
+  dialogTtlMs?: number
+  now?: () => number
+}
 
 // The transport has already authenticated the event and resolved the clicker's member ID.
 export type AuthenticatedReviewInteraction = ReviewMessageAddress & {
@@ -37,7 +57,7 @@ type ReviewTrips = Pick<TripPort, 'forChannel' | 'view' | 'proposal' | 'run'> & 
 
 const cardActions: Record<ReviewCardKind, ReadonlySet<ReviewComponent['action']>> = {
   proposal: new Set(['apply', 'reject', 'version']),
-  version: new Set(['confirm', 'unconfirm', 'finish']),
+  version: new Set(['confirm', 'unconfirm', 'finish', 'download']),
 }
 
 function wrongCard(): never {
@@ -49,8 +69,10 @@ function staleVersion(view: TripView): never {
     { planVersion: view.accepted?.version ?? 0, memoryRevision: view.memory.revision })
 }
 
-export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessageTransport, appOrigin: string) {
+export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessageTransport, appOrigin: string, options: ReviewAdapterOptions = {}) {
   const origin = appHttpsOrigin(appOrigin)
+  const now = options.now ?? Date.now
+  const dialogTtlMs = options.dialogTtlMs ?? 15 * 60 * 1000
   const bindings = new Map<Id, Card>()
   const versionCards = new Map<Id, Id>() // #20 message ID → the #21 message posted below it
   const dialogs = new Map<Id, Dialog>()
@@ -65,6 +87,7 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
       throw new Error('A review message cannot be rebound to another channel, trip, proposal, or card.')
     }
     bindings.set(card.messageId, card)
+    options.store?.saveCard(card)
     // A restarted bot can re-register both cards in either order; link them so Confirm version does not post twice.
     const sameReview = (other: Card) => other.channelId === card.channelId && other.tripId === card.tripId && other.proposalId === card.proposalId
     for (const other of bindings.values()) {
@@ -72,6 +95,13 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
       if (card.card === 'version' && other.card === 'proposal' && !versionCards.has(other.messageId)) versionCards.set(other.messageId, card.messageId)
       if (card.card === 'proposal' && other.card === 'version' && !versionCards.has(card.messageId)) versionCards.set(card.messageId, other.messageId)
     }
+  }
+
+  // Registers the cards a previous run saved, so their buttons keep working after a restart.
+  function restore(): number {
+    const saved = options.store?.cards() ?? []
+    for (const card of saved) register(card)
+    return saved.length
   }
 
   function originalCard(address: ReviewMessageAddress): Card {
@@ -177,17 +207,40 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     }
     const reply = await transport.replyPrivately(event, buildFinishDialog(view, proposal))
     if (reply.channelId !== card.channelId) throw new Error('Discord posted the dialog in another channel.')
-    dialogs.set(reply.messageId, { ...reply, tripId: card.tripId, versionCard: card.messageId, planVersion })
+    const dialog = { ...reply, tripId: card.tripId, versionCard: card.messageId, planVersion }
+    dialogs.set(reply.messageId, { ...dialog, createdAt: now() })
+    options.store?.saveDialog(dialog, now())
+  }
+
+  // The dialog for a private message, from memory or from what a previous run saved. Null when this was never a dialog.
+  function dialogAt(address: ReviewMessageAddress): Dialog | null {
+    const known = dialogs.get(address.messageId)
+    if (known) return known
+    const saved = options.store?.dialog(address) ?? null
+    if (saved) dialogs.set(saved.messageId, saved)
+    return saved
+  }
+
+  // Download .ics: a fresh signed link for the member who pressed it, in a private reply.
+  async function sendCalendarLink(event: AuthenticatedReviewInteraction, actor: Actor, card: Card, planVersion: number) {
+    if (!options.calendarLinks) throw new TripError(422, 'UNSUPPORTED_COMMAND', 'Calendar downloads are not available on this server.')
+    // Throws NOT_FOUND for a version that does not exist, and FORBIDDEN for someone who cannot read this trip.
+    await trips.acceptedVersion(actor, card.tripId, planVersion)
+    await transport.replyPrivately(event, buildCalendarLinkNote(planVersion, options.calendarLinks(card.tripId, planVersion, actor.memberId)))
   }
 
   async function answerDialog(event: AuthenticatedReviewInteraction, actor: Actor,
     component: Extract<ReviewComponent, { planVersion: number }>): Promise<boolean> {
-    const dialog = dialogs.get(event.messageId)
+    const dialog = dialogAt(event)
     if (!dialog || dialog.channelId !== event.channelId || dialog.tripId !== component.tripId
       || dialog.planVersion !== component.planVersion) return wrongCard()
     const card = bindings.get(dialog.versionCard) ?? wrongCard()
     return inMessageOrder(card.messageId, async () => {
       await checkChannel(actor, card)
+      if (dialog.createdAt !== undefined && now() - dialog.createdAt > dialogTtlMs) {
+        await transport.updateReply(event, buildExpiredDialogNote())
+        return true
+      }
       await acceptedProposal(actor, card, component.planVersion)
       if (component.action === 'cancel') {
         await transport.updateReply(event, buildCancelledNote())
@@ -239,6 +292,10 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
           await offerFinish(event, actor, card, planVersion)
           return true
         }
+        if (action === 'download') {
+          await sendCalendarLink(event, actor, card, planVersion)
+          return true
+        }
         if (action !== 'confirm' && action !== 'unconfirm') return wrongCard()
         await run(actor, card, { kind: action, planVersion }, id)
       }
@@ -248,5 +305,5 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     })
   }
 
-  return { register, refresh, handle }
+  return { register, restore, refresh, handle }
 }

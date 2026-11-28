@@ -4,7 +4,7 @@ import { buildNote } from './cards.js'
 import { createCardAdapter, type CardAdapter, type CardAdapterOptions } from './card-adapter.js'
 import { createMessageHandler, type IncomingMessage } from './messages.js'
 import type { CardInteraction, CardStore, CardTrips, ScopeStart } from './ports.js'
-import { createReviewAdapter } from './review-adapter.js'
+import { createReviewAdapter, type ReviewAdapterOptions } from './review-adapter.js'
 import { createDiscordTransport, type MemberResolver } from './transport.js'
 
 // The environment variable that holds the bot token. This file is the only place that reads it.
@@ -23,6 +23,10 @@ export type DiscordBotDeps = {
   memberFor?: MemberResolver
   // The earliest message the trip may read, for capping From reply / From here. Defaults to what the trip scope says.
   scopeStart?: ScopeStart
+  // Signs the private Download .ics link (`calendarLinks(db, config)` from trip/calendar-link.ts). Without it the button says it is unavailable.
+  calendarLinks?: ReviewAdapterOptions['calendarLinks']
+  // Persists the #20/#21 registrations and the Save & finish dialogs. Registered cards are restored when the bot starts.
+  reviewStore?: ReviewAdapterOptions['store']
   // Overrides the token (config.discord.botToken). Otherwise `env.DISCORD_BOT_TOKEN`, then process.env.
   token?: string | null
   env?: Record<string, string | undefined>
@@ -37,10 +41,14 @@ export type DiscordBotDeps = {
 
 export type DiscordBot = {
   client: Client
-  // Post cards and refresh them. B1 calls these when imports, summaries and jobs finish.
+  // Post cards and refresh them. `connectDiscord` calls these when imports, summaries and jobs finish.
   cards: CardAdapter
-  // The #20/#21 adapter, so B1 can register the cards it restores at startup.
+  // The #20/#21 adapter. Cards saved in `reviewStore` are already registered when `startDiscordBot` returns.
   review: ReturnType<typeof createReviewAdapter>
+  // The guild a channel belongs to, for jump links. Undefined for a channel the bot cannot see.
+  guildOf(channelId: string): Promise<string | undefined>
+  // Resolves when every message and click received so far has been handled. `close` waits for it too; tests use it to know a click is done.
+  idle(): Promise<void>
   close(): Promise<void>
 }
 
@@ -66,7 +74,8 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
   const memberFor: MemberResolver = deps.memberFor ?? (userId => userId)
   const client = deps.client ?? new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] })
   const { transport, dispatch } = createDiscordTransport(client)
-  const review = createReviewAdapter(deps.trips, transport, deps.appOrigin)
+  const review = createReviewAdapter(deps.trips, transport, deps.appOrigin, { calendarLinks: deps.calendarLinks, store: deps.reviewStore })
+  review.restore()
   const cards = createCardAdapter({
     trips: deps.trips, transport, appOrigin: deps.appOrigin, review, store: deps.store, scopeStart: deps.scopeStart,
     pollIntervalMs: deps.pollIntervalMs ?? 3000, earlierMessages: deps.earlierMessages ?? (async (_actor, mention) => {
@@ -78,6 +87,14 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
       return { count: found.size, capped: found.size >= 100, since: oldest === null ? null : new Date(oldest).toISOString() }
     }),
   })
+  const inflight = new Set<Promise<unknown>>()
+  const track = (work: Promise<unknown>) => {
+    const settled = work.then(() => undefined, () => undefined).finally(() => inflight.delete(settled))
+    inflight.add(settled)
+  }
+  async function idle(): Promise<void> {
+    while (inflight.size) await Promise.all([...inflight])
+  }
   const handleMessage = createMessageHandler({ trips: deps.trips, cards, memberFor })
 
   // #20/#21 buttons go to the review adapter, the five newer cards to the card adapter.
@@ -89,11 +106,11 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
 
   client.on(Events.MessageCreate, message => {
     if (!client.user) return
-    handleMessage(toIncoming(message, client.user.id)).catch(error => log(`Waymark could not handle message ${message.id}.`, error))
+    track(handleMessage(toIncoming(message, client.user.id)).catch(error => log(`Waymark could not handle message ${message.id}.`, error)))
   })
   client.on(Events.InteractionCreate, (interaction: Interaction) => {
     if (!interaction.isButton() && !interaction.isModalSubmit()) return
-    dispatch(interaction, route, memberFor).catch(error => log(`Waymark could not handle interaction ${interaction.id}.`, error))
+    track(dispatch(interaction, route, memberFor).catch(error => log(`Waymark could not handle interaction ${interaction.id}.`, error)))
   })
   client.on(Events.Error, error => log('Discord client error.', error))
 
@@ -104,7 +121,13 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
   }
   return {
     client, cards, review,
+    async guildOf(channelId) {
+      const channel = await client.channels.fetch(channelId).catch(() => null)
+      return channel && 'guildId' in channel && channel.guildId ? channel.guildId : undefined
+    },
+    idle,
     async close() {
+      await idle()
       cards.close()
       await client.destroy()
     },

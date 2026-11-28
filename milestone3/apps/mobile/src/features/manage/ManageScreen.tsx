@@ -10,9 +10,9 @@ type PreviewScenario = 'standard' | 'no-summary' | 'empty'
 const monthDay = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
 
 /** Manage tab (#7, Manage.dc.html): trip basics, members, the Discord bot, Trip memory and export. */
-export function ManageScreen({ view, actor, busy, preview, connection, onMemory, onShare, onExport, onPause, onResume, onConnect, onExit, onResetDemo, onSwitchTrip }: {
+export function ManageScreen({ view, actor, busy, preview, connection, onMemory, onShare, onExport, onPause, onResume, onConnect, onSignIn, onExit, exitLabel = 'Disconnect test session', onResetDemo, onSwitchTrip }: {
   view: TripView; actor: string; busy: boolean; preview: boolean; onMemory(): void; onShare?: () => void; onExport(): void;
-  onPause(): void; onResume?(): void; onConnect?: () => void; onExit?: () => void;
+  onPause(): void; onResume?(): void; onConnect?: () => void; onSignIn?: () => void; onExit?: () => void; exitLabel?: string;
   onResetDemo?: (scenario: PreviewScenario) => void
   /** "Offline demo", "Test server" or "Connected". */ connection?: string
   onSwitchTrip?(): void
@@ -132,13 +132,14 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
           <Button label="Start without an itinerary" kind="quiet" onPress={() => onResetDemo('empty')} />
         </View>
       </Panel>}
-      {(onConnect || onExit || connection) && <View style={{ gap: 8 }}>
+      {(onConnect || onSignIn || onExit || connection) && <View style={{ gap: 8 }}>
         {!!connection && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: preview ? p.muted : p.teal }} />
           <Meta>Waymark · {connection}</Meta>
         </View>}
+        {onSignIn && <Button label="Sign in with Discord" kind="primary" onPress={onSignIn} style={{ alignSelf: 'flex-start' }} />}
         {onConnect && <Button label="Connect to test server" onPress={onConnect} style={{ alignSelf: 'flex-start' }} />}
-        {onExit && <Button label="Disconnect test session" onPress={onExit} style={{ alignSelf: 'flex-start' }} />}
+        {onExit && <Button label={exitLabel} onPress={onExit} style={{ alignSelf: 'flex-start' }} />}
       </View>}
     </ScrollView>
   </View>

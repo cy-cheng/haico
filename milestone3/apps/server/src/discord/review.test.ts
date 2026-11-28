@@ -7,7 +7,8 @@ import { buildLocalServer } from '../http/server.js'
 import { getJob, runManualJob } from '../review/manual-jobs.js'
 import { seedReviewDemo } from '../review/seed-proposal.js'
 import { getAccepted, getProposal, memberTrip, runCommand, TripError } from '../review/service.js'
-import { createReviewAdapter, type AuthenticatedReviewInteraction, type ReviewMessageAddress } from './review-adapter.js'
+import { createReviewAdapter, type AuthenticatedReviewInteraction, type ReviewAdapterOptions, type ReviewMessageAddress } from './review-adapter.js'
+import { createDiscordStore } from './store.js'
 import { buildChangeProposalCard, parseReviewComponent, type ReviewMessage } from './review-cards.js'
 
 const appOrigin = 'https://waymark.example.test'
@@ -25,7 +26,7 @@ const blurple = 0x5865f2
 const source = { fields: [{ name: 'Source', value: 'Mia · Start Day 3 at 11:00 and skip Osaka Castle.' }],
   footer: { text: 'Based on v1 · memory revision 4' } }
 
-function setup(t: TestContext, options: { registerProposal?: boolean } = {}) {
+function setup(t: TestContext, options: { registerProposal?: boolean; adapter?: ReviewAdapterOptions } = {}) {
   const db = testDatabase()
   seedDemo(db)
   seedReviewDemo(db)
@@ -51,7 +52,7 @@ function setup(t: TestContext, options: { registerProposal?: boolean } = {}) {
     return runCommand(db, tripId, actor.memberId, key, command as SyncCommand)
   }
 
-  const adapter = createReviewAdapter({
+  const make = (adapterOptions?: ReviewAdapterOptions) => createReviewAdapter({
     async forChannel(actor, channelId) {
       channelChecks.push({ actor, channelId })
       const view = readTrip(db, tripId)!
@@ -95,7 +96,8 @@ function setup(t: TestContext, options: { registerProposal?: boolean } = {}) {
     async updateReply(interaction, message) {
       updates.push({ interaction, message })
     },
-  }, appOrigin)
+  }, appOrigin, adapterOptions)
+  const adapter = make(options.adapter)
   if (options.registerProposal !== false) adapter.register({ ...address, tripId, proposalId })
 
   const alexToken = randomUUID()
@@ -136,7 +138,7 @@ function setup(t: TestContext, options: { registerProposal?: boolean } = {}) {
     await adapter.handle(event(member, clickId(applied, 'Confirm version')))
     return { applied, version: posts.at(-1)! }
   }
-  return { adapter, initial, address, db, edits, posts, replies, updates, allowed, runCalls, channelChecks, event, readHttp,
+  return { adapter, make, initial, address, db, edits, posts, replies, updates, allowed, runCalls, channelChecks, event, readHttp,
     postHttp, alexToken, holdEdit, postVersionCard, failEdit: () => { failNextEdit = true }, failPost: () => { failNextPost = true } }
 }
 
@@ -393,9 +395,10 @@ test('Save & finish previews what is saved, can be cancelled, then pauses collec
     title: 'Saved · collection paused', color: grey,
     description: 'Itinerary v2 · `1 / 4` confirmed\n\n✓ Mia ○ Alex ○ Ben ○ Yuki',
   }])
-  assert.deepEqual(labels(saved.message), [['Open in app', 5], ['Download .ics', 5], ['Confirm', 3], ['Unconfirm', 2]])
-  assert.deepEqual(buttons(saved.message).slice(0, 2).map(button => 'url' in button && button.url),
-    [`${appOrigin}/trips/osaka`, `${appOrigin}/trips/osaka/calendar.ics?version=2`])
+  // Download .ics is a button that answers privately with a fresh signed link, not a link to a route that needs a login.
+  assert.deepEqual(labels(saved.message), [['Open in app', 5], ['Download .ics', 2], ['Confirm', 3], ['Unconfirm', 2]])
+  assert.deepEqual(buttons(saved.message).slice(0, 2).map(button => 'url' in button ? button.url : button.custom_id),
+    [`${appOrigin}/trips/osaka`, 'wm:review:download:osaka:2'])
   assert.deepEqual(updates.at(-1)!.message.embeds, [{
     title: 'Saved · collection paused', color: grey, description: 'Itinerary v2 · `1 / 4` confirmed',
   }])
@@ -526,4 +529,65 @@ test('replaying a v2 confirmation cannot add consent or buttons for a later v3',
   assert.equal(description(old.message), '`~` Day 3 **11:00**\n`−` Osaka Castle · On shortlist\n\nItinerary v3 is now current.')
   assert.deepEqual(labels(old.message), [['Open in app', 5]])
   assert.equal(posts.length, 1)
+})
+
+test('Download .ics answers only the clicker, with a fresh link for the version on the card, and refuses when links are off', async t => {
+  const minted: unknown[][] = []
+  const { adapter, event, replies, postVersionCard } = setup(t, { adapter: {
+    calendarLinks: (...args) => { minted.push(args); return { url: `https://waymark.example.test/calendar/osaka.ics?n=${minted.length}`, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() } },
+  } })
+  const { version } = await postVersionCard(mia)
+  await adapter.handle(event(alex, clickId(version.message, 'Save & finish'), version.address))
+  await adapter.handle(event(alex, clickId(replies[0].message, 'Save & finish'), replies[0].address))
+  const saved = await adapter.refresh(alex, version.address)
+  const download = clickId(saved, 'Download .ics')
+  assert.equal(download, 'wm:review:download:osaka:2')
+  const press = event(ben, download, version.address)
+  assert.equal(await adapter.handle(press), true)
+  assert.deepEqual(await adapter.handle(event(ben, download, version.address)), true)
+  assert.deepEqual(minted.map(([trip, number, member]) => [trip, number, member]), [['osaka', 2, 'ben'], ['osaka', 2, 'ben']])
+  const reply = replies.at(-1)!
+  assert.equal(reply.message.flags, 64)
+  assert.deepEqual(buttons(reply.message).map(button => 'url' in button && button.url), ['https://waymark.example.test/calendar/osaka.ics?n=2'])
+  // A copy of the button on another message, or for a version that was never accepted, is refused.
+  await assert.rejects(adapter.handle({ ...press, id: snowflake(), messageId: snowflake() }), forbidden)
+  await assert.rejects(adapter.handle(event(ben, 'wm:review:download:osaka:3', version.address)), forbidden)
+
+  const off = setup(t)
+  const card = await off.postVersionCard(mia)
+  await assert.rejects(off.adapter.handle(off.event(mia, 'wm:review:download:osaka:2', card.version.address)), { code: 'UNSUPPORTED_COMMAND' })
+})
+
+test('registered cards and open Save & finish dialogs come back from the store after a restart, and a dialog expires cleanly', async t => {
+  const storeDb = testDatabase()
+  t.after(() => storeDb.close())
+  let clock = 1_000_000
+  const store = createDiscordStore(storeDb, () => clock).reviews
+  const options = { store, now: () => clock, dialogTtlMs: 60_000 }
+  const ctx = setup(t, { adapter: options })
+  const { version } = await ctx.postVersionCard(mia)
+  await ctx.adapter.handle(ctx.event(alex, clickId(version.message, 'Save & finish'), version.address))
+  const dialog = ctx.replies[0]
+  assert.equal(store.cards().length, 2, 'the #20 and the #21 are saved')
+  assert.equal(store.dialog(dialog.address)?.planVersion, 2)
+
+  // A new adapter over the same trips and store, as after a restart. It has seen none of the clicks above.
+  const restarted = ctx.make(options)
+  await assert.rejects(restarted.handle(ctx.event(alex, clickId(version.message, 'Confirm'), version.address)), forbidden)
+  assert.equal(restarted.restore(), 2)
+  assert.equal(await restarted.handle(ctx.event(alex, clickId(version.message, 'Confirm'), version.address)), true)
+  assert.deepEqual((await ctx.readHttp()).accepted?.confirmedBy, ['mia', 'alex'])
+  // The dialog from before the restart still answers within its time.
+  clock += 30_000
+  assert.equal(await restarted.handle(ctx.event(alex, clickId(dialog.message, 'Cancel'), dialog.address)), true)
+  assert.equal(ctx.updates.at(-1)!.message.embeds[0].title, 'Cancelled · nothing changed')
+  // After its time it says it has expired, and nothing is paused.
+  clock += 120_000
+  const answers = ctx.updates.length
+  assert.equal(await restarted.handle(ctx.event(alex, clickId(dialog.message, 'Save & finish'), dialog.address)), true)
+  assert.equal(ctx.updates.length, answers + 1)
+  assert.equal(ctx.updates.at(-1)!.message.embeds[0].title, 'This dialog has expired')
+  assert.equal((await ctx.readHttp()).collection, 'active')
+  // A message that was never a dialog is still refused outright.
+  await assert.rejects(restarted.handle(ctx.event(alex, clickId(dialog.message, 'Cancel'), { channelId: dialog.address.channelId, messageId: snowflake() })), forbidden)
 })

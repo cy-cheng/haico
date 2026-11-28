@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { View } from 'react-native'
-import { createApiClient, serverOrigin, type WaymarkClient } from '../platform/api'
+import { createApiClient, serverOrigin, type Destination, type WaymarkClient } from '../platform/api'
 import { Button, Copy, ErrorText, Input, Meta, Page, Panel, Title, common } from './primitives'
 
 export function ConnectPreview({ onConnect, onClose, address: initialAddress }: {
@@ -45,5 +45,39 @@ export function ConnectPreview({ onConnect, onClose, address: initialAddress }: 
           disabled={busy || !address.trim() || !token.trim()} />
       </View>
     </Panel>
+  </Page>
+}
+
+/** Shown when there is no session and the app knows a server: before a trip link opens, and after a session ends. */
+export function SignIn({ origin, notice, destination, busy, onSignIn, onDemo, onTestSession }: {
+  origin: string
+  /** Why the person is here: an expired session, a refused or closed sign-in, a failed exchange. */ notice?: string
+  /** What they were trying to open. */ destination?: Destination | null
+  busy: boolean
+  onSignIn(): void
+  onDemo(): void
+  onTestSession?(): void
+}) {
+  const [unavailable, setUnavailable] = useState(false)
+  useEffect(() => {
+    let live = true
+    createApiClient(origin, { accessToken: () => null }).capabilities()
+      .then((capabilities) => { if (live) setUnavailable(!capabilities.discordLogin) }, () => undefined)
+    return () => { live = false }
+  }, [origin])
+  const target = destination?.proposalId ? 'this proposal' : destination ? 'this trip' : 'your trips'
+  return <Page>
+    <Title>Sign in to Waymark</Title>
+    <Copy muted>Sign in with Discord to open {target}.{destination?.join ? ' You will join it once you are signed in.' : ''}</Copy>
+    <Panel>
+      {!!notice && <ErrorText message={notice} />}
+      {unavailable && <ErrorText message="Discord sign-in is not set up on this server yet." />}
+      <Button label={busy ? 'Waiting for Discord…' : 'Sign in with Discord'} kind="primary" onPress={onSignIn} disabled={busy || unavailable} />
+      <Meta>{origin}</Meta>
+    </Panel>
+    <View style={common.row}>
+      <Button label="Try the offline demo" kind="quiet" onPress={onDemo} disabled={busy} />
+      {onTestSession && <Button label="Connect to test server" kind="quiet" onPress={onTestSession} disabled={busy} />}
+    </View>
   </Page>
 }

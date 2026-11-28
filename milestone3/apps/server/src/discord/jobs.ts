@@ -1,0 +1,88 @@
+import type { Id } from '@waymark/contracts'
+import type { JobFinished } from '../jobs/queue.js'
+import type { CardAdapter } from './card-adapter.js'
+import type { CardTrips } from './ports.js'
+import type { DiscordStore } from './store.js'
+
+// What the bot says in the channel when a background job ends. The queue calls this for every finished job (see
+// `JobQueue.onFinished`); `connectDiscord` (wire.ts) calls it again at start for jobs that ended while the bot was away.
+//   ingest, retry_import  → #11 for a resolved place, #22 for one that needs details (or a redraw of the card it already has)
+//   summarize             → #12 and the direction poll under it, unless a #18 chooser asked and posts it itself
+//   plan.*, answer        → redraws the #19 that waits on the job, which moves it to its proposal and posts #20
+// Every step is safe to repeat: posts are claimed in SQLite first, and card redraws read the committed state.
+
+export type AnnouncerDeps = {
+  trips: Pick<CardTrips, 'view' | 'job'>
+  cards: Pick<CardAdapter, 'onJobFinished' | 'postCandidateCard' | 'postSummaryCard' | 'refresh'>
+  store: DiscordStore
+  // The guild of a channel, for jump links on the cards. Optional.
+  guildOf?: (channelId: Id) => Promise<string | undefined>
+  log: (message: string, error?: unknown) => void
+}
+
+type Payload = { sourceId?: unknown }
+
+export function createAnnouncer(deps: AnnouncerDeps) {
+  const { trips, cards, store, log } = deps
+
+  // Posts at most once per job. A failed post gives the claim back so the next start can try again.
+  async function once(jobId: Id, post: () => Promise<void>): Promise<void> {
+    if (!store.claimJob(jobId)) return
+    try {
+      await post()
+    } catch (error) {
+      store.releaseJob(jobId)
+      throw error
+    }
+  }
+
+  async function imported(event: JobFinished): Promise<void> {
+    const sourceId = (event.payload as Payload | null)?.sourceId
+    if (typeof sourceId !== 'string') return
+    await once(event.jobId, async () => {
+      const actor = { memberId: event.memberId }
+      const view = await trips.view(actor, event.tripId)
+      const guildId = await deps.guildOf?.(view.trip.channelId)
+      const found = view.memory.candidates.filter(candidate => candidate.state !== 'excluded' && candidate.sourceIds.includes(sourceId))
+      for (const candidate of found) {
+        const earlier = await store.cards.byCandidate(event.tripId, candidate.id)
+        // A place that already has a card gets that card redrawn (it now lists one more source), not a second card.
+        if (earlier.length) {
+          for (const card of earlier) await cards.refresh(actor, card).catch(error => log(`Waymark could not redraw card ${card.messageId}.`, error))
+        } else {
+          await cards.postCandidateCard(actor, event.tripId, candidate.id, view.trip.channelId, guildId)
+        }
+      }
+    })
+  }
+
+  async function summarized(event: JobFinished, summaryId: Id): Promise<void> {
+    await once(event.jobId, async () => {
+      const actor = { memberId: event.memberId }
+      const view = await trips.view(actor, event.tripId)
+      await cards.postSummaryCard(actor, event.tripId, summaryId, view.trip.channelId, await deps.guildOf?.(view.trip.channelId))
+    })
+  }
+
+  async function announce(event: JobFinished): Promise<void> {
+    // A #18 chooser that asked for this summary posts #12 itself when its job finishes. Claim the job for it, so a restart does
+    // not post the summary a second time once the chooser has moved on.
+    if (event.kind === 'summarize' && (await store.cards.byJob(event.jobId)).some(binding => binding.kind === 'scope')) store.claimJob(event.jobId)
+    // Cards that wait on this job (#19, a chooser that is summarizing) redraw first.
+    await cards.onJobFinished(event.jobId)
+    if (event.status !== 'succeeded') return
+    if (event.kind === 'ingest' || event.kind === 'retry_import') return imported(event)
+    if (event.kind === 'summarize') {
+      const summaryId = await finishedSummary(event)
+      if (summaryId) return summarized(event, summaryId)
+    }
+  }
+
+  // The summary a finished job made. The event carries the request, so the result is read from the trip's job record.
+  async function finishedSummary(event: JobFinished): Promise<Id | null> {
+    const job = await trips.job({ memberId: event.memberId }, event.tripId, event.jobId)
+    return job?.status === 'succeeded' && job.result.kind === 'summary' ? job.result.summaryId : null
+  }
+
+  return (event: JobFinished) => announce(event).catch(error => log(`Waymark could not announce job ${event.jobId}.`, error))
+}

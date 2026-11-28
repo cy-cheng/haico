@@ -29,7 +29,7 @@ export interface CardTransport extends ReviewMessageTransport {
 }
 
 // What the bot remembers about each card it posted: which trip and candidate, summary, job or message it stands for.
-// B1 should persist these (channel, message ID and the fields below) so cards keep working after a restart.
+// `discordStore` (store.ts) persists these in SQLite so cards keep working after a restart.
 type Base = { channelId: Id; messageId: Id; tripId: Id; guildId?: string; actorId: Id }
 export type CardBinding = Base & (
   | {
@@ -53,6 +53,8 @@ export interface CardStore {
   save(binding: CardBinding): Promise<void>
   // Cards waiting on this job: a #19 card, or a summary chooser.
   byJob(jobId: Id): Promise<CardBinding[]>
+  // The #11 or #22 cards already posted for a candidate, so a second share redraws them instead of posting another.
+  byCandidate(tripId: Id, candidateId: Id): Promise<CardBinding[]>
 }
 
 export function jobOf(binding: CardBinding): Id | null {
@@ -72,6 +74,10 @@ export function memoryCardStore(): CardStore {
     },
     async byJob(jobId) {
       return [...bindings.values()].filter(binding => jobOf(binding) === jobId).map(binding => structuredClone(binding))
+    },
+    async byCandidate(tripId, candidateId) {
+      return [...bindings.values()].filter(binding => binding.tripId === tripId && (binding.kind === 'place' || binding.kind === 'clarify')
+        && binding.candidateId === candidateId).map(binding => structuredClone(binding))
     },
   }
 }

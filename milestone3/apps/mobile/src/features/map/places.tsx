@@ -363,7 +363,10 @@ export function PlaceScreen({
         <Copy style={{ flex: 1, lineHeight: 24 }}>{candidate.description}</Copy>
       </View>}
 
-      {candidate.state === 'unresolved' && !resolveAvailable && <Copy muted>Place lookup is unavailable on this test server.</Copy>}
+      {candidate.state === 'unresolved' && !resolveAvailable && <Panel>
+        <Copy muted>Place lookup is not turned on for this server, so this place cannot be matched here.</Copy>
+        <Button label="Not this time" disabled={busy} onPress={() => onEdit({ kind: 'exclude', candidateId: candidate.id })} style={{ alignSelf: 'flex-start' }} />
+      </Panel>}
       {candidate.state === 'unresolved' && resolveAvailable && <Panel>
         <Heading>Match this place</Heading>
         <Copy muted>Choose a result to keep the original share attached to this candidate.</Copy>

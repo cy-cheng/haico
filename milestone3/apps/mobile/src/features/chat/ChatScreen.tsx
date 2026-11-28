@@ -91,7 +91,7 @@ export function ChatScreen({
       style={{ flex: 1, borderTopWidth: 1, borderColor: p.line }} contentContainerStyle={{ paddingTop: 8, paddingHorizontal: 16, paddingBottom: 14, gap: 14 }}>
       {!planning && <AiTurn><AiBubble>
         <Text style={[font('body', 700), bubbleText]}>Chat is not connected here</Text>
-        <Text style={[font('body', 400), bubbleText, { color: p.soft }]}>The test server supports itinerary review and manual changes. It does not run AI planning or live Discord imports.</Text>
+        <Text style={[font('body', 400), bubbleText, { color: p.soft }]}>This server has no AI planner turned on. Itinerary review and manual changes still work.</Text>
       </AiBubble></AiTurn>}
 
       {waiting.length > 0 && <AiTurn>

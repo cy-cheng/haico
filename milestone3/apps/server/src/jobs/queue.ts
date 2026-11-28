@@ -95,6 +95,13 @@ export type JobQueueOptions = {
   onError?: (error: unknown, job: JobRecord) => void
 }
 
+// Told to `onFinished` listeners once a job has reached a final state. `payload` is the caller's request.
+export type JobFinished = {
+  tripId: string; jobId: string; memberId: string; kind: string; payload: unknown
+  status: 'succeeded' | 'failed' | 'cancelled'
+}
+export type JobFinishedListener = (event: JobFinished) => void | Promise<void>
+
 type Row = Record<string, unknown>
 
 const failedBecauseInterrupted: ApiError['error'] = {
@@ -133,6 +140,7 @@ export class JobQueue {
   private stopping = false
   private pumping: Promise<void> | null = null
   private inflight = new Set<Promise<void>>()
+  private readonly listeners = new Set<JobFinishedListener>()
 
   constructor(private readonly db: DatabaseSync, options: JobQueueOptions = {}) {
     migrate(db, [jobsMigration])
@@ -151,6 +159,25 @@ export class JobQueue {
 
   has(kind: string): boolean {
     return this.handlers.has(kind)
+  }
+
+  // Calls `listener` after a job succeeds, fails or is cancelled (not when it is queued again for a retry). It runs after the
+  // job's own transaction has committed, so reading the job or the trip shows the final state. A listener that throws is
+  // reported through `onError` and never affects the job. Returns a function that removes the listener.
+  onFinished(listener: JobFinishedListener): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  private announce(tripId: string, jobId: string, status: JobFinished['status']): void {
+    if (!this.listeners.size) return
+    const row = this.db.prepare('SELECT member_id, kind, payload FROM job_queue WHERE trip_id = ? AND id = ?').get(tripId, jobId)
+    if (!row) return
+    const record = rowToRecord({ ...row, id: jobId, trip_id: tripId, meta: '{}', attempt: 0, max_attempts: 0 })
+    const event: JobFinished = { tripId, jobId, memberId: record.memberId, kind: record.kind, payload: record.payload, status }
+    for (const listener of [...this.listeners]) {
+      void Promise.resolve().then(() => listener(event)).catch(error => this.onError(error, record))
+    }
   }
 
   // Stores a queued job and returns its reference. Safe to call inside a caller's transaction, so the request source,
@@ -204,15 +231,18 @@ export class JobQueue {
   }
 
   private cancelWhere(where: string, params: string[]): number {
-    return transaction(this.db, () => {
-      const rows = this.db.prepare(`SELECT trip_id, id FROM job_queue WHERE ${where} AND status IN ('queued', 'running')`).all(...params)
-      for (const row of rows) {
+    const rows = transaction(this.db, () => {
+      const found = this.db.prepare(`SELECT trip_id, id FROM job_queue WHERE ${where} AND status IN ('queued', 'running')`).all(...params)
+      for (const row of found) {
         this.db.prepare(`UPDATE job_queue SET status = 'cancelled', updated_at = ? WHERE trip_id = ? AND id = ?`)
           .run(this.now(), row.trip_id, row.id)
         this.running.get(this.runKey(String(row.trip_id), String(row.id)))?.controller.abort(new JobCancelled())
       }
-      return rows.length
+      return found
     })
+    // A surrounding transaction may still be open, but the cancellation is visible to listeners that read afterwards.
+    for (const row of rows) this.announce(String(row.trip_id), String(row.id), 'cancelled')
+    return rows.length
   }
 
   // Puts a failed or cancelled job back in the queue with a fresh attempt count. Returns false for any other state.
@@ -229,8 +259,10 @@ export class JobQueue {
   recover(): { requeued: number; failed: number } {
     return transaction(this.db, () => {
       const at = this.now()
+      const interrupted = this.db.prepare(`SELECT trip_id, id FROM job_queue WHERE status = 'running' AND attempt >= max_attempts`).all()
       const failed = this.db.prepare(`UPDATE job_queue SET status = 'failed', error = ?, updated_at = ?
         WHERE status = 'running' AND attempt >= max_attempts`).run(JSON.stringify(failedBecauseInterrupted), at).changes
+      for (const row of interrupted) this.announce(String(row.trip_id), String(row.id), 'failed')
       const requeued = this.db.prepare(`UPDATE job_queue SET status = 'queued', run_after = ?, updated_at = ?
         WHERE status = 'running'`).run(at, at).changes
       return { requeued: Number(requeued), failed: Number(failed) }
@@ -357,6 +389,9 @@ export class JobQueue {
     } finally {
       clearTimeout(timer)
       this.running.delete(key)
+      // Succeeded and failed end here. A job that is queued again for a retry or a restart is not finished, and cancel announces itself.
+      const status = this.db.prepare('SELECT status FROM job_queue WHERE trip_id = ? AND id = ?').get(record.tripId, record.id)?.status
+      if (status === 'succeeded' || status === 'failed') this.announce(record.tripId, record.id, status)
     }
   }
 

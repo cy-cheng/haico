@@ -291,3 +291,34 @@ test('jobs of a kind with no handler wait instead of failing', async t => {
   await queue.drain()
   assert.deepEqual(queue.get('t1', 'later'), { id: 'later', status: 'queued' })
 })
+
+test('onFinished tells listeners about succeeded, failed and cancelled jobs, but not about a retry, and a throwing listener changes nothing', async t => {
+  const errors: unknown[] = []
+  const { queue } = setup(t, { onError: error => errors.push(error) })
+  let attempts = 0
+  queue.register('work', {
+    retryDelayMs: () => 0,
+    async run(ctx) {
+      if (ctx.job.payload && (ctx.job.payload as { fail?: boolean }).fail) throw new JobFailure('UPSTREAM_UNAVAILABLE', 'down', { retryable: attempts++ === 0 })
+      return ctx.commit(() => done)
+    },
+  })
+  const events: [string, string, string][] = []
+  const off = queue.onFinished(event => { events.push([event.jobId, event.status, event.kind]) })
+  queue.onFinished(() => { throw new Error('a broken listener') })
+  const ok = enqueue(queue, 'ok')
+  const flaky = enqueue(queue, 'flaky', { fail: true })
+  const gone = enqueue(queue, 'gone', { n: 3 })
+  assert.equal(queue.cancel('t1', gone.jobId), true)
+  await queue.drain()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  // The flaky job fails retryably once (no event), then fails for good (one event).
+  assert.deepEqual(events.sort(), [[gone.jobId, 'cancelled', 'work'], [flaky.jobId, 'failed', 'work'], [ok.jobId, 'succeeded', 'work']].sort())
+  assert.equal(queue.get('t1', ok.jobId)?.status, 'succeeded')
+  assert.equal(errors.length, 3, 'each event reached the broken listener')
+  off()
+  enqueue(queue, 'later')
+  await queue.drain()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(events.length, 3)
+})

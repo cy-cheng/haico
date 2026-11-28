@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { loadConfig } from './config.js'
+import { discordChannelAccess } from './auth/discord.js'
 import { isDemoTrip, openDatabase } from './db/index.js'
+import { connectDiscord, type DiscordConnection } from './discord/wire.js'
 import { missingLinkSettings } from './http/links.js'
 import { buildServer, type DemoSession } from './http/server.js'
 import { JobQueue } from './jobs/queue.js'
@@ -41,13 +43,26 @@ const planner = plannerFromEnv({ db, env: process.env, places: memoryAdapters.pl
 if (planner) registerPlanner(queue, planner)
 const routes = routesFactory
   ? createRouteService({ db, routes: tripId => routesFactory(recordProviderAttempts(db)(tripId)) }) : undefined
-const { app: server } = buildServer(db, { config, queue, memory, routes, demoSessions: sessions })
+// The bot checks channel access the same way creating and joining a trip does.
+const channelAccess = config.discord.botToken ? discordChannelAccess(config.discord.botToken) : undefined
+// Read on every GET /capabilities: discordBot turns true once the gateway is connected.
+const capabilities = { transcription: Boolean(memoryAdapters.transcription), discordBot: false }
+const built = buildServer(db, { config, queue, memory, routes, demoSessions: sessions, channelAccess, capabilities })
+const server = built.app
 server.addHook('onClose', async () => {
   await queue.stop()
   db.close()
 })
+let discord: DiscordConnection | undefined
 try {
   const address = await server.listen({ host: config.host, port: config.port })
+  // The Discord bot starts only with a bot token, so the local preview needs none. It is connected before the queue starts, so
+  // jobs recovered at start are announced too.
+  if (config.discord.botToken && channelAccess) {
+    discord = await connectDiscord({ db, server: built, config, channelAccess })
+    capabilities.discordBot = true
+    console.log('Discord bot is on as %s.', discord.bot.client.user?.tag ?? 'the Waymark bot')
+  }
   queue.start()
   console.log('Waymark listening on %s (public URL %s).', address, config.publicUrl)
   if (config.devSessions) {
@@ -64,11 +79,17 @@ try {
     queue.has('plan.revise') ? 'on' : 'off (set OPENROUTER_API_KEY, WAYMARK_MODEL_PLANNING)',
     routes ? 'on' : 'off (set GOOGLE_MAPS_API_KEY)')
   if (!config.discord.clientId || !config.discord.clientSecret) console.log('Discord sign-in is off: set DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET.')
-  if (!config.discord.botToken && !config.devSessions) console.log('Creating and joining trips needs DISCORD_BOT_TOKEN to verify channel access.')
+  if (!config.discord.botToken) {
+    console.log('Discord bot is off: set DISCORD_BOT_TOKEN to post cards and collect messages.%s',
+      config.devSessions ? '' : ' Creating and joining trips needs it too, to verify channel access.')
+  }
   const missing = missingLinkSettings(config)
   if (missing.length && !config.devSessions) console.log('The app-link files carry placeholders until these are set: %s.', missing.join(', '))
-  for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { void server.close() })
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.once(signal, () => { void (async () => { await discord?.close(); await server.close() })() })
+  }
 } catch (error) {
+  await discord?.close().catch(() => undefined)
   await server.close()
   throw error
 }

@@ -1,0 +1,100 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { Actor, Id, TripPort } from '@waymark/contracts'
+import type { ChannelAccess } from '../auth/discord.js'
+import type { WaymarkServer } from '../http/server.js'
+import { TripError } from '../review/service.js'
+import type { CardTrips, ScopeStart } from './ports.js'
+import type { MemberResolver } from './transport.js'
+
+// The bot's ports on top of the real server. Nothing here talks to Discord except through `ChannelAccess`, the same check
+// that guards creating and joining a trip.
+
+export type BotTrips = CardTrips & Pick<TripPort, 'onMessage'> & {
+  acceptedVersion: WaymarkServer['trips']['acceptedVersion']
+}
+
+type ServerTrips = WaymarkServer['trips']
+
+const readableForMs = 30_000
+
+// The Discord user ID is the Waymark member ID (the login stores it that way). Someone who is not a member of the trip bound to
+// the channel is not a Waymark member there; a channel with no trip has nobody to turn away, so #18 can say "create it in the app".
+export function memberFor(db: DatabaseSync): MemberResolver {
+  const bound = db.prepare('SELECT 1 FROM trips WHERE channel_id = ?')
+  const member = db.prepare(`SELECT 1 FROM trips, json_each(trips.snapshot, '$.members') AS member
+    WHERE trips.channel_id = ? AND json_extract(member.value, '$.id') = ?`)
+  return (userId, channelId) => {
+    if (!/^\d{1,25}$/.test(userId)) return null
+    return !bound.get(channelId) || member.get(channelId, userId) ? userId : null
+  }
+}
+
+// Discord message IDs are snowflakes: the creation time sits in the high bits, counted from 2015-01-01.
+const discordEpoch = 1420070400000n
+export const snowflakeAt = (ms: number): Id => String((BigInt(ms) - discordEpoch) << 22n)
+
+// The earliest message the trip may read. From a message is that message; From now on is the moment the epoch began; history is
+// unbounded (`null`, the server caps it). Looked up from the collection epoch the server recorded.
+export function scopeStart(db: DatabaseSync): ScopeStart {
+  const started = db.prepare('SELECT started_at FROM memory_collections WHERE trip_id = ? AND epoch = ?')
+  return async (_actor, view) => {
+    const scope = view.scope
+    if (!scope || view.collection === 'inactive') return null
+    if (scope.mode === 'from_message') return scope.messageId
+    if (scope.mode === 'history') return null
+    const row = started.get(view.trip.id, view.epoch)
+    return row ? snowflakeAt(Number(row.started_at)) : null
+  }
+}
+
+// The server's trip port with one more rule: whoever clicks must still be able to read the channel the card is in, or the call
+// answers 403 FORBIDDEN. Membership is checked by the server itself. A yes is remembered for a short while so one click does not
+// ask Discord a dozen times; a command always asks again.
+export function discordTrips(db: DatabaseSync, base: ServerTrips, access: ChannelAccess, now: () => number = Date.now): BotTrips {
+  if (!base.onMessage) throw new Error('The trip service has no onMessage. Build the server with the memory service.')
+  const channelOf = db.prepare('SELECT channel_id FROM trips WHERE id = ?')
+  const allowed = new Map<string, number>()
+
+  async function mustRead(actor: Actor, channelId: Id, fresh = false): Promise<void> {
+    const key = actor.memberId + '\u0000' + channelId
+    if (!fresh && (allowed.get(key) ?? 0) > now()) return
+    if (!await access.read(actor.memberId, channelId)) {
+      allowed.delete(key)
+      throw new TripError(403, 'FORBIDDEN', 'You need to be able to read this channel to use this trip.')
+    }
+    allowed.set(key, now() + readableForMs)
+    if (allowed.size > 2000) allowed.delete(allowed.keys().next().value!)
+  }
+
+  async function guarded<T>(actor: Actor, tripId: Id, work: () => Promise<T>, fresh = false): Promise<T> {
+    // Membership first, so a stranger learns nothing about the channel.
+    const result = await work()
+    const row = channelOf.get(tripId)
+    if (row) await mustRead(actor, String(row.channel_id), fresh)
+    return result
+  }
+
+  const trips = {
+    async forChannel(actor: Actor, channelId: Id) {
+      const trip = await base.forChannel(actor, channelId)
+      if (trip) await mustRead(actor, channelId)
+      return trip
+    },
+    view: (actor: Actor, tripId: Id) => guarded(actor, tripId, () => base.view(actor, tripId)),
+    proposal: (actor: Actor, tripId: Id, proposalId: Id) => guarded(actor, tripId, () => base.proposal(actor, tripId, proposalId)),
+    job: (actor: Actor, tripId: Id, jobId: Id) => guarded(actor, tripId, () => base.job(actor, tripId, jobId)),
+    acceptedVersion: (actor: Actor, tripId: Id, version: number) => guarded(actor, tripId, () => base.acceptedVersion(actor, tripId, version)),
+    searchPlaces: (actor: Actor, tripId: Id, query: string) => guarded(actor, tripId, async () => {
+      if (!base.searchPlaces) throw new TripError(422, 'UNSUPPORTED_COMMAND', 'Place search is not available on this server.')
+      return base.searchPlaces(actor, tripId, query)
+    }),
+    // Commands check first: nothing is written for someone who lost access. The key and Discord source pass through unchanged.
+    async run(actor: Actor, tripId: Id, command: unknown, key: Id, discordSource?: unknown) {
+      const row = channelOf.get(tripId)
+      if (row) await mustRead(actor, String(row.channel_id), true)
+      return (base.run as (...args: unknown[]) => Promise<unknown>)(actor, tripId, command, key, discordSource)
+    },
+    onMessage: base.onMessage.bind(base),
+  }
+  return trips as unknown as BotTrips
+}

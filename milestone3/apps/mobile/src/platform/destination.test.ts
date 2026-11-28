@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readDestination } from './destination'
+import { readAuthCallback } from './auth'
+import { readDestination, readLink } from './destination'
 
 test('an app link opens the same trip and proposal as its corresponding web link', () => {
   const result = { tripId: 'osaka', proposalId: 'p7' }
@@ -15,4 +16,35 @@ test('opening a trip link cannot change the server, credentials or authority', (
     'waymark://trips/osaka?token=some-token', 'waymark://trips/osaka/proposals/%2Fother',
     'waymark://trips/osaka/proposals/%', 'waymark://trips:777/osaka', 'waymark://user@trips/osaka',
   ]) assert.equal(readDestination(link, 'https://waymark.example'), null)
+})
+
+test('the sign-in callback is read as a callback, never as a trip to open', () => {
+  const state = 'a'.repeat(32)
+  assert.deepEqual(readLink(`waymark://auth/callback?state=${state}&code=one-time`), { kind: 'auth', callback: { state, code: 'one-time' } })
+  assert.deepEqual(readLink(`waymark://auth/callback?state=${state}&error=access_denied`), { kind: 'auth', callback: { state, error: 'access_denied' } })
+  assert.equal(readDestination(`waymark://auth/callback?state=${state}&code=one-time`), null)
+  assert.deepEqual(readLink('waymark://trips/osaka/proposals/p7?join=1'), { kind: 'destination', destination: { tripId: 'osaka', proposalId: 'p7', join: true } })
+  assert.equal(readLink('waymark://settings'), null)
+  assert.equal(readLink(null), null)
+})
+
+test('a callback with the wrong shape, host or extra fields is not accepted', () => {
+  const state = 'b'.repeat(32)
+  for (const link of [
+    'waymark://auth/callback', `waymark://auth/callback?state=short&code=x`, `waymark://auth/callback?state=${state}`,
+    `waymark://auth/callback?state=${state}&code=x&error=access_denied`, `waymark://auth/callback?state=${state}&error=server_error`,
+    `waymark://auth/callback?state=${state}&code=x&redirect=https://evil.example`, `waymark://auth/callback?state=${state}&code=x&code=y`,
+    `waymark://auth/other?state=${state}&code=x`, `waymark://evil/callback?state=${state}&code=x`, `waymark://auth:9/callback?state=${state}&code=x`,
+    `waymark://user@auth/callback?state=${state}&code=x`, `waymark://auth/callback?state=${state}&code=x#frag`,
+    `https://waymark.example/auth/callback?state=${state}&code=x`, `waymark://auth/callback?state=${state}&code=${'c'.repeat(201)}`,
+  ]) assert.equal(readAuthCallback(link), null, link)
+})
+
+test('https trip links open only on an origin the app trusts, whichever of several that is', () => {
+  const trusted = [null, 'https://waymark.example', undefined, 'not a url']
+  assert.deepEqual(readDestination('https://waymark.example/trips/osaka?join=1', trusted), { tripId: 'osaka', join: true })
+  assert.deepEqual(readDestination('https://waymark.example/trips/osaka/proposals/p7/', trusted), { tripId: 'osaka', proposalId: 'p7' })
+  assert.equal(readDestination('https://waymark.example.evil.test/trips/osaka', trusted), null)
+  assert.equal(readDestination('https://waymark.example/trips/osaka', []), null)
+  assert.equal(readDestination('https://waymark.example/trips/osaka'), null)
 })

@@ -1,0 +1,418 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { test, type TestContext } from 'node:test'
+import type { DatabaseSync } from 'node:sqlite'
+import type { Client } from 'discord.js'
+import type { MobileSession, ModelPort, Place, TripView } from '@waymark/contracts'
+import { testDatabase, readTrip } from '../db/index.js'
+import { buildServer } from '../http/server.js'
+import { bearer, fakeChannels, fakeDiscord, signIn, testConfig, type Readable } from '../http/test-support.js'
+import { JobQueue } from '../jobs/queue.js'
+import { createMemoryService, type MemoryAdapters } from '../memory/index.js'
+import { registerPlanner } from '../planner/index.js'
+import { venueField } from './cards.js'
+import { snowflakeAt } from './server-ports.js'
+import { connectDiscord, type DiscordConnection } from './wire.js'
+
+// The whole Discord path against the real server, with no Discord, model or Google behind it: a fake discord.js client (messages and
+// clicks go in, posted and edited messages come out), a scripted model and a scripted Places. The database survives "restarts".
+
+const botId = '900000000000000001'
+const guildId = '800000000000000001'
+const channelId = '700000000000000001'
+const mia = '111'
+const alex = '222'
+const ben = '333'
+const log: unknown[] = []
+
+type Posted = { id: string; body: any }
+
+let counter = 0
+const fresh = () => String(BigInt(snowflakeAt(Date.now())) + BigInt(++counter))
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+const nishiki: Place = { id: 'place-nishiki', name: 'Nishiki Market', coordinates: { lat: 35.005, lng: 135.765 }, city: 'Kyoto', address: 'Nakagyo Ward, Kyoto' }
+const riversideKyoto: Place = { id: 'place-riverside-kyoto', name: 'Riverside café', coordinates: { lat: 35.006, lng: 135.772 }, city: 'Kyoto', address: 'Higashiyama, Kyoto' }
+const riversideOsaka: Place = { id: 'place-riverside-osaka', name: 'Riverside café', coordinates: null, city: 'Osaka', address: 'Kita Ward, Osaka' }
+
+// ---------------------------------------------------------------- the scripted outside world
+
+function world() {
+  const downloads: string[] = []
+  const seenImages: string[][] = []
+  const model: ModelPort = {
+    async generate(input) {
+      const id = /Message ID: (\d+)/.exec(input.text)?.[1] ?? ''
+      switch (input.task) {
+        case 'extract': {
+          seenImages.push(input.images ?? [])
+          const mentions = /nishiki/i.test(input.text) ? [{ label: 'Nishiki Market', city: 'Kyoto', sourceIds: [id] }]
+            : /riverside/i.test(input.text) ? [{ label: 'Riverside café', city: null, sourceIds: [id] }] : []
+          return { mentions }
+        }
+        case 'ground': {
+          const { results } = JSON.parse(input.text) as { results: { placeId: string }[] }
+          return { placeId: results[0]?.placeId ?? null }
+        }
+        case 'summarize': {
+          const ids = [...input.text.matchAll(/^\[(\d+)\]/gm)].map(match => match[1])
+          return {
+            notes: [
+              { state: 'decided', text: 'Lunch at Nishiki Market on Day 2', sourceIds: [ids[0]] },
+              { state: 'undecided', text: 'Day 2 afternoon is still open', sourceIds: [ids.at(-1)] },
+            ],
+            poll: { question: 'Day 2 afternoon', options: [{ label: 'Stroll in Gion' }, { label: 'Arashiyama bamboo' }] },
+          }
+        }
+        default: throw new Error('Unexpected model task ' + input.task)
+      }
+    },
+  }
+  const search = async (_tripId: string, query: string): Promise<Place[]> =>
+    /kamogawa/i.test(query) ? [riversideKyoto] : /nishiki/i.test(query) ? [nishiki] : /riverside/i.test(query) ? [riversideKyoto, riversideOsaka] : []
+  const adapters: MemoryAdapters = {
+    model: () => model,
+    places: () => ({ searchPlaces: search, facts: async placeId => ({ placeId, openingIntervals: null }) }),
+    transcription: () => ({ transcribe: async ({ sourceId }) => ({ text: 'Saving this riverside cafe for later', sourceId }) }),
+    media: async url => { downloads.push(url); return Uint8Array.of(1, 2, 3) },
+  }
+  return { adapters, downloads, seenImages }
+}
+
+// A plan the "model" drafts from the trip as it stands: lunch at the one resolved place on Day 2.
+function planningModel(db: DatabaseSync): ModelPort {
+  return {
+    async generate() {
+      const view = readTrip(db, String(db.prepare('SELECT id FROM trips').get()!.id))!
+      const place = view.memory.candidates.find(candidate => candidate.label === 'Nishiki Market')!
+      const day = (date: string, stops: unknown[]) => ({ date, departAt: `${date}T09:00:00+09:00`, stops, split: null })
+      return {
+        kind: 'drafted', changes: [], question: null, options: [], reason: null, warnings: [], sourceIds: [place.sourceIds[0]],
+        days: [day('2026-11-20', []), day('2026-11-21', [{
+          candidateId: place.id, start: '2026-11-21T12:00:00+09:00', end: '2026-11-21T13:00:00+09:00', sourceIds: [place.sourceIds[0]],
+        }]), day('2026-11-22', [])],
+      }
+    },
+  }
+}
+
+// ---------------------------------------------------------------- the fake discord.js client
+
+// `shared` is what the channel holds. A restarted bot gets a new client over the same channel, so the old cards are still there.
+type Channel = { messages: Map<string, Posted>; order: string[] }
+const newChannel = (): Channel => ({ messages: new Map(), order: [] })
+
+function fakeClient({ messages, order }: Channel) {
+  const channel = {
+    id: channelId, guildId, isTextBased: () => true, isSendable: () => true,
+    async send(body: any) {
+      const id = fresh()
+      messages.set(id, { id, body })
+      order.push(id)
+      return { id, channelId }
+    },
+    messages: { async edit(id: string, body: any) { messages.get(id)!.body = body } },
+  }
+  const emitter = new EventEmitter() as EventEmitter & { user: { id: string; tag: string }; channels: unknown; destroyed: boolean; destroy(): Promise<void> }
+  emitter.user = { id: botId, tag: 'Waymark#0001' }
+  emitter.channels = { async fetch() { return channel } }
+  emitter.destroyed = false
+  emitter.destroy = async () => { emitter.destroyed = true }
+  const posted = () => order.map(id => messages.get(id)!)
+  return { client: emitter as unknown as Client, emitter, messages, posted }
+}
+
+type Fake = ReturnType<typeof fakeClient>
+
+const title = (message: Posted) => message.body.embeds?.[0]?.title as string | undefined
+const rows = (message: { body: any }): any[] => (message.body.components ?? []).flatMap((row: any) => row.components)
+const buttonOf = (message: { body: any }, match: string | RegExp): any => {
+  const found = rows(message).find(item => typeof match === 'string' ? item.label === match || item.custom_id === match
+    : match.test(item.label ?? '') || match.test(item.custom_id ?? ''))
+  assert.ok(found, `no button ${String(match)} on "${title(message as Posted)}"`)
+  return found
+}
+
+// A discord.js interaction reduced to what the transport touches. Replies are kept with their message ID so a private message's
+// own buttons can be pressed later.
+function interaction(kind: 'button' | 'modal', customId: string, at: { channelId: string; messageId: string }, userId: string, fields: Record<string, string> = {}) {
+  const replies: Posted[] = []
+  const modals: any[] = []
+  const reply = (body: any) => {
+    const sent = { id: fresh(), body }
+    replies.push(sent)
+    return { id: sent.id, channelId: at.channelId }
+  }
+  const raw = {
+    id: fresh(), customId, channelId: at.channelId, guildId, user: { id: userId }, message: { id: at.messageId },
+    isButton: () => kind === 'button', isModalSubmit: () => kind === 'modal', isFromMessage: () => kind === 'modal',
+    fields: { fields: new Map(Object.entries(fields).map(([key, value]) => [key, { value }])) },
+    async deferUpdate() {}, async deferReply() {}, async deleteReply() {},
+    async reply(body: any) { reply(body) }, async fetchReply() { return { id: replies.at(-1)!.id, channelId: at.channelId } },
+    async followUp(body: any) { return reply(body) }, async editReply(body: any) { return reply(body) },
+    async update(body: any) { replies.push({ id: at.messageId, body }) }, async showModal(body: any) { modals.push(body) },
+  }
+  return { raw, replies, modals }
+}
+
+// ---------------------------------------------------------------- one run of the server with the bot on it
+
+type Boot = Awaited<ReturnType<typeof boot>>
+
+async function boot(db: DatabaseSync, readable: Readable, outside: ReturnType<typeof world>, discord: Channel) {
+  const queue = new JobQueue(db, { onError: error => log.push(error) })
+  const memory = createMemoryService({ db, queue, adapters: outside.adapters })
+  memory.register()
+  const channelAccess = fakeChannels(readable)
+  const config = testConfig({ discord: { clientId: 'client-id', clientSecret: 'client-secret', botToken: 'test-bot-token' } })
+  const server = buildServer(db, { config, fetch: fakeDiscord(), channelAccess, queue, memory })
+  // The planner is registered the way index.ts does, with a scripted planning model.
+  registerPlanner(queue, { db, services: { model: planningModel(db) } })
+  const fake = fakeClient(discord)
+  const connection: DiscordConnection = await connectDiscord({
+    db, server, config, channelAccess, client: fake.client, pollIntervalMs: 0, log: (message, error) => log.push([message, error]),
+  })
+  await connection.reconciled
+  return { db, queue, server, fake, connection, readable }
+}
+
+async function stop(run: Boot) {
+  await run.connection.close()
+  await run.queue.stop()
+  await run.server.app.close()
+}
+
+function driver(run: () => Boot) {
+  const settle = async () => {
+    await run().queue.drain()
+    await run().connection.idle()
+    await run().queue.drain()
+    await run().connection.idle()
+  }
+  async function say(userId: string, content: string, extra: Record<string, unknown> = {}) {
+    const id = fresh()
+    run().fake.emitter.emit('messageCreate', {
+      id, channelId, guildId, content, url: `https://discord.com/channels/${guildId}/${channelId}/${id}`, createdTimestamp: Date.now(), system: false,
+      author: { id: userId, bot: false }, reference: null, attachments: new Map(), embeds: [], ...extra,
+    })
+    await run().connection.idle()
+    return id
+  }
+  async function press(userId: string, message: { id: string; body: any }, match: string | RegExp, fields?: Record<string, string>) {
+    const button = buttonOf(message, match)
+    const click = interaction(fields ? 'modal' : 'button', button.custom_id, { channelId, messageId: message.id }, userId, fields)
+    run().fake.emitter.emit('interactionCreate', click.raw)
+    await run().connection.idle()
+    return click
+  }
+  const latest = (wanted: string | RegExp) => {
+    const found = run().fake.posted().filter(message => typeof wanted === 'string' ? title(message) === wanted : wanted.test(title(message) ?? ''))
+    assert.ok(found.length, `no card titled ${String(wanted)}; have ${run().fake.posted().map(title).join(' | ')}`)
+    return found.at(-1)!
+  }
+  return { settle, say, press, latest }
+}
+
+// ---------------------------------------------------------------- the test
+
+test('Discord end to end: collect, import, vote, resolve, summarize, plan, review, confirm, download, restart', async (t: TestContext) => {
+  log.length = 0
+  const db = testDatabase()
+  const readable: Readable = { [channelId]: [mia, alex, ben] }
+  const outside = world()
+  const discord = newChannel()
+  let current = await boot(db, readable, outside, discord)
+  t.after(async () => { await stop(current).catch(() => undefined); db.close() })
+  const bot = driver(() => current)
+
+  // The trip is made in the app, as a member would: sign in, create it for the channel, the others join.
+  const sessions: Record<string, MobileSession> = {}
+  for (const [user, code] of [[mia, 'code-111'], [alex, 'code-222'], [ben, 'code-333']]) sessions[user] = await signIn(current.server, code)
+  const made = await current.server.app.inject({
+    method: 'POST', url: '/api/v1/trips', headers: { ...bearer(sessions[mia]), 'idempotency-key': 'create' },
+    payload: { name: 'Kansai Fall Trip', channelId, timezone: 'Asia/Tokyo', firstDate: '2026-11-20', lastDate: '2026-11-22' },
+  })
+  assert.equal(made.statusCode, 201, made.body)
+  const tripId = made.json<{ id: string }>().id
+  for (const user of [alex, ben]) {
+    const joined = await current.server.app.inject({ method: 'POST', url: `/api/v1/trips/${tripId}/join`, headers: { ...bearer(sessions[user]), 'idempotency-key': 'join' } })
+    assert.equal(joined.statusCode, 200, joined.body)
+  }
+  // What the app would read, through the HTTP API.
+  const http = async (user = mia): Promise<TripView> =>
+    (await current.server.app.inject({ url: `/api/v1/trips/${tripId}`, headers: bearer(sessions[user]) })).json<TripView>()
+
+  // ---- Before a scope is chosen nothing is collected, and audio is not downloaded.
+  await bot.say(ben, '', { attachments: new Map([['a', { url: 'https://cdn.discordapp.com/attachments/1/early.ogg', contentType: 'audio/ogg' }]]) })
+  await bot.settle()
+  assert.equal((await http()).memory.sources.length, 0)
+  assert.deepEqual(outside.downloads, [])
+
+  // A mention opens #18; "From now on" starts collecting.
+  await bot.say(mia, `<@${botId}> let's start`)
+  const picked = await bot.press(mia, bot.latest('Which messages should I read?'), /^From now on/)
+  assert.deepEqual(picked.replies, [])
+  assert.equal(title(bot.latest(/From now on/)), '✓ From now on')
+  const collecting = await http()
+  assert.equal(collecting.collection, 'active')
+  assert.deepEqual(collecting.scope, { mode: 'from_now' })
+
+  // A message from before the scope is not collected, and nor is its audio downloaded.
+  const old = Date.now() - 3_600_000
+  await bot.say(ben, 'Old plan: Nishiki Market', { createdTimestamp: old })
+  await bot.settle()
+  assert.equal((await http()).memory.sources.length, 0)
+
+  // ---- Scenario 1: Mia shares a Reel about Nishiki. The import runs, #11 appears, Alex votes with a button.
+  const reel = 'https://www.instagram.com/reel/C9x2kQ/'
+  const shared = await bot.say(mia, `Lunch at Nishiki Market on Day 2? ${reel}`, {
+    attachments: new Map([['p', { url: 'https://cdn.discordapp.com/attachments/1/market.png', contentType: 'image/png' }]]),
+    embeds: [{ url: reel, author: { name: 'kyoto.eats' }, thumbnail: { url: 'https://img.example.test/t.jpg' } }],
+  })
+  await bot.settle()
+  let view = await http()
+  const nishikiCandidate = view.memory.candidates.find(candidate => candidate.label === 'Nishiki Market')!
+  assert.equal(nishikiCandidate.state, 'resolved')
+  assert.equal(nishikiCandidate.place?.id, 'place-nishiki')
+  assert.deepEqual(nishikiCandidate.sourceIds, [shared])
+  assert.equal(view.memory.sources.find(source => source.id === shared)?.importState?.status, 'imported')
+  assert.deepEqual(outside.seenImages[0], ['https://cdn.discordapp.com/attachments/1/market.png'])
+  const placeCard = bot.latest('Nishiki Market')
+  assert.match(placeCard.body.embeds[0].description, /kyoto\.eats/)
+
+  const heart = `wm:place:heart:${tripId}:${nishikiCandidate.id}`
+  const voted = await bot.press(alex, placeCard, heart)
+  assert.deepEqual(voted.replies, [])
+  // Ben reads it through the HTTP API: the vote is visible there.
+  assert.deepEqual((await http(ben)).memory.candidates.find(candidate => candidate.id === nishikiCandidate.id)!.votes, [{ memberId: alex, value: 'heart' }])
+  assert.equal(buttonOf(placeCard, heart).label, '1')
+
+  // A second share of the same place adds a source and redraws #11; it does not post another card.
+  const postedBefore = discord.order.length
+  const second = await bot.say(ben, 'Yes! Nishiki Market is a must')
+  await bot.settle()
+  assert.deepEqual((await http()).memory.candidates.find(candidate => candidate.label === 'Nishiki Market')!.sourceIds, [shared, second])
+  assert.equal(discord.order.length, postedBefore)
+
+  // ---- Scenario 1 (Ben): a voice note about a riverside cafe. Waymark cannot tell which one and asks (#22).
+  const voice = await bot.say(ben, '', { attachments: new Map([['v', { url: 'https://cdn.discordapp.com/attachments/1/voice.ogg', contentType: 'audio/ogg' }]]) })
+  await bot.settle()
+  assert.deepEqual(outside.downloads, ['https://cdn.discordapp.com/attachments/1/voice.ogg'], 'the audio is downloaded once, inside the scope')
+  view = await http()
+  const riverside = view.memory.candidates.find(candidate => candidate.label === 'Riverside café')!
+  assert.equal(riverside.state, 'unresolved')
+  assert.equal(view.memory.sources.find(source => source.id === voice)?.importState?.status, 'needs_details')
+  const needs = bot.latest('Needs details')
+  const opened = await bot.press(ben, needs, 'Add place')
+  assert.equal(opened.modals.length, 1, 'Add place opens a dialog')
+  const submit = interaction('modal', `wm:clarify:find:${tripId}:${riverside.id}`, { channelId, messageId: needs.id }, ben, { [venueField]: 'Riverside café Kamogawa' })
+  current.fake.emitter.emit('interactionCreate', submit.raw)
+  await current.connection.idle()
+  assert.equal(title(needs), '✓ Clarified')
+  await bot.press(ben, needs, 'Add to shortlist')
+  view = await http()
+  const resolved = view.memory.candidates.find(candidate => candidate.id === riverside.id)!
+  assert.equal(resolved.state, 'resolved')
+  assert.equal(resolved.place?.id, 'place-riverside-kyoto')
+  assert.deepEqual(resolved.sourceIds, [voice], 'the original share stays attached')
+  assert.match(title(needs)!, /Riverside café · added to shortlist/)
+
+  // ---- Scenario 2: a summary. #12 and its direction poll appear under the chooser when the job ends.
+  await bot.say(alex, 'What about the afternoon of Day 2?')
+  await bot.say(mia, `<@${botId}> sum it up`)
+  const chooser = bot.latest('Summarize messages')
+  await bot.press(mia, chooser, 'All earlier')
+  assert.match(title(chooser)!, /Summarizing/)
+  await bot.settle()
+  assert.match(title(chooser)!, /Summarized/)
+  const summaryCard = bot.latest('Discussion summary')
+  const poll = bot.latest('Day 2 afternoon')
+  assert.ok(buttonOf(summaryCard, 'Generate plan'))
+  view = await http()
+  assert.equal(view.memory.summaries.length, 1)
+  const gion = view.memory.summaries[0].poll!.options[0]
+  await bot.press(alex, poll, `wm:poll:vote:${tripId}:${gion.id}`)
+  assert.deepEqual((await http()).memory.summaries[0].poll!.options[0].voterIds, [alex])
+
+  // A summary started from the app (no chooser) is announced by the job event alone, and only once.
+  const posts = discord.order.length
+  const appSummary = await current.server.app.inject({
+    method: 'POST', url: `/api/v1/trips/${tripId}/commands`, headers: { ...bearer(sessions[mia]), 'idempotency-key': 'app-summary' },
+    payload: { kind: 'summarize', range: { mode: 'all_earlier' } },
+  })
+  assert.equal(appSummary.statusCode, 202, appSummary.body)
+  await bot.settle()
+  assert.equal(discord.order.length, posts + 2, 'one #12 and one poll message')
+  await bot.settle()
+  assert.equal(discord.order.length, posts + 2)
+
+  // ---- Generate plan: #19 works on its job; when the job ends #19 shows the draft and #20 is posted.
+  const generate = await bot.press(mia, summaryCard, 'Generate plan')
+  assert.deepEqual(generate.replies, [])
+  const working = bot.latest('Working')
+  await bot.settle()
+  assert.equal(title(working), 'Draft itinerary')
+  const proposalCard = bot.latest(/^Change proposal/)
+  assert.ok(buttonOf(proposalCard, 'Apply'))
+  assert.equal((await http()).pending.length, 1)
+
+  // Apply, Confirm version (posts #21), Confirm.
+  await bot.press(alex, proposalCard, 'Apply')
+  assert.equal((await http()).accepted?.version, 1)
+  await bot.press(alex, bot.latest(/^✓ Applied/), 'Confirm version')
+  const versionCard = bot.latest('Itinerary v1')
+  assert.deepEqual((await http()).accepted?.confirmedBy, [alex])
+  await bot.press(mia, versionCard, 'Confirm')
+  assert.deepEqual((await http()).accepted?.confirmedBy, [alex, mia])
+
+  // Save & finish opens a private dialog. The bot restarts before anyone answers it.
+  const dialog = (await bot.press(alex, versionCard, 'Save & finish')).replies[0]
+  assert.equal(title(dialog), 'Save & finish?')
+
+  // ---- Restart: a new server, queue and bot on the same database and the same channel. Every card must keep working.
+  const messagesBefore = discord.order.length
+  await stop(current)
+  current = await boot(db, readable, outside, discord)
+  await bot.settle()
+  assert.equal(discord.order.length, messagesBefore, 'finished jobs are not announced a second time')
+  assert.deepEqual(log, [])
+
+  // #11 still takes votes.
+  await bot.press(ben, placeCard, `wm:place:check:${tripId}:${nishikiCandidate.id}`)
+  assert.deepEqual((await http()).memory.candidates.find(candidate => candidate.id === nishikiCandidate.id)!.votes.map(vote => [vote.memberId, vote.value]),
+    [[alex, 'heart'], [ben, 'check']])
+
+  // The Save & finish dialog survived: Save & finish pauses collection and redraws #21 as Saved.
+  const save = interaction('button', buttonOf(dialog, 'Save & finish').custom_id, { channelId, messageId: dialog.id }, alex)
+  current.fake.emitter.emit('interactionCreate', save.raw)
+  await current.connection.idle()
+  assert.equal((await http()).collection, 'paused')
+  assert.equal(title(versionCard), 'Saved · collection paused')
+  assert.deepEqual(rows(versionCard).map(item => item.label), ['Open in app', 'Download .ics', 'Confirm', 'Unconfirm'])
+
+  // Download .ics answers privately with a fresh link for the person who pressed it, and the link downloads.
+  const download = await bot.press(ben, versionCard, 'Download .ics')
+  assert.equal(download.replies.length, 1)
+  assert.equal(download.replies[0].body.flags, 64)
+  const link = rows(download.replies[0]).find(item => item.url)
+  assert.ok(link, 'the reply carries a link button')
+  const url = new URL(link.url)
+  assert.equal(url.origin, 'https://waymark.example.test')
+  const file = await current.server.app.inject({ url: url.pathname + url.search })
+  assert.equal(file.statusCode, 200, file.body)
+  assert.match(String(file.headers['content-type']), /text\/calendar/)
+  assert.match(file.body, /BEGIN:VCALENDAR[\s\S]*SUMMARY:Nishiki Market[\s\S]*END:VCALENDAR/)
+  // The link is signed for Ben: it fails if it is changed to name someone else.
+  const tampered = await current.server.app.inject({ url: url.pathname + url.search.replace(`member=${ben}`, `member=${alex}`) })
+  assert.equal(tampered.statusCode, 401)
+  assert.deepEqual(log, [])
+
+  // Someone who can no longer read the channel gets 403, and nothing is written.
+  readable[channelId] = [mia, ben]
+  const denied = await bot.press(alex, placeCard, `wm:place:cross:${tripId}:${nishikiCandidate.id}`)
+  assert.equal(denied.replies.length, 1)
+  assert.equal(title(denied.replies[0]), 'You do not have access to this')
+  assert.deepEqual((await http()).memory.candidates.find(candidate => candidate.id === nishikiCandidate.id)!.votes.map(vote => vote.memberId), [alex, ben])
+  assert.equal(log.length, 1)
+  assert.match(String((log[0] as unknown[])[1]), /read this channel/)
+})

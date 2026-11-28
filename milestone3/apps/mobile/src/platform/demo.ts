@@ -4,7 +4,7 @@ import type {
 } from '@waymark/contracts'
 import data from '../../../../fixtures/trip-view.json'
 import day3Patch from '../../../../fixtures/day3-patch.json'
-import { RequestError, type WaymarkClient } from './api'
+import { allCapabilities, RequestError, type WaymarkClient } from './api'
 
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const asTime = (date: string, time: string) => `${date}T${time}:00+09:00`
@@ -344,6 +344,7 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
   const stamp = (iso: string) => new Date(iso).toISOString().replaceAll('-', '').replaceAll(':', '').replace('.000', '')
   const escape = (str: string) => str.replaceAll('\\', '\\\\').replaceAll(',', '\\,').replaceAll(';', '\\;').replace(/\r?\n/g, '\\n')
   return {
+    capabilities: async () => ({ ...allCapabilities }),
     me: async (): Promise<Member> => copy(actor),
     trips: async () => [copy(state.trip)],
     create: async () => fail(422, 'INVALID_INPUT', 'The preview has one trip.'),

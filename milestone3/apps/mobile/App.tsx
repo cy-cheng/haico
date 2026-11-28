@@ -2,9 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { AppState, BackHandler, Linking, Platform, Share, StatusBar, View } from 'react-native'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context'
 import type { AsyncCommand, Member, Mode, PlanContext, PlanRequest, Proposal, SyncCommand, TripInfo, TripView } from '@waymark/contracts'
-import { actionKey, RequestError, type Destination, type WaymarkClient } from './src/platform/api'
+import { actionKey, createApiClient, publicServerUrl, RequestError, type Destination, type WaymarkClient } from './src/platform/api'
+import {
+  beginLogin, clearPendingLink, clearSession, finishLogin, loadPendingLink, loadSession, revokeSession, savePendingLink, sessionValid,
+  type LoginOutcome, type StoredSession,
+} from './src/platform/auth'
+import { featuresFor, noCapabilities, type Capabilities } from './src/platform/capabilities'
+import { deviceStore, loginDeps } from './src/platform/native'
 import { createDemoClient } from './src/platform/demo'
-import { readDestination } from './src/platform/destination'
+import { readDestination, readLink } from './src/platform/destination'
 import type { SavedSummary } from '@waymark/contracts'
 import { ChatHeader, ChatScreen, votesLine, type ChatContext, type ChatEntry, type ChatWorking, type Clarification, type ProposalCard } from './src/features/chat/ChatScreen'
 import { firstChangedDate, wantsFullDraft } from './src/features/chat/diff'
@@ -13,7 +19,7 @@ import { MemoryScreen } from './src/features/memory/MemoryScreen'
 import { launchSafeLink, MapScreen, PlaceScreen, type MapSelection } from './src/features/map/places'
 import { Button, common, Copy, dateRange, ErrorText, Heading, localTripTime, Meta, p, Page, Panel, PillLink, shareCalendar, StatusDot, Title, useWaymarkFonts } from './src/ui/primitives'
 import { ScreenHeader, TabBar, type TabItem } from './src/ui/nav'
-import { ConnectPreview } from './src/ui/session'
+import { ConnectPreview, SignIn } from './src/ui/session'
 import { ProposalScreen, TransportScreen, TripScreen, type Segment } from './src/features/trip/TripScreen'
 
 type Tab = 'chat' | 'map' | 'trip' | 'manage'
@@ -35,7 +41,12 @@ export type WaymarkProps = {
   preview?: boolean
   testConnection?: boolean
   onConnectPreview?: () => void
+  onSignIn?: () => void
   onDisconnect?: () => void
+  /** "Sign out" for a Discord session, "Disconnect test session" for a pasted token. */
+  disconnectLabel?: string
+  /** The trip or proposal the link asked for has been opened (or cannot be): the saved link can go. */
+  onOpened?: () => void
   onResetDemo?: (scenario: PreviewScenario) => void
 }
 
@@ -59,10 +70,12 @@ function BottomInset() {
   return <View style={{ height: useSafeAreaInsets().bottom }} />
 }
 
-function TripWorkspace({ client, destination, serverUrl, preview = false, testConnection = false, onConnectPreview, onDisconnect, onResetDemo }: WaymarkProps) {
+function TripWorkspace({ client, destination, serverUrl, preview = false, testConnection = false, onConnectPreview, onSignIn, onDisconnect, disconnectLabel, onOpened, onResetDemo }: WaymarkProps) {
   const [tab, setTab] = useState<Tab>('chat')
   const [stack, setStack] = useState<Screen[]>([])
   const [member, setMember] = useState<Member | null>(null)
+  /** What the server can do. Unknown until the first load finishes; the offline demo does everything. */
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null)
   const [trips, setTrips] = useState<TripInfo[]>([])
   const [tripId, setTripId] = useState('')
   const [tripPicker, setTripPicker] = useState(false)
@@ -90,12 +103,19 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   /** Text typed while a request was running: handed to the chat composer instead of being dropped. */
   const [chatDraft, setChatDraft] = useState('')
   const [working, setWorking] = useState<ChatWorking | null>(null)
+  const connectionLabel = preview ? 'Offline demo' : testConnection ? 'Test server' : 'Connected'
   const screen = stack.at(-1)
+  const features = featuresFor({
+    capabilities, offline: preview, publicUrl: publicServerUrl(serverUrl),
+    member: !!member && !!view?.members.some((entry) => entry.id === member.id),
+  })
   const shownProposalId = screen?.kind === 'proposal' ? screen.id : ''
   const requestedTripId = destination?.tripId
   const requestedProposalId = destination?.proposalId
   const requestedJoin = destination?.join
   const requestedJoinKey = useMemo(() => actionKey(), [destination])
+  const opened = useRef(onOpened)
+  opened.current = onOpened
 
   useEffect(() => {
     active.current = true
@@ -135,9 +155,10 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     setView(null)
     setTripId('')
     async function load() {
-      const [who, available] = await Promise.all([client.me(), client.trips()])
+      const [who, available, abilities] = await Promise.all([client.me(), client.trips(), client.capabilities().catch(() => noCapabilities)])
       if (!live) return
       setMember(who)
+      setCapabilities(abilities)
       setTrips(available)
       const id = requestedTripId || available[0]?.id
       if (!id) return
@@ -145,9 +166,16 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       if (live) {
         if (!available.some((entry) => entry.id === snapshot.trip.id)) setTrips([...available, snapshot.trip])
         openTrip(snapshot, requestedProposalId)
+        opened.current?.()
       }
     }
-    void load().catch((err) => { if (live) setFailure({ message: messageOf(err), retry: () => setBoot((value) => value + 1) }) })
+    void load().catch((err) => {
+      if (!live) return
+      // A link that cannot work (no access, no such trip) is not kept for the next start. A sign-in problem or a network
+      // error is: the person can retry.
+      if (err instanceof RequestError && err.status !== 401 && err.status < 500) opened.current?.()
+      setFailure({ message: messageOf(err), retry: () => setBoot((value) => value + 1) })
+    })
       .finally(() => { if (live) setInitial(false) })
     return () => { live = false }
   }, [client, requestedTripId, requestedProposalId, requestedJoin, requestedJoinKey, boot])
@@ -466,20 +494,20 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
 
   function renderScreen(snapshot: TripView, actor: string) {
     const accepted = snapshot.accepted
-    if (screen?.kind === 'memory') return <MemoryScreen view={snapshot} busy={busy} onPlace={showPlace} onRetry={testConnection ? undefined : (sourceId) => work({ kind: 'retry_import', sourceId })} onExternal={secureExternal}
-      onResolve={testConnection ? undefined : (candidateId, placeId) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'resolve', candidateId, placeId } })}
+    if (screen?.kind === 'memory') return <MemoryScreen view={snapshot} busy={busy} onPlace={showPlace} onRetry={features.reanalyze ? (sourceId) => work({ kind: 'retry_import', sourceId }) : undefined} onExternal={secureExternal}
+      onResolve={features.placeLookup ? (candidateId, placeId) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'resolve', candidateId, placeId } }) : undefined}
       onSearch={(query) => client.search(tripId, query)}
-      onEditNote={testConnection ? undefined : (summaryId, noteId, text) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'edit_note', summaryId, noteId, text } })} />
+      onEditNote={(summaryId, noteId, text) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'edit_note', summaryId, noteId, text } })} />
     // Place details: a pushed page (from Trip, Memory, proposals) or the in-place sheet over the Map.
     const excludePlace = (id: string, onDone?: () => Promise<void>) => void command({
       kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'exclude', candidateId: id },
     }, onDone)
     const placeDetails = (entry: TripView['memory']['candidates'][number], sheet?: { onCollapse(): void; onClose(): void }) => <PlaceScreen key={entry.id} view={snapshot}
-      candidate={entry} actor={actor} busy={busy} resolveAvailable={!testConnection} onEdit={(edit) => void command({
+      candidate={entry} actor={actor} busy={busy} resolveAvailable={features.placeLookup} onEdit={(edit) => void command({
         kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit,
       })} onPlan={(slot) => plan({ kind: 'manual', changes: [{ kind: 'add_stop', candidateId: entry.id, ...slot }] })}
       onSearch={(query) => client.search(tripId, query)} onExternal={secureExternal} {...sheet}
-      onRemove={testConnection ? undefined : () => excludePlace(entry.id, sheet ? undefined : async () => back())}
+      onRemove={() => excludePlace(entry.id, sheet ? undefined : async () => back())}
       onOpenDay={(day) => { setStack([]); setTab('trip'); setDate(day) }} />
     if (screen?.kind === 'place') {
       const entry = snapshot.memory.candidates.find((candidate) => candidate.id === screen.id)
@@ -503,26 +531,26 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         }
       })
       return <ProposalScreen key={proposal.id} proposal={proposal} view={snapshot} busy={busy} onPlace={showPlace}
-        onApply={() => decide('apply')} onReject={() => decide('reject')} onEdit={testConnection ? undefined : () => {
+        onApply={() => decide('apply')} onReject={() => decide('reject')} onEdit={features.planning ? () => {
           selectTab('chat')
           setContext(null)
           setClarify(null)
           setEditing(proposal.id)
           setChat((old) => [...old, { role: 'waymark', text: `What should change in proposal ${proposal.id}?` }])
-        }} />
+        } : undefined} />
     }
     if (screen?.kind === 'transport') return <TransportScreen key={`${screen.segment.from}/${screen.segment.to}`} segment={screen.segment}
       busy={busy} onLoad={loadRoutes} onUse={(option) => plan({ kind: 'manual', changes: [{
         kind: 'choose_route', fromStopId: screen.segment.from, toStopId: screen.segment.to, optionId: option.id,
       }] })} onBack={back} onExternal={secureExternal} />
-    if (tab === 'map') return <MapScreen view={snapshot} busy={busy} onPlace={showPlace} onAsk={testConnection ? undefined : (text) => askFrom(date, 'Map', text)}
-      onRemove={testConnection ? undefined : (id) => excludePlace(id)} selection={mapSelection} onSelection={setMapSelection}
+    if (tab === 'map') return <MapScreen view={snapshot} busy={busy} onPlace={showPlace} onAsk={features.planning ? (text) => askFrom(date, 'Map', text) : undefined}
+      onRemove={(id) => excludePlace(id)} selection={mapSelection} onSelection={setMapSelection}
       renderDetails={(id, sheet) => {
         const entry = snapshot.memory.candidates.find((candidate) => candidate.id === id)
         return entry ? placeDetails(entry, sheet) : null
       }} />
     if (tab === 'trip') return <TripScreen view={snapshot} date={date} onDate={setDate} mode={tripMode} onMode={setTripMode} actor={actor} busy={busy} onPlace={showPlace}
-      onTransport={testConnection ? undefined : (value) => push({ kind: 'transport', segment: value })} onAsk={testConnection ? undefined : (value, text, window) => askFrom(value, 'Trip', text, window)} onProposal={showProposal}
+      onTransport={features.routes ? (value) => push({ kind: 'transport', segment: value }) : undefined} onAsk={features.planning ? (value, text, window) => askFrom(value, 'Trip', text, window) : undefined} onProposal={showProposal}
       onConfirm={() => { if (accepted) void command({ kind: accepted.confirmedBy.includes(actor) ? 'unconfirm' : 'confirm', planVersion: accepted.version }) }}
       // Inline Apply / Keep original on the Trip bar (#6): stay on Trip, on this day.
       onDecide={(proposalId, action) => void command({ kind: 'decide', proposalId, action }, async (next) => {
@@ -531,24 +559,23 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       // Edit mode (T5): the day's edits as one manual plan; the preview opens when it is ready.
       onManual={(changes) => plan({ kind: 'manual', changes })} onMap={() => selectTab('map')} />
     if (tab === 'manage') return <ManageScreen view={snapshot} actor={actor} busy={busy} preview={preview} onMemory={() => push({ kind: 'memory' })}
-      onPause={() => void command({ kind: 'pause' })} onResume={testConnection ? undefined : () => void command({ kind: 'collect', scope: { mode: 'from_now' } })}
-      onConnect={onConnectPreview} onExit={onDisconnect} onResetDemo={onResetDemo}
-      connection={preview ? 'Offline demo' : testConnection ? 'Test server' : 'Connected'}
+      onPause={() => void command({ kind: 'pause' })} onResume={() => void command({ kind: 'collect', scope: { mode: 'from_now' } })}
+      onConnect={onConnectPreview} onSignIn={onSignIn} onExit={onDisconnect} exitLabel={disconnectLabel} onResetDemo={onResetDemo}
+      connection={connectionLabel}
       onSwitchTrip={trips.length > 1 ? () => setTripPicker(true) : undefined}
-      onShare={serverUrl && !testConnection ? () => void task(async () => {
-        const invitation = `${serverUrl}/trips/${encodeURIComponent(tripId)}?join=1`
+      onShare={features.invite ? () => void task(async () => {
+        const invitation = `${publicServerUrl(serverUrl)}/trips/${encodeURIComponent(tripId)}?join=1`
         if (Platform.OS === 'web') await navigator.clipboard.writeText(invitation)
         else await Share.share({ message: `Join ${snapshot.trip.name} in Waymark: ${invitation}` })
       }, 'Preparing invitation…', false) : undefined}
       onExport={() => {
         if (accepted) void task(async () => shareCalendar(await client.calendar(tripId, accepted.version), `waymark-v${accepted.version}.ics`), 'Preparing calendar…')
       }} />
-    return <ChatScreen offline={preview} planning={!testConnection} context={context} view={snapshot} busy={busy} conversation={chat} clarify={clarify}
+    return <ChatScreen offline={preview} planning={features.planning} context={context} view={snapshot} busy={busy} conversation={chat} clarify={clarify}
       working={working} statuses={statuses} draft={chatDraft} onDraftTaken={() => setChatDraft('')} onSend={(text) => sendChat(text)} onPick={pickChoice} onPoll={pickPoll}
       onDecide={decideInChat} onReview={showProposal} onResetContext={() => setContext(null)} onMemory={() => push({ kind: 'memory' })} />
   }
 
-  const connectionLabel = preview ? 'Offline demo' : testConnection ? 'Test server' : 'Connected'
   return <View style={{ flex: 1 }}>
     {screen && view ? screen.kind === 'transport' ? null /* Transport draws its own back + filter bar (Transit.dc.html). */
       : <View style={common.rail}><ScreenHeader title={titleFor(view)} onBack={back} /></View>
@@ -588,46 +615,145 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       : view && member ? renderScreen(view, member.id)
         : <Page>
           {!failure && <Panel><Heading>No trips yet</Heading><Copy muted>Open an invitation to join a trip from your Discord channel.</Copy></Panel>}
-          {onDisconnect && <Button label="Disconnect test session" onPress={onDisconnect} />}
+          {onDisconnect && <Button label={disconnectLabel ?? 'Disconnect test session'} onPress={onDisconnect} />}
+          {onSignIn && <Button label="Sign in with Discord" onPress={onSignIn} />}
           {onConnectPreview && <Button label="Connect to test server" onPress={onConnectPreview} />}
         </Page>}
     {view ? <TabBar tabs={tabs} active={tab} onSelect={selectTab} /> : <BottomInset />}
   </View>
 }
 
-const address = process.env.EXPO_PUBLIC_API_URL ?? ''
+// The server this build talks to: EXPO_PUBLIC_API_URL, or the public address links open on (EXPO_PUBLIC_WAYMARK_URL).
+const address = process.env.EXPO_PUBLIC_API_URL || process.env.EXPO_PUBLIC_WAYMARK_URL || ''
 const allowTestSession = __DEV__ || process.env.EXPO_PUBLIC_ALLOW_TEST_SESSION === '1'
+// Discord sends the browser back to waymark://auth/callback, which only a phone can receive.
+const canSignIn = Platform.OS !== 'web' && !!address
+
+const signInMessages: Partial<Record<LoginOutcome['kind'], string>> = {
+  denied: 'Discord sign-in was cancelled. Sign in to open your trips.',
+  cancelled: 'The sign-in page was closed before it finished. Try again.',
+}
 
 export default function App() {
   const [demo, setDemo] = useState(() => createDemoClient())
   const [instance, setInstance] = useState(0)
   const [connecting, setConnecting] = useState(false)
   const [connection, setConnection] = useState<{ client: WaymarkClient; origin: string } | null>(null)
+  const [session, setSession] = useState<StoredSession | null>(null)
+  /** The saved session and link have been read: until then nothing is shown, so a signed-in person never sees the sign-in page. */
+  const [ready, setReady] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
+  const [notice, setNotice] = useState('')
+  /** The person chose the offline demo instead of signing in. */
+  const [skipSignIn, setSkipSignIn] = useState(false)
   const [link, setLink] = useState<{ url: string } | null>(null)
   const openedLink = useRef(false)
-  const linkOrigin = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : connection?.origin || address
-  const destination = useMemo(() => readDestination(link?.url ?? null, linkOrigin), [link, linkOrigin])
+  const sessionRef = useRef<StoredSession | null>(null)
+  sessionRef.current = session
+  const trusted = useMemo(() => [
+    Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : null, connection?.origin, session?.origin, address,
+  ], [connection, session])
+  const destination = useMemo(() => readDestination(link?.url ?? null, trusted), [link, trusted])
+  const trustedRef = useRef(trusted)
+  trustedRef.current = trusted
+
+  const applyOutcome = useCallback((outcome: LoginOutcome) => {
+    if (outcome.kind === 'ignored') return
+    setSigningIn(false)
+    if (outcome.kind === 'signed-in') {
+      setSession(outcome.session)
+      setNotice('')
+    } else if (!sessionRef.current) {
+      setNotice(outcome.kind === 'failed' ? outcome.message : signInMessages[outcome.kind] ?? '')
+    }
+  }, [])
+
+  // Startup: the saved session (if still valid) and the link that was waiting for a sign-in.
   useEffect(() => {
     let active = true
-    const listener = Linking.addEventListener('url', event => {
-      if (!readDestination(event.url, linkOrigin)) return
-      openedLink.current = true
-      setLink({ url: event.url })
-    })
-    void Linking.getInitialURL().then(url => {
-      if (active && !openedLink.current && url && readDestination(url, linkOrigin)) {
+    void (async () => {
+      const [saved, pendingLink] = await Promise.all([loadSession(deviceStore, Date.now()), loadPendingLink(deviceStore)])
+      if (!active) return
+      if (saved) setSession(saved)
+      if (pendingLink && !openedLink.current && readDestination(pendingLink, trustedRef.current)) {
         openedLink.current = true
-        setLink({ url })
+        setLink({ url: pendingLink })
       }
-    }, () => undefined)
+      setReady(true)
+    })()
+    return () => { active = false }
+  }, [])
+
+  // Links: a trip or proposal to open (kept until it has been opened), or the return from the sign-in browser.
+  useEffect(() => {
+    let active = true
+    const receive = (url: string) => {
+      const target = readLink(url, trustedRef.current)
+      if (!target) return
+      if (target.kind === 'auth') {
+        void finishLogin(loginDeps, url).then((outcome) => { if (active) applyOutcome(outcome) })
+        return
+      }
+      openedLink.current = true
+      void savePendingLink(deviceStore, url)
+      setLink({ url })
+    }
+    const listener = Linking.addEventListener('url', (event) => receive(event.url))
+    void Linking.getInitialURL().then((url) => { if (active && url && (!openedLink.current || readLink(url)?.kind === 'auth')) receive(url) }, () => undefined)
     return () => { active = false; listener.remove() }
-  }, [linkOrigin])
+  }, [applyOutcome])
+
+  // The session ends on its own clock: sign out when it does, so the next request is not the first to find out.
+  useEffect(() => {
+    if (!session) return
+    const wait = Date.parse(session.expiresAt) - Date.now()
+    const timer = setTimeout(() => expire('Your session ended. Sign in again.'), Math.min(Math.max(wait, 0), 2 ** 31 - 1))
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session])
+
+  function expire(message: string) {
+    setSession(null)
+    setNotice(message)
+    void clearSession(deviceStore)
+  }
+
+  const signedClient = useMemo(() => session ? createApiClient(session.origin, {
+    accessToken: () => sessionValid(session, Date.now()) ? session.accessToken : null,
+    onUnauthorized: (token) => { if (sessionRef.current?.accessToken === token) expire('Your session ended. Sign in again.') },
+  }) : null, [session])
+
+  function signIn() {
+    setNotice('')
+    setSigningIn(true)
+    void beginLogin(loginDeps, address).then(applyOutcome)
+  }
+
+  function signOut() {
+    const ending = session
+    setSession(null)
+    setNotice('')
+    setSkipSignIn(true)
+    void clearSession(deviceStore)
+    if (ending) void revokeSession(ending)
+  }
+
+  function openedDestination() {
+    void clearPendingLink(deviceStore)
+  }
+
+  if (!ready) return <Frame>{null}</Frame>
   if (connecting) return <Frame><ConnectPreview address={address} onClose={() => setConnecting(false)} onConnect={(client, origin) => {
     setConnecting(false)
     setConnection({ client, origin })
   }} /></Frame>
   if (connection) return <Waymark key="connected" testConnection client={connection.client} serverUrl={connection.origin} destination={destination}
-    onDisconnect={() => setConnection(null)} />
+    onOpened={openedDestination} onDisconnect={() => setConnection(null)} />
+  if (session && signedClient) return <Waymark key={`signed-in-${session.accessToken.slice(-8)}`} client={signedClient} serverUrl={session.origin} destination={destination}
+    onOpened={openedDestination} onDisconnect={signOut} disconnectLabel="Sign out" />
+  if (canSignIn && !skipSignIn) return <Frame><SignIn origin={address} notice={notice} destination={destination} busy={signingIn} onSignIn={signIn}
+    onDemo={() => setSkipSignIn(true)} onTestSession={allowTestSession ? () => setConnecting(true) : undefined} /></Frame>
   return <Waymark key={instance} client={demo} preview destination={destination} onConnectPreview={allowTestSession ? () => setConnecting(true) : undefined}
+    onSignIn={canSignIn ? () => { setSkipSignIn(false); signIn() } : undefined}
     onResetDemo={(scenario) => { setDemo(createDemoClient('alex', scenario)); setInstance((value) => value + 1) }} />
 }
