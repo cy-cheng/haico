@@ -34,7 +34,7 @@ function emptyTrip(): TripView {
 type Calls = { chat: Record<string, unknown>[]; hook?: () => void }
 
 // Each fetch replays the steps it was given, in order, and fails the test on anything it did not expect.
-function setup(t: TestContext, steps: { chat?: ReplayStep[]; places?: ReplayStep[]; audio?: ReplayStep[] }, extra: Partial<MemoryAdapters> = {}) {
+function setup(t: TestContext, steps: { chat?: ReplayStep[]; places?: ReplayStep[]; audio?: ReplayStep[] }, extra: Partial<MemoryAdapters> = {}, importTimeoutMs?: number) {
   const db = testDatabase()
   saveTrip(db, emptyTrip())
   const queue = new JobQueue(db, { onError: () => {} })
@@ -56,7 +56,7 @@ function setup(t: TestContext, steps: { chat?: ReplayStep[]; places?: ReplayStep
     media: async () => waveSample(),
     ...extra,
   }
-  const memory = createMemoryService({ db, queue, adapters })
+  const memory = createMemoryService({ db, queue, adapters, importTimeoutMs })
   memory.register()
   const server = buildServer(db, { config: localConfig({ devSessions: true }), demoSessions: tokens, queue, memory })
   t.after(async () => {
@@ -186,6 +186,58 @@ test('a failed import can be retried once, and only while it is failed', async t
   const usage = tripUsage(ctx.db, tripId)
   assert.equal(usage.chat.attempts, 3)
   assert.equal(usage.chat.failedAttempts, 1)
+})
+
+test('an import interrupted by a restart is failed with a reason and Re-analyze works again', async t => {
+  const share = message('ben', 'Nishiki Market tomorrow')
+  const ctx = setup(t, { chat: [extraction(share.source.id, 'Nishiki Market'), groundPick('place-nishiki')], places: [nishikiSearch] })
+  await ctx.run('mia', collect, 'c1')
+  const ref = await ctx.memory.ingestMessage(tripId, share)
+  assert.ok(ref)
+  // The process died while the worker held the job: both the job and the source say "running" and nothing will finish them.
+  ctx.db.prepare(`UPDATE job_queue SET status = 'running', attempt = 1 WHERE id = ?`).run(ref.jobId)
+  const view = ctx.view()
+  view.memory.sources[0].importState = { status: 'running', jobId: ref.jobId }
+  saveTrip(ctx.db, view)
+  assert.deepEqual(ctx.queue.recover(), { requeued: 0, failed: 1 })
+  assert.deepEqual(ctx.view().memory.sources[0].importState, {
+    status: 'failed', jobId: ref.jobId, reason: 'The server restarted while this message was being read. Try again.',
+  })
+  const retry = await ctx.post('t-mia', { kind: 'retry_import', sourceId: share.source.id }, 'r1')
+  assert.equal(retry.statusCode, 202)
+  await ctx.queue.drain()
+  assert.equal(ctx.view().memory.sources[0].importState?.status, 'imported')
+})
+
+test('an import that times out is failed with a reason and can be re-analyzed', async t => {
+  const share = message('ben', 'Nishiki Market tomorrow')
+  const hung = { generate: () => new Promise<never>(() => {}) }
+  const ctx = setup(t, {}, { model: () => hung as never }, 25)
+  await ctx.run('mia', collect, 'c1')
+  const ref = await ctx.memory.ingestMessage(tripId, share)
+  assert.ok(ref)
+  await ctx.queue.drain()
+  assert.equal(ctx.queue.get(tripId, ref.jobId)?.status, 'failed')
+  assert.deepEqual(ctx.view().memory.sources[0].importState, { status: 'failed', jobId: ref.jobId, reason: 'Reading this message took too long. Try again.' })
+  assert.equal((await ctx.post('t-mia', { kind: 'retry_import', sourceId: share.source.id }, 'r1')).statusCode, 202)
+})
+
+test('Re-analyze also takes over a "running" import whose job no longer exists, but not one that is still live', async t => {
+  const share = message('ben', 'Nishiki Market tomorrow')
+  const ctx = setup(t, { chat: [extraction(share.source.id, 'Nishiki Market'), groundPick('place-nishiki')], places: [nishikiSearch] })
+  await ctx.run('mia', collect, 'c1')
+  const ref = await ctx.memory.ingestMessage(tripId, share)
+  assert.ok(ref)
+  const view = ctx.view()
+  view.memory.sources[0].importState = { status: 'running', jobId: ref.jobId }
+  saveTrip(ctx.db, view)
+  const live = await ctx.post('t-mia', { kind: 'retry_import', sourceId: share.source.id }, 'r1')
+  assert.equal(live.statusCode, 409, 'the ingest job is still queued')
+  ctx.db.prepare(`UPDATE job_queue SET status = 'failed', error = '{"code":"INTERNAL","message":"x"}' WHERE id = ?`).run(ref.jobId)
+  const retry = await ctx.post('t-mia', { kind: 'retry_import', sourceId: share.source.id }, 'r2')
+  assert.equal(retry.statusCode, 202)
+  await ctx.queue.drain()
+  assert.equal(ctx.view().memory.sources[0].importState?.status, 'imported')
 })
 
 test('an answer that arrives after the epoch moved on is discarded', async t => {

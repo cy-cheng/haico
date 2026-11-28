@@ -6,7 +6,7 @@ States are the contract's: `queued`, `running`, `succeeded` (with an `Outcome`),
 
 ## Plug in a handler
 
-Register one handler per job kind in `apps/server/src/index.ts` before `queue.start()`. These commands already become jobs, and answer 422 `UNSUPPORTED_COMMAND` until a handler exists for their kind:
+Register one handler per job kind in `apps/server/src/index.ts` before `queue.start()`. Today `memory.register()` adds `ingest`, `retry_import` and `summarize`, and `registerPlanner(queue, planner)` adds `plan.draft`, `plan.revise` and `answer`. Each is registered only when its provider keys are set, so `GET /api/v1/capabilities` follows `queue.has(kind)`. These commands become jobs, and answer 422 `UNSUPPORTED_COMMAND` while no handler exists for their kind:
 
 | Command | Job kind | `job.payload` | `job.meta` |
 |---|---|---|---|
@@ -16,7 +16,7 @@ Register one handler per job kind in `apps/server/src/index.ts` before `queue.st
 | `summarize` | `summarize` | the command | `{ requestSourceId: null }` |
 | `retry_import` | `retry_import` | the command | `{ requestSourceId: null }` |
 
-Before the job is stored, the server has checked membership, `base` against the current version, and `replacesProposalId` for plans. The request source is already saved in `memory.sources`. A module can add its own kinds, for example `queue.enqueue({ tripId, memberId, kind: 'ingest', payload, key, beforeInsert })`.
+Before the job is stored, the server has checked membership, `base` against the current version, and `replacesProposalId` for plans. The request source is already saved in `memory.sources`. A module can add its own kinds. `memory/` does so for `ingest`: `queue.enqueue({ tripId, memberId, kind: 'ingest', payload, key, beforeInsert })`.
 
 ```ts
 import type { Outcome } from '@waymark/contracts'
@@ -48,7 +48,8 @@ queue.register('plan.draft', planDraft)
 ## What the queue does
 
 - **Idempotency.** `enqueue` fingerprints `{kind, payload}` with key-sorted JSON. The same `(trip, member, key)` with the same fingerprint returns the same `jobId`. The same key with different content throws 409 `KEY_REUSED`. A retried request does not run `validate` or `beforeInsert` again.
-- **Failures.** A thrown `JobFailure(code, message, { retryable, current })` ends the job with that error. With `retryable: true` and attempts left, the job waits `retryDelayMs(attempt)` (default 1 s doubling to 60 s) and runs again. A `TripError` fails with its body (use it for `STALE_BASE`, `INFEASIBLE`). Any other exception fails as `INTERNAL` without leaking its message. A handler that outlives `timeoutMs` counts as a retryable `UPSTREAM_UNAVAILABLE`.
+- **Failures.** A thrown `JobFailure(code, message, { retryable, current })` ends the job with that error. With `retryable: true` and attempts left, the job waits `retryDelayMs(attempt)` (default 1 s doubling to 60 s) and runs again. A `TripError` fails with its body (use it for `STALE_BASE`, `INFEASIBLE`). Any other exception fails as `INTERNAL` without leaking its message. A handler that outlives `timeoutMs` counts as a retryable `UPSTREAM_UNAVAILABLE`. A `TripError` or `JobFailure` thrown from `validate` runs inside the HTTP request, so the client gets its status (for example 422 or 409) and no job is stored.
+- **Cleanup.** An optional `onAbandoned({ db, job, error })` runs in the transaction that marks the job failed when the handler could not clean up after itself: a timeout on the last attempt, a restart with no attempts left, or an unexpected error. `memory/import.ts` uses it so an import never stays `running`. It must be safe to repeat; a throw goes to `onError`.
 - **Cancel.** `queue.cancel(tripId, jobId)` and `queue.cancelTrip(tripId, kinds?)` mark queued and running jobs `cancelled`. A running handler's `signal` aborts. Its late `ctx.commit` throws `JobCancelled` and writes nothing, so call `cancelTrip` when collection pauses. Handlers that write without `commit` must check `ctx.isCurrent()` first.
 - **Retry.** `queue.retry(tripId, jobId)` requeues a failed or cancelled job with a fresh attempt count.
 - **Restart.** `queue.start()` first calls `recover()`: a job left `running` goes back to `queued` if it has attempts left and otherwise fails with `INTERNAL`. `queue.stop()` aborts running handlers and returns their jobs to the queue without using an attempt. Handlers must therefore be safe to run twice, which `commit` makes easy: nothing persists until the last step.

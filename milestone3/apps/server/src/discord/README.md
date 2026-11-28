@@ -1,6 +1,8 @@
 # Discord bot
 
-The bot is part of the trip server: `src/index.ts` starts it with `connectDiscord` (`wire.ts`) when `DISCORD_BOT_TOKEN` is set. Without the token the server logs `Discord bot is off` and everything else (HTTP API, app, jobs) runs as before.
+The bot is part of the trip server: when `DISCORD_BOT_TOKEN` is set, `src/index.ts` connects it in the background (`background.ts`, which calls `connectDiscord` in `wire.ts`) after the server is listening. If the login fails (a bad token, Discord down, a `WAYMARK_PUBLIC_URL` that is not https) the server logs why and tries again, waiting 2 s and doubling up to 5 minutes, while the API and the job worker keep running. `GET /api/v1/capabilities` reports `discordBot: true` only once the bot is connected. Without the token the server logs `Discord bot is off` and everything else (HTTP API, app, jobs) runs as before.
+
+Nothing in this module has run against real Discord yet. The tests use a fake discord.js client and a fake transport.
 
 ## What it does
 
@@ -17,7 +19,7 @@ The Discord user ID is the Waymark member ID (the login stores it that way). Eve
 
 ## Files
 
-- `wire.ts` connects the bot to the server: ports, SQLite store, job events, startup catch-up.
+- `background.ts` connects the bot without holding the server back, retrying with a growing delay. `wire.ts` connects the bot to the server: ports, SQLite store, job events, startup catch-up.
 - `server-ports.ts` the trip port the cards use (adds the channel-read check), `memberFor`, `scopeStart`.
 - `jobs.ts` what is posted when a job finishes.
 - `store.ts` the SQLite tables (migration `discord-v1`): cards, #20/#21 registrations, Save & finish dialogs, announced jobs.
@@ -25,7 +27,7 @@ The Discord user ID is the Waymark member ID (the login stores it that way). Eve
 
 ## Restarts
 
-Cards and the #20/#21 registrations are stored in SQLite, so old cards keep working after a restart. A Save & finish dialog works for 15 minutes (Discord's own limit for private messages); after that, or if it was never saved, its buttons say it has expired. Finished jobs are announced from the queue's `onFinished` events. At start the bot also announces jobs from the last 24 hours that were not announced yet, so nothing is missed while it was down and nothing is posted twice.
+Cards and the #20/#21 registrations are stored in SQLite, so old cards keep working after a restart. A Save & finish dialog works for 15 minutes (Discord's own limit for private messages); after that, or if it was never saved, its buttons say it has expired. Finished jobs are announced from the queue's `onFinished` events. At start the bot also announces jobs from the last 24 hours that were not announced yet, so nothing is missed while it was down and nothing is posted twice. An announcement that was claimed but never marked posted (the process died in between) is taken over after 5 minutes.
 
 ## Set it up in the Discord developer portal
 
@@ -42,7 +44,7 @@ The server also uses the bot token for REST calls that decide whether a person m
 |---|---|
 | `DISCORD_BOT_TOKEN` | Starts the bot and checks channel access when creating or joining a trip. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | "Sign in with Discord" in the app. |
-| `WAYMARK_PUBLIC_URL` | The public **https** origin. Card links, calendar downloads and the OAuth redirect use it. The bot refuses to start with an `http://` origin, because Discord only accepts https links on buttons. |
+| `WAYMARK_PUBLIC_URL` | The public **https** origin. Card links, calendar downloads and the OAuth redirect use it. The bot does not connect with an `http://` origin (it logs the reason and keeps retrying), because Discord only accepts https links on buttons. |
 | `WAYMARK_SIGNING_SECRET` | Optional. Signs calendar links. Otherwise a random key is kept in SQLite. |
 | `OPENROUTER_API_KEY`, `WAYMARK_MODEL_EXTRACTION` | Importing shares and summaries. |
 | `WAYMARK_MODEL_PLANNING` | Generate plan and Edit. |
@@ -67,8 +69,8 @@ The server also uses the bot token for REST calls that decide whether a person m
    WAYMARK_MODEL_PLANNING=<an OpenRouter model ID>
    GOOGLE_MAPS_API_KEY=...
    ```
-4. `npm run dev:server`. The log should say `Discord bot is on as <name>`.
-5. Create the trip for the channel from the app: sign in with Discord, then create a trip with the channel's ID (right-click the channel, Copy Channel ID). The other testers join from the invite link. Trips cannot be made from Discord, because a Discord event has no time zone, dates or name.
+4. `npm run dev:server`. The log should say `Discord bot is on as <name>`, and `curl <WAYMARK_PUBLIC_URL>/api/v1/capabilities` should show `discordBot` and `discordLogin` as true (the other flags follow the model and Maps keys you set).
+5. Create the trip for the channel. Trips cannot be made from Discord, because a Discord event has no time zone, dates or name. A signed-in member who can read the channel makes one with `POST /api/v1/trips` (header `Idempotency-Key`; body `name`, `channelId`, `timezone`, `firstDate`, `lastDate` and optional `details`; get the channel ID with right-click, Copy Channel ID). **The app has no screen for this yet**, so for now the call needs a session token from a Discord sign-in done by hand (`GET /api/v1/auth/discord` with a PKCE `state` and `code_challenge`, then `POST /api/v1/auth/mobile/exchange`, as in section 2 of the implementation plan). The response carries the trip `id`. The other testers join from the invite link `<WAYMARK_PUBLIC_URL>/trips/<id>?join=1`, which opens the app built for this server.
 6. In the channel, mention the bot, pick **From now on**, share a place, and watch the cards appear.
 
 `npm test` runs the same path with a fake Discord, model and Places (`e2e.test.ts`); no live calls are made.

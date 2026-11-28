@@ -5,6 +5,7 @@ import { readTrip, saveTrip } from '../db/index.js'
 import { JobCancelled, JobFailure, type JobContext, type JobHandler } from '../jobs/queue.js'
 import { generateValidated } from '../model/repair.js'
 import { ProviderError } from '../model/provider.js'
+import { TripError } from '../review/service.js'
 import { recordProviderAttempts } from '../usage/index.js'
 import type { MemoryAdapters } from './adapters.js'
 import { compareMessageIds, currentWindow, inScope } from './scope.js'
@@ -26,7 +27,7 @@ function slug(label: string, taken: Set<string>): string {
 export function selectSources(db: DatabaseSync, view: TripView, range: SummaryRange, requestedAt: number): Source[] {
   const window = currentWindow(db, view)
   const stored = new Set(db.prepare('SELECT source_id FROM memory_sources WHERE trip_id = ?').all(view.trip.id).map(row => String(row.source_id)))
-  const pool = view.memory.sources.filter(source => stored.has(source.id) && (!window || inScope(view, window, source)))
+  const pool = view.memory.sources.filter(source => !source.deleted && stored.has(source.id) && (!window || inScope(view, window, source)))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   const anchorTime = range.mode === 'all_earlier' ? null : Date.parse(view.memory.sources.find(source => source.id === range.messageId)?.at ?? '')
   const chosen = pool.filter(source => {
@@ -45,7 +46,7 @@ export function summarizeHandler(deps: { db: DatabaseSync; adapters: MemoryAdapt
     maxAttempts: 1, timeoutMs: 180_000,
     validate({ db: tx, tripId }) {
       const view = readTrip(tx, tripId)
-      if (view?.collection === 'inactive') throw new JobFailure('INVALID_INPUT', 'Turn collection on before asking for a summary.')
+      if (view?.collection === 'inactive') throw new TripError(409, 'INVALID_INPUT', 'Turn collection on before asking for a summary.')
     },
     async run(ctx: JobContext<SummarizePayload>): Promise<Outcome> {
       const tripId = ctx.job.tripId

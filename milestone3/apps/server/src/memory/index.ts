@@ -6,13 +6,24 @@ import { ProviderError } from '../model/provider.js'
 import { memberTrip, TripError } from '../review/service.js'
 import { recordProviderAttempts } from '../usage/index.js'
 import type { MemoryAdapters } from './adapters.js'
-import { ingestHandler, retryHandler, type IngestPayload, type RetryPayload } from './import.js'
+import { forgetSources, updateSource } from './lifecycle.js'
+import { ingestHandler, retryHandler, staleImport, type IngestPayload, type RetryPayload } from './import.js'
 import { currentWindow, inScope, rememberPlaces } from './scope.js'
 import { summarizeHandler } from './summarize.js'
 
 export { memoryMigration } from './schema.js'
 export { adaptersFromEnv, type MemoryAdapters } from './adapters.js'
 export { recordProviderAttempts, tripUsage, usageMigration } from '../usage/index.js'
+
+/**
+ * What the gateway tells memory about a message after it was collected. Both are safe to repeat.
+ * `onMessageEdited` re-imports a collected message whose text or attachments changed, and offers an unknown one as a new message.
+ * `onMessageDeleted` removes the text, link and media of the collected messages among `sourceIds`, and leaves them out of summaries.
+ */
+export type MessageEvents = {
+  onMessageEdited(channelId: string, source: Source, media: ScopedSource['media']): Promise<void>
+  onMessageDeleted(channelId: string, sourceIds: string[]): Promise<void>
+}
 
 export type IncomingShare = { source: Source; media: ScopedSource['media'] }
 
@@ -26,7 +37,7 @@ export type MemoryService = {
    */
   ingestMessage(tripId: string, message: IncomingShare): Promise<JobRef | null>
   /** `TripPort.onMessage` and `TripPort.searchPlaces`, for the server to expose next to the other trip methods. */
-  port: Pick<TripPort, 'onMessage' | 'searchPlaces'>
+  port: Pick<TripPort, 'onMessage' | 'searchPlaces'> & MessageEvents
   searchPlaces(actor: Actor, tripId: string, query: string): Promise<Place[]>
   readonly canSearch: boolean
 }
@@ -41,7 +52,9 @@ function cleanSource(source: Source): Source {
   }
 }
 
-export function createMemoryService({ db, queue, adapters }: { db: DatabaseSync; queue: JobQueue; adapters: MemoryAdapters }): MemoryService {
+export function createMemoryService({ db, queue, adapters, importTimeoutMs }: {
+  db: DatabaseSync; queue: JobQueue; adapters: MemoryAdapters; importTimeoutMs?: number
+}): MemoryService {
   const canImport = Boolean(adapters.model && adapters.places)
 
   function assertRetryable({ db: tx, tripId, payload }: { db: DatabaseSync; tripId: string; payload: RetryPayload }): void {
@@ -49,12 +62,14 @@ export function createMemoryService({ db, queue, adapters }: { db: DatabaseSync;
     const source = view?.memory.sources.find(item => item.id === payload.sourceId)
     if (!view || !source) throw new TripError(404, 'NOT_FOUND', 'Source not found.')
     const refuse = (message: string): never => { throw new TripError(409, 'IMPORT_NOT_RETRYABLE', message) }
+    if (source.deleted) refuse('This message was deleted in Discord.')
     const window = currentWindow(tx, view)
     if (!window) refuse('Collection is not on, so nothing can be re-analyzed.')
     const stored = tx.prepare('SELECT 1 FROM memory_sources WHERE trip_id = ? AND source_id = ?').get(tripId, source.id)
     if (!stored || !inScope(view, window!, source)) refuse('This message is outside the range being collected.')
     const status = source.importState?.status
-    if (status !== 'failed' && status !== 'cancelled') refuse('This message was already imported or is being imported.')
+    // An import left "running" by a crash that nothing finished is retryable too.
+    if (status !== 'failed' && status !== 'cancelled' && !staleImport(tx, tripId, source.importState)) refuse('This message was already imported or is being imported.')
     const running = tx.prepare(`SELECT 1 FROM job_queue WHERE trip_id = ? AND kind = 'retry_import' AND status IN ('queued', 'running')
       AND json_extract(payload, '$.sourceId') = ?`).get(tripId, source.id)
     if (running) refuse('This message is already being re-analyzed.')
@@ -103,9 +118,26 @@ export function createMemoryService({ db, queue, adapters }: { db: DatabaseSync;
     return row ? ingestMessage(String(row.id), { source, media }) : null
   }
 
+  const tripOf = (channelId: string) => {
+    const row = db.prepare('SELECT id FROM trips WHERE channel_id = ?').get(channelId)
+    return row ? String(row.id) : null
+  }
+
+  async function onMessageEdited(channelId: string, source: Source, media: ScopedSource['media']): Promise<void> {
+    const tripId = tripOf(channelId)
+    if (!tripId) return
+    const clean = cleanSource(source)
+    if (updateSource(db, queue, tripId, { source: clean, media }) === 'unknown') await ingestMessage(tripId, { source, media })
+  }
+
+  async function onMessageDeleted(channelId: string, sourceIds: string[]): Promise<void> {
+    const tripId = tripOf(channelId)
+    if (tripId) forgetSources(db, queue, tripId, sourceIds)
+  }
+
   return {
     register() {
-      const deps = { db, queue, adapters }
+      const deps = { db, queue, adapters, timeoutMs: importTimeoutMs }
       if (canImport) {
         queue.register('ingest', ingestHandler(deps))
         queue.register('retry_import', retryHandler(deps, assertRetryable))
@@ -114,7 +146,7 @@ export function createMemoryService({ db, queue, adapters }: { db: DatabaseSync;
     },
     ingestMessage,
     searchPlaces,
-    port: { onMessage, searchPlaces },
+    port: { onMessage, searchPlaces, onMessageEdited, onMessageDeleted },
     canSearch: Boolean(adapters.places),
   }
 }

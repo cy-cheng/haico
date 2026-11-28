@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { loadConfig } from './config.js'
 import { discordChannelAccess } from './auth/discord.js'
 import { isDemoTrip, openDatabase } from './db/index.js'
-import { connectDiscord, type DiscordConnection } from './discord/wire.js'
+import { connectInBackground, type BackgroundConnection } from './discord/background.js'
+import { connectDiscord } from './discord/wire.js'
 import { missingLinkSettings } from './http/links.js'
 import { buildServer, type DemoSession } from './http/server.js'
 import { JobQueue } from './jobs/queue.js'
@@ -53,17 +54,22 @@ server.addHook('onClose', async () => {
   await queue.stop()
   db.close()
 })
-let discord: DiscordConnection | undefined
+let discord: BackgroundConnection | undefined
 try {
   const address = await server.listen({ host: config.host, port: config.port })
-  // The Discord bot starts only with a bot token, so the local preview needs none. It is connected before the queue starts, so
-  // jobs recovered at start are announced too.
-  if (config.discord.botToken && channelAccess) {
-    discord = await connectDiscord({ db, server: built, config, channelAccess })
-    capabilities.discordBot = true
-    console.log('Discord bot is on as %s.', discord.bot.client.user?.tag ?? 'the Waymark bot')
-  }
   queue.start()
+  // The Discord bot starts only with a bot token, so the local preview needs none. It connects in the background: a Discord outage
+  // or a bad token never takes the API or the job worker down, and discordBot turns true only once the gateway is connected.
+  // What finished while the bot was away is announced when it connects.
+  if (config.discord.botToken && channelAccess) {
+    discord = connectInBackground({
+      connect: () => connectDiscord({ db, server: built, config, channelAccess }),
+      onConnected: connection => {
+        capabilities.discordBot = true
+        console.log('Discord bot is on as %s.', connection.bot.client.user?.tag ?? 'the Waymark bot')
+      },
+    })
+  }
   console.log('Waymark listening on %s (public URL %s).', address, config.publicUrl)
   if (config.devSessions) {
     console.log('Demo sessions are on. Enter one of these two-hour tokens in the app:')
@@ -86,10 +92,15 @@ try {
   const missing = missingLinkSettings(config)
   if (missing.length && !config.devSessions) console.log('The app-link files carry placeholders until these are set: %s.', missing.join(', '))
   for (const signal of ['SIGTERM', 'SIGINT']) {
-    process.once(signal, () => { void (async () => { await discord?.close(); await server.close() })() })
+    process.once(signal, () => {
+      void (async () => {
+        await discord?.stop().catch(error => console.error('The Discord bot did not close cleanly.', error))
+        await server.close()
+      })()
+    })
   }
 } catch (error) {
-  await discord?.close().catch(() => undefined)
+  await discord?.stop().catch(() => undefined)
   await server.close()
   throw error
 }

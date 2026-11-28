@@ -220,3 +220,36 @@ test('channel access follows Discord permissions: roles, then channel overwrites
   await assert.rejects(down.read('1', '555'), (error: { status: number }) => error.status === 503)
   t.diagnostic('channel access cases checked')
 })
+
+test('starting a sign-in is rate limited per client, answering 429 with Retry-After and writing nothing more', async t => {
+  let clock = Date.parse('2026-12-01T00:00:00Z')
+  const api = testServer(t, { now: () => clock })
+  const rows = () => Number(api.db.prepare('SELECT count(*) AS n FROM auth_logins').get()!.n)
+  const login = pkce()
+  const hit = (ip = '10.0.0.1') => api.app.inject({ url: start(login.state, login.challenge), remoteAddress: ip })
+  for (let n = 0; n < 20; n++) assert.equal((await hit()).statusCode, 302, 'attempt ' + (n + 1))
+  const limited = await hit()
+  assert.equal(limited.statusCode, 429)
+  assert.equal(limited.json().error.code, 'RATE_LIMITED')
+  assert.equal(Number(limited.headers['retry-after']), 3)
+  assert.equal(rows(), 20, 'a refused attempt stores nothing')
+  assert.equal((await hit('10.0.0.2')).statusCode, 302, 'another client is not affected')
+  clock += 3000
+  assert.equal((await hit()).statusCode, 302, 'a token is earned back')
+  assert.equal((await hit()).statusCode, 429)
+})
+
+test('expired sign-in rows are purged on a timer, not only when the next login starts', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  let clock = Date.parse('2026-12-01T00:00:00Z')
+  const api = testServer(t, { now: () => clock })
+  const login = pkce()
+  for (const ip of ['10.0.0.1', '10.0.0.2', '10.0.0.3']) {
+    assert.equal((await api.app.inject({ url: start(login.state, login.challenge), remoteAddress: ip })).statusCode, 302)
+  }
+  const rows = () => Number(api.db.prepare('SELECT count(*) AS n FROM auth_logins').get()!.n)
+  assert.equal(rows(), 3)
+  clock += 30 * 60 * 1000
+  t.mock.timers.tick(10 * 60 * 1000)
+  assert.equal(rows(), 0, 'nobody logged in again, yet the abandoned rows are gone')
+})

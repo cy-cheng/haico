@@ -53,7 +53,15 @@ export const discordMigration: Migration = {
   `,
 }
 
+// Rows that existed before this column count as posted: they were only ever written once the post had been tried.
+export const discordPostedMigration: Migration = {
+  id: 'discord-v2-job-posted',
+  sql: `ALTER TABLE discord_job_posts ADD COLUMN posted INTEGER NOT NULL DEFAULT 1;`,
+}
+
 const day = 24 * 60 * 60 * 1000
+// A claim that was never marked posted is taken to belong to a process that died between claiming and posting.
+export const claimTimeoutMs = 5 * 60 * 1000
 
 // A card still waits on its job while it has no result to show: a #19 without a proposal card, or a chooser that is summarizing.
 function waiting(binding: CardBinding): boolean {
@@ -65,7 +73,10 @@ export type DiscordStore = {
   cards: CardStore
   reviews: ReviewStore
   // Records that a job's result is about to be announced. False when it already was (or is being), so only one caller posts.
+  // A claim that was never marked posted and is older than `claimTimeoutMs` belongs to a crashed process and can be taken over.
   claimJob(jobId: Id): boolean
+  // Records that the announcement went out (or that something else will post it), so the claim can never be taken over.
+  markPosted(jobId: Id): void
   // Takes the claim back after a failed post, so the next start tries again.
   releaseJob(jobId: Id): void
   // Jobs that cards from the last day are still waiting on.
@@ -73,7 +84,7 @@ export type DiscordStore = {
 }
 
 export function createDiscordStore(db: DatabaseSync, now: () => number = Date.now): DiscordStore {
-  migrate(db, [discordMigration])
+  migrate(db, [discordMigration, discordPostedMigration])
   db.prepare('DELETE FROM discord_dialogs WHERE created_at < ?').run(now() - day)
 
   const parse = (row: Record<string, unknown> | undefined): CardBinding | null => row ? JSON.parse(String(row.binding)) as CardBinding : null
@@ -124,7 +135,13 @@ export function createDiscordStore(db: DatabaseSync, now: () => number = Date.no
 
   return {
     cards, reviews,
-    claimJob: jobId => db.prepare('INSERT OR IGNORE INTO discord_job_posts (job_id, posted_at) VALUES (?, ?)').run(jobId, now()).changes > 0,
+    claimJob: jobId => db.prepare('INSERT OR IGNORE INTO discord_job_posts (job_id, posted_at, posted) VALUES (?, ?, 0)').run(jobId, now()).changes > 0
+      || db.prepare('UPDATE discord_job_posts SET posted_at = ? WHERE job_id = ? AND posted = 0 AND posted_at < ?')
+        .run(now(), jobId, now() - claimTimeoutMs).changes > 0,
+    markPosted: jobId => {
+      db.prepare(`INSERT INTO discord_job_posts (job_id, posted_at, posted) VALUES (?, ?, 1)
+        ON CONFLICT (job_id) DO UPDATE SET posted = 1`).run(jobId, now())
+    },
     releaseJob: jobId => { db.prepare('DELETE FROM discord_job_posts WHERE job_id = ?').run(jobId) },
     openJobs: () => db.prepare('SELECT DISTINCT job_id FROM discord_cards WHERE open = 1 AND job_id IS NOT NULL AND updated_at > ?')
       .all(now() - day).map(row => String(row.job_id)),

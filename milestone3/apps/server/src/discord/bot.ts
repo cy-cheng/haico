@@ -1,8 +1,10 @@
-import { Client, Events, GatewayIntentBits, type Interaction, type Message } from 'discord.js'
-import type { TripPort } from '@waymark/contracts'
+import { Client, Events, GatewayIntentBits, Partials, type Interaction, type Message, type PartialMessage } from 'discord.js'
+import type { Id, SummaryRange, TripPort } from '@waymark/contracts'
+import { compareMessageIds } from '../memory/scope.js'
+import { createBackfill, type Backfill } from './backfill.js'
 import { buildNote } from './cards.js'
 import { createCardAdapter, type CardAdapter, type CardAdapterOptions } from './card-adapter.js'
-import { createMessageHandler, type IncomingMessage } from './messages.js'
+import { createMessageCollector, createMessageHandler, type IncomingMessage, type MessageLifecycle } from './messages.js'
 import type { CardInteraction, CardStore, CardTrips, ScopeStart } from './ports.js'
 import { createReviewAdapter, type ReviewAdapterOptions } from './review-adapter.js'
 import { createDiscordTransport, type MemberResolver } from './transport.js'
@@ -14,7 +16,7 @@ type ReviewTrips = Parameters<typeof createReviewAdapter>[0]
 
 export type DiscordBotDeps = {
   // The shared TripPort, plus `acceptedVersion` (any accepted version, for the #20 card) which the contract does not have yet.
-  trips: CardTrips & Pick<TripPort, 'onMessage'> & Pick<ReviewTrips, 'acceptedVersion'>
+  trips: CardTrips & Pick<TripPort, 'onMessage'> & MessageLifecycle & Pick<ReviewTrips, 'acceptedVersion'>
   // The public HTTPS origin that "Open in app" links point at (config.publicUrl).
   appOrigin: string
   // Persists card bindings across restarts. Defaults to memory, so cards posted before a restart stop working.
@@ -34,6 +36,9 @@ export type DiscordBotDeps = {
   earlierMessages?: CardAdapterOptions['earlierMessages']
   // How often an open #19 card re-reads its job. 3000 by default; 0 leaves that to `onJobFinished`.
   pollIntervalMs?: number
+  // The channels of trips that are collecting, each with the earliest message still worth reading (null: no lower bound). The bot
+  // reads what was posted there while it was away, at start and whenever the gateway reconnects. Without it nothing is caught up.
+  activeChannels?: () => Promise<{ channelId: Id; since: Id | null }[]> | { channelId: Id; since: Id | null }[]
   log?: (message: string, error?: unknown) => void
   // For tests.
   client?: Client
@@ -47,6 +52,16 @@ export type DiscordBot = {
   review: ReturnType<typeof createReviewAdapter>
   // The guild a channel belongs to, for jump links. Undefined for a channel the bot cannot see.
   guildOf(channelId: string): Promise<string | undefined>
+  // Reads a channel's earlier messages into the trip (bounded, oldest first, safe to repeat). `since` is the first message wanted.
+  backfill: Backfill
+  // Reads what a command needs from before the bot was looking. `forSummary` runs before a `summarize` job starts and covers its range;
+  // `afterCollect` runs once a `collect` has set the scope. Both only act while collection is on, and never read outside the scope.
+  readEarlier: {
+    forSummary(actor: { memberId: Id }, tripId: Id, range: SummaryRange): Promise<void>
+    afterCollect(actor: { memberId: Id }, tripId: Id): Promise<void>
+  }
+  // Reads what the active trips' channels got while the bot was away. Calls made while one is running share it.
+  catchUp(): Promise<void>
   // Resolves when every message and click received so far has been handled. `close` waits for it too; tests use it to know a click is done.
   idle(): Promise<void>
   close(): Promise<void>
@@ -72,8 +87,27 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
   if (!token && !deps.client) throw new Error(`${botTokenVariable} is not set, so the Discord bot cannot log in.`)
   const log = deps.log ?? ((message, error) => console.error(message, error ?? ''))
   const memberFor: MemberResolver = deps.memberFor ?? (userId => userId)
-  const client = deps.client ?? new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] })
+  const client = deps.client ?? new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+    // Without partial messages, Discord does not report the edit or deletion of a message this process never saw (anything from before a restart).
+    partials: [Partials.Message, Partials.Channel],
+  })
   const { transport, dispatch } = createDiscordTransport(client)
+  const collector = createMessageCollector({ trips: deps.trips, memberFor })
+  const backfill = createBackfill({ client, collect: collector.collect, toIncoming: message => toIncoming(message, client.user!.id), log })
+  // A summary or a wider scope reads messages the bot never saw live. `connectDiscord` hooks these into the server's `run`: the earlier
+  // messages are fetched before a summary job starts, and right after a collect widens the scope. Both are bounded and safe to repeat.
+  async function readForSummary(actor: { memberId: Id }, tripId: Id, range: SummaryRange): Promise<void> {
+    const view = await deps.trips.view(actor, tripId)
+    if (view.collection !== 'active') return
+    const start = await deps.scopeStart?.(actor, view) ?? null
+    const since = range.mode === 'all_earlier' ? start : start && (compareMessageIds(start, range.messageId) ?? -1) > 0 ? start : range.messageId
+    await backfill(view.trip.channelId, { since })
+  }
+  async function readAfterCollect(actor: { memberId: Id }, tripId: Id): Promise<void> {
+    const view = await deps.trips.view(actor, tripId)
+    if (view.collection === 'active') await backfill(view.trip.channelId, { since: await deps.scopeStart?.(actor, view) ?? null })
+  }
   const review = createReviewAdapter(deps.trips, transport, deps.appOrigin, { calendarLinks: deps.calendarLinks, store: deps.reviewStore })
   review.restore()
   const cards = createCardAdapter({
@@ -108,6 +142,36 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
     if (!client.user) return
     track(handleMessage(toIncoming(message, client.user.id)).catch(error => log(`Waymark could not handle message ${message.id}.`, error)))
   })
+  // A message that is edited or deleted after it was collected: memory follows it.
+  client.on(Events.MessageUpdate, (_before, after) => {
+    track(editedMessage(after).catch(error => log(`Waymark could not follow the edit of message ${after.id}.`, error)))
+  })
+  client.on(Events.MessageDelete, message => {
+    track(collector.deleted(message.channelId, [message.id]).catch(error => log(`Waymark could not forget message ${message.id}.`, error)))
+  })
+  client.on(Events.MessageBulkDelete, (messages, channel) => {
+    track(collector.deleted(channel.id, [...messages.keys()]).catch(error => log('Waymark could not forget deleted messages.', error)))
+  })
+  async function editedMessage(updated: Message | PartialMessage): Promise<void> {
+    if (!client.user) return
+    const message = updated.partial ? await updated.fetch() : updated
+    await collector.edited(toIncoming(message, client.user.id))
+  }
+
+  let catching: Promise<void> | null = null
+  function catchUp(): Promise<void> {
+    catching ??= (async () => {
+      for (const { channelId, since } of await deps.activeChannels?.() ?? []) {
+        await backfill(channelId, { since }).catch(error => log(`Waymark could not catch up on channel ${channelId}.`, error))
+      }
+    })().finally(() => { catching = null })
+    track(catching)
+    return catching
+  }
+  // Discord replays missed events after a short outage (resume); after a longer one the session starts over (ready).
+  client.on(Events.ShardResume, () => { void catchUp() })
+  client.on(Events.ShardReady, () => { void catchUp() })
+
   client.on(Events.InteractionCreate, (interaction: Interaction) => {
     if (!interaction.isButton() && !interaction.isModalSubmit()) return
     track(dispatch(interaction, route, memberFor).catch(error => log(`Waymark could not handle interaction ${interaction.id}.`, error)))
@@ -116,11 +180,17 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
 
   if (!deps.client) {
     const ready = new Promise<void>(resolve => client.once(Events.ClientReady, () => resolve()))
-    await client.login(token!)
-    await ready
+    try {
+      await client.login(token!)
+      await ready
+    } catch (error) {
+      // A failed start must not leave this client's sockets and timers behind: the next try builds a new one.
+      await client.destroy()
+      throw error
+    }
   }
   return {
-    client, cards, review,
+    client, cards, review, backfill, catchUp, readEarlier: { forSummary: readForSummary, afterCollect: readAfterCollect },
     async guildOf(channelId) {
       const channel = await client.channels.fetch(channelId).catch(() => null)
       return channel && 'guildId' in channel && channel.guildId ? channel.guildId : undefined

@@ -4,22 +4,24 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { Actor, MobileSession, TripPort } from '@waymark/contracts'
 import { allowAnyChannel, authorizeUrl, channelCheckUnavailable, discordChannelAccess, discordIdentity, type ChannelAccess } from '../auth/discord.js'
 import {
-  beginLogin, consumeLogin, exchangeCode, findMember, issueCode, revokeSession, sessionMember, signingSecret, upsertUser,
+  beginLogin, consumeLogin, exchangeCode, findMember, issueCode, purgeExpired, revokeSession, sessionMember, signingSecret, upsertUser,
 } from '../auth/store.js'
 import { localConfig, type ServerConfig } from '../config.js'
-import { JobQueue } from '../jobs/queue.js'
-import type { MemoryService } from '../memory/index.js'
+import { JobFailure, JobQueue } from '../jobs/queue.js'
+import type { MemoryService, MessageEvents } from '../memory/index.js'
 import { toCalendar } from '../review/calendar.js'
 import { getAccepted, memberTrip, TripError } from '../review/service.js'
 import { readModes, type RouteService } from '../routes/service.js'
 import { verifyCalendarLink } from '../trip/calendar-link.js'
 import { readNewTrip } from '../trip/lifecycle.js'
+import { createReadGuard } from '../trip/read-guard.js'
 import { createTripService, type LocalTripPort } from '../trip/service.js'
 import { readCapabilities, type Capabilities } from './capabilities.js'
 import { readCommand } from './commands.js'
 import {
   appleAppSiteAssociation, assetLinks, openInAppPage, page, pageSecurityHeaders, validLinkId,
 } from './links.js'
+import { createRateLimiter } from './rate-limit.js'
 import { setupServer } from './setup.js'
 
 export type DemoSession = { memberId: string; expiresAt: number }
@@ -43,10 +45,23 @@ export type ServerDeps = {
   now?: () => number
 }
 
+// Called around every command that reaches `trips.run`, from the HTTP API and from the Discord bot alike. `before` hooks finish first and
+// cannot refuse the command (a throw is logged); `after` hooks run once it succeeded, without holding the answer back.
+export type RunHook = (event: { actor: Actor; tripId: string; command: { kind: string; [field: string]: unknown } }) => Promise<void>
+export type RunHooks = { before: Set<RunHook>; after: Set<RunHook> }
+
 export type WaymarkServer = {
   app: FastifyInstance; queue: JobQueue; config: ServerConfig
+  runHooks: RunHooks
   // `onMessage` and `searchPlaces` are present when a memory service was passed in.
-  trips: LocalTripPort & Partial<Pick<TripPort, 'onMessage' | 'searchPlaces'>>
+  trips: LocalTripPort & Partial<Pick<TripPort, 'onMessage' | 'searchPlaces'> & MessageEvents>
+}
+
+// The HTTP status for a JobFailure that reaches the error handler directly (thrown by a handler's `validate`, which runs in the request).
+const jobFailureStatus: Record<string, number> = {
+  UNAUTHENTICATED: 401, FORBIDDEN: 403, NOT_FOUND: 404, INVALID_INPUT: 422, UNSUPPORTED_COMMAND: 422, INFEASIBLE: 422, MEDIA_UNAVAILABLE: 422,
+  STALE_BASE: 409, ALREADY_DECIDED: 409, KEY_REUSED: 409, IMPORT_NOT_RETRYABLE: 409, CHANNEL_ALREADY_BOUND: 409,
+  UPSTREAM_UNAVAILABLE: 502, CHANNEL_CHECK_UNAVAILABLE: 503, AUTH_NOT_CONFIGURED: 503,
 }
 
 const loopbackOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/
@@ -89,6 +104,16 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   const channelAccess = deps.channelAccess ?? (config.devSessions ? allowAnyChannel
     : config.discord.botToken ? discordChannelAccess(config.discord.botToken, http) : channelCheckUnavailable)
   const trips: WaymarkServer['trips'] = Object.assign(createTripService({ db, queue, channelAccess }), deps.memory?.port)
+  const runHooks: RunHooks = { before: new Set(), after: new Set() }
+  const runCommand = trips.run
+  trips.run = (async (actor: Actor, tripId: string, command: { kind: string }, ...rest: unknown[]) => {
+    const event = { actor, tripId, command: command as never }
+    const report = (error: unknown) => console.error('A command hook failed:', error)
+    for (const hook of [...runHooks.before]) await hook(event).catch(report)
+    const result = await (runCommand as (...args: unknown[]) => Promise<unknown>)(actor, tripId, command, ...rest)
+    for (const hook of [...runHooks.after]) void hook(event).catch(report)
+    return result
+  }) as typeof trips.run
   const secret = signingSecret(db, config.signingSecret)
   const redirectUri = config.publicUrl + '/api/v1/auth/discord/callback'
   const secure = new URL(config.publicUrl).protocol === 'https:'
@@ -117,6 +142,14 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   app.options('/*', async (_req, reply) => reply.code(204).send())
   app.setErrorHandler((error, _req, reply) => {
     if (error instanceof TripError) return reply.code(error.status).send(error.body())
+    if (error instanceof JobFailure) {
+      const status = jobFailureStatus[error.code] ?? 500
+      if (status === 500) console.error('Unhandled job failure:', error)
+      return reply.code(status).send({
+        error: { code: status === 500 ? 'INTERNAL' : error.code, message: status === 500 ? 'The trip server could not complete the request.' : error.message,
+          ...(error.options.current && { current: error.options.current }) },
+      })
+    }
     const status = typeof error === 'object' && error && 'statusCode' in error ? Number(error.statusCode) : 500
     if (status >= 400 && status < 500) {
       return reply.code(status).send({ error: { code: 'INVALID_INPUT', message: 'The request could not be read.' } })
@@ -146,8 +179,34 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     return { memberId: memberId(req) }
   }
 
+  // Membership is checked by the trip service. On top of it the person must still be able to read the trip's Discord channel,
+  // or every trip route answers 403 (spec §2, flow A-2). A recent yes is remembered briefly; a command always asks again.
+  // The seeded demo tokens belong to no Discord account, so the local preview skips the check as it always has.
+  const readGuard = createReadGuard(channelAccess, now)
+  const channelOf = db.prepare('SELECT channel_id FROM trips WHERE id = ?')
+  async function mustRead(req: FastifyRequest, tripId: string, fresh = false): Promise<void> {
+    const token = bearer(req)
+    if (token && deps.demoSessions?.has(token)) return
+    const row = channelOf.get(tripId)
+    if (row) await readGuard.mustRead(actor(req), String(row.channel_id), fresh)
+  }
+  // Membership first, so a stranger learns nothing about the channel, then channel access, then the read itself.
+  async function guardedRead<T>(req: FastifyRequest, tripId: string, work: () => Promise<T> | T): Promise<T> {
+    memberTrip(db, tripId, memberId(req))
+    await mustRead(req, tripId)
+    return work()
+  }
+
   // ---- Sign in with Discord (PKCE) ----
   const authBase = '/api/v1/auth'
+  // Starting a login writes a row for an anonymous visitor, so it is limited per client address: a burst of 20, then one every 3 s.
+  // Behind a reverse proxy every request shares the proxy's address, which makes this a limit on the whole server instead.
+  const loginStarts = createRateLimiter({ capacity: 20, refillMs: 3000, now })
+  // Rows of logins nobody finished go on a timer too, not only when the next login starts.
+  purgeExpired(db, now())
+  const purgeTimer = setInterval(() => { try { purgeExpired(db, now()) } catch (error) { console.error('Could not purge expired sign-in rows:', error) } }, 10 * 60 * 1000)
+  purgeTimer.unref()
+  app.addHook('onClose', async () => { clearInterval(purgeTimer) })
   app.get(authBase + '/discord', async (req, reply) => {
     const query = req.query as Record<string, unknown>
     const state = string(query.state)
@@ -158,6 +217,11 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     }
     if (!config.discord.clientId || !config.discord.clientSecret) {
       throw new TripError(503, 'AUTH_NOT_CONFIGURED', 'Discord sign-in is not configured on this server.')
+    }
+    const turn = loginStarts.take(req.ip)
+    if (!turn.ok) {
+      reply.header('Retry-After', String(Math.ceil(turn.retryAfterMs / 1000)))
+      throw new TripError(429, 'RATE_LIMITED', 'Too many sign-in attempts. Wait a moment and try again.')
     }
     const login = beginLogin(db, { appState: state, challenge, now: now() })
     return reply
@@ -231,22 +295,26 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     const who = actor(req)
     return trips.join(who, req.params.id, idempotencyKey(req))
   })
-  app.get<{ Params: { id: string } }>(api + '/trips/:id', async req => trips.view(actor(req), req.params.id))
+  app.get<{ Params: { id: string } }>(api + '/trips/:id', async req => guardedRead(req, req.params.id, () => trips.view(actor(req), req.params.id)))
   app.get<{ Params: { id: string; proposal: string } }>(api + '/trips/:id/proposals/:proposal', async req =>
-    trips.proposal(actor(req), req.params.id, req.params.proposal))
+    guardedRead(req, req.params.id, () => trips.proposal(actor(req), req.params.id, req.params.proposal)))
   app.get<{ Params: { id: string; job: string } }>(api + '/trips/:id/jobs/:job', async req =>
-    trips.job(actor(req), req.params.id, req.params.job))
+    guardedRead(req, req.params.id, () => trips.job(actor(req), req.params.id, req.params.job)))
   app.get<{ Params: { id: string }; Querystring: { q?: string } }>(api + '/trips/:id/places/search', async req => {
     const who = actor(req)
-    if (!deps.memory) {
-      await trips.view(who, req.params.id)
-      throw new TripError(422, 'UNSUPPORTED_COMMAND', 'Place search is not available on this server.')
-    }
-    return deps.memory.searchPlaces(who, req.params.id, typeof req.query.q === 'string' ? req.query.q : '')
+    return guardedRead(req, req.params.id, async () => {
+      if (!deps.memory) {
+        await trips.view(who, req.params.id)
+        throw new TripError(422, 'UNSUPPORTED_COMMAND', 'Place search is not available on this server.')
+      }
+      return deps.memory.searchPlaces(who, req.params.id, typeof req.query.q === 'string' ? req.query.q : '')
+    })
   })
   app.post<{ Params: { id: string } }>(api + '/trips/:id/commands', async (req, reply) => {
     const who = actor(req)
     await trips.view(who, req.params.id)
+    // Before anything is read or written: someone who lost the channel changes nothing.
+    await mustRead(req, req.params.id, true)
     const key = idempotencyKey(req)
     const command = readCommand(req.body, { routes: Boolean(deps.routes) })
     const result = await trips.run(who, req.params.id, command as never, key)
@@ -254,6 +322,7 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   })
   app.get<{ Params: { id: string }; Querystring: { version?: string } }>(api + '/trips/:id/calendar.ics', async (req, reply) => {
     const view = memberTrip(db, req.params.id, memberId(req))
+    await mustRead(req, req.params.id)
     if (!/^[1-9]\d*$/.test(req.query.version ?? '') || !Number.isSafeInteger(Number(req.query.version))) {
       throw new TripError(422, 'INVALID_INPUT', 'Choose an accepted version.')
     }
@@ -265,6 +334,7 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     const routeService = deps.routes
     app.get<{ Params: { id: string }; Querystring: { version?: string; from?: string; to?: string; modes?: string } }>(api + '/trips/:id/routes', async req => {
       const view = memberTrip(db, req.params.id, memberId(req))
+      await mustRead(req, req.params.id)
       const { version, from, to } = req.query
       if (!/^[1-9]\d*$/.test(version ?? '') || !Number.isSafeInteger(Number(version))) throw new TripError(422, 'INVALID_INPUT', 'Choose an accepted version.')
       if (!from || !to || from.length > 200 || to.length > 200) throw new TripError(422, 'INVALID_INPUT', 'Send the from and to stop IDs.')
@@ -300,7 +370,7 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
       .send(toCalendar(view, plan))
   })
 
-  return { app, queue, trips, config }
+  return { app, queue, trips, config, runHooks }
 }
 
 // The server the tests and the local preview have always used: demo tokens, no Discord.

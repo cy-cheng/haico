@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { Candidate, ImportState, Outcome, Place, ScopedSource, Source, TripView } from '@waymark/contracts'
+import type { ApiError, Candidate, ImportState, Outcome, Place, ScopedSource, Source, TripView } from '@waymark/contracts'
 import { readTrip, saveTrip, transaction } from '../db/index.js'
-import { JobCancelled, JobFailure, type JobContext, type JobHandler } from '../jobs/queue.js'
+import { JobCancelled, JobFailure, type JobContext, type JobHandler, type JobRecord } from '../jobs/queue.js'
 import { generateValidated } from '../model/repair.js'
 import { ProviderError } from '../model/provider.js'
 import { closeOutdatedProposals, TripError } from '../review/service.js'
@@ -69,6 +69,14 @@ function updateImportState(db: DatabaseSync, tripId: string, sourceId: string, j
   })
 }
 
+// A source marked queued or running whose job is gone or finished: the server died, restarted or timed the job out without
+// the import ever writing its end state. Nothing will move it on, so Re-analyze may take it over.
+export function staleImport(db: DatabaseSync, tripId: string, state: ImportState | undefined, exceptJobId?: string): boolean {
+  if (!state || (state.status !== 'queued' && state.status !== 'running')) return false
+  return !db.prepare(`SELECT 1 FROM job_queue WHERE trip_id = ? AND id = ? AND id IS NOT ? AND status IN ('queued', 'running')`)
+    .get(tripId, state.jobId, exceptJobId ?? null)
+}
+
 type Claimed = { source: Source; media: Media; transcript: string | null; epoch: number; view: TripView }
 
 // Marks the import running and loads what it needs. Fails (without touching memory) when the source can no longer be imported.
@@ -84,7 +92,7 @@ function claim(db: DatabaseSync, ctx: Job, sourceId: string, expectedEpoch: numb
     if (!window || (expectedEpoch !== null && view.epoch !== expectedEpoch)) throw new StaleEpoch()
     if (!inScope(view, window, source)) throw new JobFailure('IMPORT_NOT_RETRYABLE', 'This message is outside the range being collected.')
     const state = source.importState
-    if (retry ? !state || !['failed', 'cancelled'].includes(state.status) : state?.jobId !== ctx.job.id) {
+    if (retry ? !state || !(['failed', 'cancelled'].includes(state.status) || staleImport(db, view.trip.id, state, ctx.job.id)) : state?.jobId !== ctx.job.id) {
       throw new JobFailure('IMPORT_NOT_RETRYABLE', 'This import has already finished.')
     }
     source.importState = { status: 'running', jobId: ctx.job.id }
@@ -136,7 +144,11 @@ function messageText(source: Source, transcript: string | null): string {
   ].join('\n')
 }
 
-export type ImportDeps = { db: DatabaseSync; queue: JobCanceller & { cancel(tripId: string, jobId: string): boolean }; adapters: MemoryAdapters }
+export type ImportDeps = {
+  db: DatabaseSync; queue: JobCanceller & { cancel(tripId: string, jobId: string): boolean }; adapters: MemoryAdapters
+  // Milliseconds before one import is abandoned. Default 180 000.
+  timeoutMs?: number
+}
 
 async function ground(deps: ImportDeps, ctx: Job, claimed: Claimed, mentions: Mention[],
   observe: ReturnType<ReturnType<typeof recordProviderAttempts>>): Promise<Grounded[]> {
@@ -322,16 +334,27 @@ function discard(deps: ImportDeps, ctx: Job, sourceId: string): never {
   throw new JobCancelled()
 }
 
+// The queue gave up on an import (timeout, restart, or an error that skipped the handler's own bookkeeping): the source must not
+// stay "running", or Re-analyze would be refused for good.
+function abandonImport({ db, job, error }: { db: DatabaseSync; job: JobRecord; error: ApiError['error'] }): void {
+  const sourceId = (job.payload as { sourceId?: unknown } | null)?.sourceId
+  if (typeof sourceId !== 'string') return
+  const reason = error.code === 'UPSTREAM_UNAVAILABLE' && /timed out/.test(error.message) ? 'Reading this message took too long. Try again.'
+    : error.code === 'INTERNAL' && /restarted/.test(error.message) ? 'The server restarted while this message was being read. Try again.'
+    : error.message
+  updateImportState(db, job.tripId, sourceId, job.id, ['queued', 'running'], { status: 'failed', jobId: job.id, reason })
+}
+
 export function ingestHandler(deps: ImportDeps): JobHandler<IngestPayload> {
   return {
-    maxAttempts: 1, timeoutMs: 180_000,
+    maxAttempts: 1, timeoutMs: deps.timeoutMs ?? 180_000, onAbandoned: abandonImport,
     run: ctx => runImport(deps, ctx, ctx.job.payload.sourceId, ctx.job.payload.epoch, false),
   }
 }
 
 export function retryHandler(deps: ImportDeps, validate: NonNullable<JobHandler<RetryPayload>['validate']>): JobHandler<RetryPayload> {
   return {
-    maxAttempts: 1, timeoutMs: 180_000, validate,
+    maxAttempts: 1, timeoutMs: deps.timeoutMs ?? 180_000, validate, onAbandoned: abandonImport,
     run: ctx => runImport(deps, ctx, ctx.job.payload.sourceId, null, true),
   }
 }

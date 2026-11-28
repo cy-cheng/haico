@@ -1,6 +1,8 @@
 # C1 provider handoff
 
-The server injects a fetch function for each adapter, and that function adds the credentials. The adapters never read environment variables and never set credentials. `model/index.ts` exports `createOpenRouterModel`, `generateValidated`, `sumAttempts`, `createWhisperTranscription`, `createAnthropicModel` (kept, no longer the target) and `ProviderError`. `places/index.ts` exports `createGooglePlaces`. Nothing in `apps/server/src/index.ts` or `http/` calls these adapters yet.
+The server injects a fetch function for each adapter, and that function adds the credentials. The adapters never read environment variables and never set credentials. `model/index.ts` exports `createOpenRouterModel`, `generateValidated`, `sumAttempts`, `createWhisperTranscription`, `createAnthropicModel` (kept, not wired into the server) and `ProviderError`. `places/index.ts` exports `createGooglePlaces` and `routes/index.ts` `createGoogleRoutes`.
+
+The server builds the real adapters from the environment, and only the ones whose variables are set: `memory/adapters.ts` (`adaptersFromEnv`: chat, Places, transcription), `planner/wiring.ts` (`plannerFromEnv`: the planning chat adapter) and `routes/env.ts` (`routesFromEnv`). `apps/server/src/index.ts` registers them, and `GET /api/v1/capabilities` reports the result. No live call has been made through any of them: every test uses the replay fetches below.
 
 ## OpenRouter chat (`openrouter.ts`)
 
@@ -32,7 +34,7 @@ type UsageTotals = { attempts; failedAttempts; inputTokens; outputTokens; cached
   cacheWriteInputTokens; audioSeconds; costUsd; costUnknownAttempts }
 ```
 
-`costUnknownAttempts` counts attempts that got HTTP 200 but no cost. When it is above 0, `costUsd` is a lower bound. A persisted row per attempt needs: trip, job, `provider`, `operation`, `requestedModel`, `model`, `httpStatus`, `status`, `reason`, `durationMs`, and the `Usage` fields.
+`costUnknownAttempts` counts attempts that got HTTP 200 but no cost. When it is above 0, `costUsd` is a lower bound. The server persists one row per attempt in `provider_attempts` (`usage/index.ts`): trip, job, `provider`, `operation`, `requestedModel`, `model`, `httpStatus`, `status`, `reason`, `durationMs` and the `Usage` fields. `recordProviderAttempts(db)(tripId, jobId)` is the `observe` callback handed to each adapter, `readAttempts(db, tripId)` reads the rows back and `tripUsage(db, tripId)` sums chat (`openrouter`, `anthropic`), transcription (`whisper`) and Places (`google_places`) separately. `google_routes` rows are stored but not yet in `tripUsage`, and no API or screen shows the totals.
 
 ### Validate and repair (`repair.ts`)
 
@@ -46,11 +48,11 @@ generateValidated<T>({ model: ModelPort, input, validate: (output: unknown) => {
 - That caps a call at three model requests. Refusals, `incomplete` and other 4xx are not retried.
 - A second validation failure throws `ProviderError(provider, 'invalid_response')`. Every other failure rethrows the adapter's `ProviderError`. Nothing partial is returned, so a failing job has nothing to write.
 
-C2 and D1 pass their own validator. It must also check that source, candidate and stop IDs exist in the input.
+`memory/` (extract, ground, summarize) and `planner/` (draft, revise) each pass their own validator, which also checks that source, candidate and stop IDs exist in the input.
 
 ## Transcription (`whisper.ts`)
 
-`createWhisperTranscription({ fetch, model, url?, observe? })`. `url` defaults to `OPENROUTER_TRANSCRIPTIONS_URL` (`https://openrouter.ai/api/v1/audio/transcriptions`). Pass `OPENAI_TRANSCRIPTIONS_URL` and an OpenAI model such as `whisper-1` for OpenAI. The adapter sends the OpenAI-style multipart form (`file`, `model`, `response_format=json`), which OpenRouter documents as accepted. It reads `usage.seconds`, `usage.input_tokens`, `usage.output_tokens` and `usage.cost` (USD per the OpenAPI schema). The key comes from the injected fetch.
+`createWhisperTranscription({ fetch, model, url?, observe? })`. `url` defaults to `OPENROUTER_TRANSCRIPTIONS_URL` (`https://openrouter.ai/api/v1/audio/transcriptions`). Pass `OPENAI_TRANSCRIPTIONS_URL` and an OpenAI model such as `whisper-1` for OpenAI. The server turns it on with `WAYMARK_TRANSCRIPTION_MODEL`, takes the URL from `WAYMARK_TRANSCRIPTION_URL`, and downloads attached audio itself (only from `cdn.discordapp.com` and `media.discordapp.net`, 25 MB at most, 30 s) before it calls the adapter. The adapter sends the OpenAI-style multipart form (`file`, `model`, `response_format=json`), which OpenRouter documents as accepted. It reads `usage.seconds`, `usage.input_tokens`, `usage.output_tokens` and `usage.cost` (USD per the OpenAPI schema). The key comes from the injected fetch.
 
 ## Environment variables
 
@@ -60,8 +62,11 @@ The server reads these and passes them in. The adapters do not.
 |---|---|
 | `OPENROUTER_API_KEY` | Bearer header added by the injected chat fetch |
 | `WAYMARK_MODEL_EXTRACTION` | `models.extraction` (extract, ground, summarize) |
-| `WAYMARK_MODEL_PLANNING` | `models.planning` (draft, revise) |
-| Transcription URL, key and model | `url`, the injected transcription fetch, `model`. Names are not fixed yet. They are separate from the chat settings because the key and provider may differ |
+| `WAYMARK_MODEL_PLANNING` | `models.planning` (draft, revise). The planner needs this one and uses it for extraction too when `WAYMARK_MODEL_EXTRACTION` is unset |
+| `WAYMARK_TRANSCRIPTION_MODEL` | `model`. Its presence turns transcription on |
+| `WAYMARK_TRANSCRIPTION_URL` | `url`. Default: OpenRouter's transcription endpoint |
+| `WAYMARK_TRANSCRIPTION_KEY` | Bearer header added by the injected transcription fetch. Falls back to `OPENROUTER_API_KEY` only when the URL is OpenRouter's. Separate from the chat settings because the key and provider may differ |
+| `GOOGLE_MAPS_API_KEY` | `X-Goog-Api-Key` added by the injected Places and Routes fetches |
 
 No model name is written in code or docs. `fixtureModels` and `openRouterFixtureModels` in `fixtures.ts` are replay-only placeholders.
 
@@ -81,12 +86,12 @@ These were read, not run. No live call has been made. Whether a chosen model sup
 
 Search preserves separate Google IDs for identically named businesses. `facts` returns ISO UTC intervals clipped to the requested trip-local date. `[]` means the dated hours confirm no opening interval. `null` means the hours or place timezone are missing, the period cannot be interpreted, or Google's seven-day window does not cover the whole requested date. A regular weekly schedule is not substituted for missing date-specific hours. [Text Search](https://developers.google.com/maps/documentation/places/web-service/text-search) and [Place details](https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places).
 
-Transport, HTTP and invalid-response failures use `ProviderError` with `code: 'UPSTREAM_UNAVAILABLE'`. Unreadable media uses `MEDIA_UNAVAILABLE`, which has no HTTP mapping in the plan's error table yet. The `observe` callback receives timing, status, requested and returned model, and usage. It never receives request text, audio, headers or raw error bodies.
+Transport, HTTP and invalid-response failures use `ProviderError` with `code: 'UPSTREAM_UNAVAILABLE'`. Unreadable media uses `MEDIA_UNAVAILABLE`: the import job fails with that code and the source's `importState` carries the reason. It is not an HTTP status of its own. The `observe` callback receives timing, status, requested and returned model, and usage. It never receives request text, audio, headers or raw error bodies.
 
 ## Offline replay
 
 Inject `replayFetch(...steps)` from `model/fixtures.ts`. It checks request order, URL and method and never reaches a live service. OpenRouter fixtures: `openRouterNishikiExtraction` (success with cost), `openRouterInvalidMentions` then `openRouterRepairedMentions`, `openRouterRefusal`, `openRouterRateLimited`, `openRouterNoCost`, `openRouterTranscript`. The sample values are synthetic, not live results or cost measurements. Use `placesFixtureNow` for the November 2026 Places schedules.
 
 ```sh
-node --import tsx --test apps/server/src/model/openrouter.test.ts apps/server/src/model/providers.test.ts apps/server/src/places/places.test.ts
+node --import tsx --test apps/server/src/model/openrouter.test.ts apps/server/src/model/providers.test.ts apps/server/src/places/places.test.ts apps/server/src/routes/routes.test.ts
 ```

@@ -5,6 +5,9 @@ import { currentOpeningIntervals, tripDayWindow } from './hours.js'
 
 export const PLACES_BASE_URL = 'https://places.googleapis.com/v1/places'
 
+// Google answers in well under a second. A call that hangs must not hold a job or a request until its own deadline.
+const requestTimeoutMs = 10_000
+
 const searchFields = 'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location'
 const factsFields = 'id,timeZone,businessStatus,currentOpeningHours.periods'
 const cityTypes = ['locality', 'postal_town', 'administrative_area_level_3']
@@ -24,7 +27,7 @@ export function createGooglePlaces({ fetch, now = () => new Date(), observe }: {
         const result = await fetchProviderJson('google_places', fetch, `${PLACES_BASE_URL}:searchText`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-goog-fieldmask': searchFields },
-          body: JSON.stringify({ textQuery }),
+          body: JSON.stringify({ textQuery }), signal: AbortSignal.timeout(requestTimeoutMs),
         }, details)
         return parsePlaces(result)
       })
@@ -36,7 +39,7 @@ export function createGooglePlaces({ fetch, now = () => new Date(), observe }: {
       return providerAttempt({ provider: 'google_places', operation: 'facts' }, observe, async (details) => {
         const payload = record(await fetchProviderJson('google_places', fetch,
           `${PLACES_BASE_URL}/${encodeURIComponent(placeId)}`, {
-            method: 'GET', headers: { 'x-goog-fieldmask': factsFields },
+            method: 'GET', headers: { 'x-goog-fieldmask': factsFields }, signal: AbortSignal.timeout(requestTimeoutMs),
           }, details))
         if (payload?.id !== placeId) throw new ProviderError('google_places', 'invalid_response')
         return { placeId, openingIntervals: currentOpeningIntervals(payload, window, now()) }

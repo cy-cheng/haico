@@ -53,15 +53,21 @@ export function s256(verifier: string): string {
   return sha256(verifier).toString('base64url')
 }
 
+// Expired rows have no further use. The server also runs this on a timer, so rows an anonymous visitor started do not wait for the next login.
+export function purgeExpired(db: DatabaseSync, now: number): void {
+  transaction(db, () => {
+    db.prepare('DELETE FROM auth_logins WHERE expires_at < ?').run(now - loginTtlMs)
+    db.prepare('DELETE FROM auth_codes WHERE expires_at < ?').run(now - codeTtlMs)
+    db.prepare('DELETE FROM sessions WHERE expires_at < ? OR revoked_at < ?').run(now - sessionTtlMs, now - sessionTtlMs)
+  })
+}
+
 // Starts a Discord login. The binding goes into a cookie on the browser that began the flow.
 export function beginLogin(db: DatabaseSync, input: { appState: string; challenge: string; now: number }) {
   const oauthState = token()
   const binding = token()
   transaction(db, () => {
-    // Expired rows have no further use.
-    db.prepare('DELETE FROM auth_logins WHERE expires_at < ?').run(input.now - loginTtlMs)
-    db.prepare('DELETE FROM auth_codes WHERE expires_at < ?').run(input.now - codeTtlMs)
-    db.prepare('DELETE FROM sessions WHERE expires_at < ? OR revoked_at < ?').run(input.now - sessionTtlMs, input.now - sessionTtlMs)
+    purgeExpired(db, input.now)
     db.prepare('INSERT INTO auth_logins (oauth_state, app_state, code_challenge, binding_hash, expires_at) VALUES (?, ?, ?, ?, ?)')
       .run(oauthState, input.appState, input.challenge, hash(binding), input.now + loginTtlMs)
   })

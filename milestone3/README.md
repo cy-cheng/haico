@@ -2,22 +2,31 @@
 
 Waymark helps a travel group turn shared places into a reviewed itinerary. This local preview opens the three-day Kansai Fall Trip with four members, an accepted v1 itinerary, and Mia’s pending Day 3 change. The server stores each decision in SQLite. The data in this demo is synthetic.
 
-## What `m3-preview-1` contains
+## What this build contains
 
-Commit `5899c21`, tagged `m3-preview-1`, is the current test build. The sections below separate what runs today from what the [implementation plan](IMPLEMENTATION_PLAN.md) still schedules.
+Commit `6c98a8d` is the current build. The tag `m3-preview-1` marks the earlier test build. The sections below separate what runs with no credentials, what is written but has only been checked against replayed or fake services, and what the [implementation plan](IMPLEMENTATION_PLAN.md) still schedules.
 
-**Implemented.**
+**Runs with no credentials.**
 
-- **Mobile app.** The four tabs, Import log, place details, the Day 3 review and the Transport screen work in offline demo mode (`apps/mobile/src/platform/demo.ts`) in the M2 visual style. Offline mode replays AI Chat, Re-analyze, Add place and route choices from sample data.
-- **Local server** (`apps/server/src/`, Fastify and SQLite, dev tokens only). Reads: `GET /api/v1/me`, `/trips`, `/trips/{t}`, `/trips/{t}/proposals/{p}`, `/trips/{t}/jobs/{j}` and `/trips/{t}/calendar.ics?version=N`, plus `GET /health`. Commands at `POST /api/v1/trips/{t}/commands`: `plan` with manual changes only (`retime_day`, `add_stop`, `remove_stop`, `retime`), `decide`, `confirm`, `unconfirm`, `pause`, and `edit_memory` with `vote`, `set_candidate_note` and `vote_option`. Every command needs an `Idempotency-Key`.
-- **Discord review cards.** Only the change proposal (#20) and the confirm and Save & finish card (#21) exist, in `apps/server/src/discord/`. Tests drive them through a fake transport.
-- **Provider adapters** (`apps/server/src/model/`, `places/`). An Anthropic model adapter, a Whisper-compatible transcription adapter and a Google Places adapter pass replay tests. None is wired into the server.
+- **Mobile app.** The four tabs, Import log, place details, the Day 3 review and the Transport screen work in offline demo mode (`apps/mobile/src/platform/demo.ts`) in the M2 visual style. Offline mode replays AI Chat, Re-analyze, Add place and route choices from sample data. Connected to the local server, the app reviews, applies, confirms, votes, takes notes, pauses and resumes collection, adds stops by hand and exports the calendar.
+- **Server** (`apps/server/src/`, Fastify and SQLite). Trip creation and joining, membership checks for any number of trips, a durable job queue (`jobs/`), collection epochs and trip memory (`memory/`), manual itinerary changes and review (`review/`), HTTPS trip link pages, `/.well-known/` files and signed calendar links. Reads: `GET /api/v1/capabilities`, `/me`, `/trips`, `/trips/{t}`, `/trips/{t}/proposals/{p}`, `/trips/{t}/jobs/{j}`, `/trips/{t}/places/search`, `/trips/{t}/routes` and `/trips/{t}/calendar.ics?version=N`, plus `GET /health`. Commands at `POST /api/v1/trips/{t}/commands`: `collect`, `pause`, `decide`, `confirm`, `unconfirm`, all eight `edit_memory` edits, and `plan` with manual changes (`add_stop`, `remove_stop`, `retime`, `retime_day`, `reorder`). Every command needs an `Idempotency-Key`.
 
-**Not implemented yet.** Every other command returns `422 UNSUPPORTED_COMMAND`: model plans (`draft`, `revise`, `answer`), `collect`, `retry_import`, `summarize`, and the memory edits `resolve`, `add_place`, `exclude`, `preference` and `edit_note`. Manual `reorder`, `split` and `choose_route` are also refused. `GET /trips/{t}/places/search` and `GET /trips/{t}/routes` do not exist and answer 404. Since `m3-preview-1` the server also has Discord sign-in (`/api/v1/auth/*`), `POST /trips`, `POST /trips/{t}/join`, trip membership checks for any number of trips, a durable job queue (`apps/server/src/jobs/`, no model handler registered yet), HTTPS trip link pages, `/.well-known/` files, signed calendar links and a Dockerfile. The mobile app now signs in with Discord, joins from invitation links and gates its features on `GET /api/v1/capabilities` (see [Mobile app: sign-in, links and capabilities](#mobile-app-sign-in-links-and-capabilities)). A local server with demo sessions on can still be reached with a pasted demo token, which the app keeps in memory only.
+**Written, but only run against replayed or fake services.** No live call to any of these has been made, and none has run on a phone.
+
+- **AI features.** The planner (`plan` `draft` and `revise`, `answer`), imports (`retry_import`), summaries and audio transcription call OpenRouter and a Whisper-compatible endpoint. Place search, opening hours and routes (`choose_route`, `/routes`) call Google Places and Routes. Each is registered only when its keys are set (see [Run with live services](#run-with-live-services)); without them the command answers `422 UNSUPPORTED_COMMAND`, place search answers 422 and `/routes` answers 404.
+- **Discord.** Sign-in (`/api/v1/auth/*`), the channel-access check, the bot with all seven cards (#18, #11, #22, #12, #19, #20, #21) and Save & finish, and the signed Download .ics link. `apps/server/src/discord/e2e.test.ts` runs share, vote, resolve, summarize, plan, apply, confirm, save, download and a restart against a fake Discord.
+- **Phone and hosting.** Discord sign-in on the phone (PKCE, secure storage), deep links and joining, the app-link configuration, the `deploy/Dockerfile` (not built in this environment) and the `preview` EAS profile.
+
+**Not implemented yet.**
+
+- **A create-trip screen.** `POST /api/v1/trips` exists, but the app has no screen that calls it, so a trip for a Discord channel cannot yet be created from the app.
+- Manual `split` (answers `422 UNSUPPORTED_COMMAND`), and app entry points for `summarize`, `add_place`, `preference` and `reorder`, which the server accepts.
+- The `TripPort`, `MemoryPort`, `ReviewPort` and `PlannerPort` interfaces as single objects (the server exposes the same behavior as functions), and cost totals for Google Routes.
+- Real-service and real-device evidence: provider runs with cost per trip, a Discord test guild, signed Android and iOS builds, and app-link checks on a phone.
 
 ## Run the preview
 
-Use Node.js 24.2 or newer and npm. From the repository root, enter `milestone3` and run the following commands.
+Use Node.js 24.2 or newer and npm. From the repository root, enter `milestone3` and run the following commands. Nothing here needs a credential.
 
 ```sh
 cd milestone3
@@ -28,7 +37,7 @@ npm run seed:demo
 npm run dev:server
 ```
 
-Keep the server terminal open. It listens on `http://127.0.0.1:3000` by default (set `WAYMARK_HOST` and `WAYMARK_PORT`, or `PORT`, to change it) and prints separate, two-hour demo tokens for Alex and Mia. Each restart issues new tokens. The demo tokens are on by default only for a loopback server without `WAYMARK_PUBLIC_URL`; any other deployment must opt in with `WAYMARK_DEV_SESSIONS=1`. The local preview needs no provider credentials. To host the server for phones, see [deploy/README.md](deploy/README.md).
+`npm test` runs the whole suite against isolated databases. Run `npm run seed:demo` before `npm run dev:server`: a server with demo tokens refuses to start on an empty database. Keep the server terminal open. It listens on `http://127.0.0.1:3000` by default (set `WAYMARK_HOST` and `WAYMARK_PORT`, or `PORT`, to change it) and prints separate, two-hour demo tokens for Alex and Mia. Each restart issues new tokens. The demo tokens are on by default only for a loopback server without `WAYMARK_PUBLIC_URL`; any other deployment must opt in with `WAYMARK_DEV_SESSIONS=1`. The startup log lists which features are off and which variable would turn each on. To host the server for phones, see [deploy/README.md](deploy/README.md).
 
 In another terminal, open the same `milestone3` directory and start the app in a browser.
 
@@ -36,36 +45,64 @@ In another terminal, open the same `milestone3` directory and start the app in a
 npm run web --workspace @waymark/mobile
 ```
 
-The app opens in offline preview mode. You can try the four tabs there without starting a server. Changes in that mode last for the current session. Connect to the local server to share decisions between members and keep them after a restart.
+Open the address that Expo prints (`http://localhost:8081` by default). In a browser, or in any build without `EXPO_PUBLIC_API_URL`, the app opens straight into the offline demo with no sign-in. You can try the four tabs there without starting a server. Changes in that mode last for the current session. **Manage → Connect to test server** (shown in development, or when `EXPO_PUBLIC_ALLOW_TEST_SESSION=1`) connects to the local server, which shares decisions between members and keeps them after a restart.
 
-For Expo on a simulator, use `npm run dev:mobile`. The iOS Simulator can reach the Mac’s loopback address. When a local Android emulator or USB-connected device is selected in adb, run `adb reverse tcp:3000 tcp:3000` so its loopback address reaches the server. For a bundle of the Android, iOS and web client assets, run `npm run bundle --workspace @waymark/mobile`. This command produces assets for those platforms. Signed APK and ad hoc iOS installers require a separate native build.
+For Expo on a simulator, use `npm run dev:mobile`. When a build has a server address (`EXPO_PUBLIC_API_URL` or `EXPO_PUBLIC_WAYMARK_URL`), the native app first shows **Sign in to Waymark** with **Sign in with Discord** and **Try the offline demo**; in development it also shows **Connect to test server**. A server without Discord credentials disables the sign-in button and says why, so use **Connect to test server** or **Try the offline demo**. The iOS Simulator can reach the Mac’s loopback address. When a local Android emulator or USB-connected device is selected in adb, run `adb reverse tcp:3000 tcp:3000` so its loopback address reaches the server. For a bundle of the Android, iOS and web client assets, run `npm run bundle --workspace @waymark/mobile`. This command produces assets for those platforms. Signed APK and ad hoc iOS installers require a separate native build.
 
 ## Review a change
 
-Open **Manage → Connect to test server**, enter `http://127.0.0.1:3000`, paste Alex’s token and choose **Connect**. In **Trip**, go to Day 3. The pending change `p7` appears above the itinerary with its changes marked inline. Choose **Details** to open the full proposal. Mia wants to leave at 11:00 on November 22 and skip Osaka Castle. The proposal keeps the first two days, both afternoon groups, and their 16:00 meeting at Namba Station.
+1. In the app, open **Manage → Connect to test server**. Enter `http://127.0.0.1:3000` as the server address, paste Alex’s token from the server terminal and choose **Connect**.
+2. Open **Trip** and go to Day 3. The pending change `p7` appears above the itinerary with its changes marked inline. Choose **Details** to open the full proposal. Mia wants to leave at 11:00 on November 22 and skip Osaka Castle. The proposal keeps the first two days, both afternoon groups, and their 16:00 meeting at Namba Station.
+3. Choose **Apply** to create v2. It starts with zero confirmations.
+4. Open the app in a second browser tab, connect with Mia’s token and confirm v2 in **Trip**. Both members now see one of four members confirmed.
+5. In **Manage**, choose **Export .ics** to export the accepted itinerary as a calendar file.
 
-Choose **Apply** to create v2. It starts with zero confirmations. Open the app in a second tab, connect with Mia’s token and confirm v2 in **Trip**. Both members can now see one of four members confirmed. From **Manage**, export the accepted itinerary as a calendar file. To try the alternative outcome, use a fresh demo and choose **Keep original**. The group stays on v1 with Osaka Castle in its itinerary.
+To try the alternative outcome, start from a fresh demo (see [Replay and persistence](#replay-and-persistence)) and choose **Keep original**. The group stays on v1 with Osaka Castle in its itinerary.
 
 To create a new proposal, open **Map**, tap the Yasaka Shrine pin and expand its card, select **Day 2**, enter 14:00–14:45 and choose **Preview addition**. Both members can review the pending change while the accepted itinerary stays on its current version. The server records the member who requested it and checks the requested time against the existing itinerary.
 
-In the offline demo, **AI Chat** replays the sample planning conversations. Connected to a server, the app turns each feature on only when the server reports it in `GET /api/v1/capabilities`: AI Chat, Ask AI and **Change it with AI** need the planner, Transport needs routes, Re-analyze needs imports, and matching a place needs place search. A local server started without provider keys therefore shows itinerary review, votes, notes, removing a candidate, resuming collection and calendar export, and hides the rest with a short reason. The two Discord review cards, the change proposal and the confirm card with **Save & finish**, can be exercised through `npm test`: an Apply click and a confirmation from the mobile API use the same SQLite state, and refreshing the original message shows the new count. The tests provide the Discord transport and the original message binding.
+In the offline demo, **AI Chat** replays the sample planning conversations. Connected to a server, the app turns each feature on only when the server reports it in `GET /api/v1/capabilities`: AI Chat, Ask AI and **Change it with AI** need the planner, Transport needs routes, Re-analyze needs imports, and matching a place needs place search. A local server started without provider keys therefore shows itinerary review, votes, notes, removing a candidate, resuming collection and calendar export, and hides the rest with a short reason. To turn the rest on, see [Run with live services](#run-with-live-services). The two Discord review cards, the change proposal and the confirm card with **Save & finish**, can be exercised through `npm test`: an Apply click and a confirmation from the mobile API use the same SQLite state, and refreshing the original message shows the new count. The tests provide the Discord transport and the original message binding.
+
+## Run with live services
+
+The preview needs no keys. Each key below turns one feature on. Put them in `.env` (copy `.env.example`; the file lists every variable with a comment) and restart the server, which reads the file once at start. `GET /api/v1/capabilities` is public and shows what is on; the startup log also says which features are off and which variables would turn each on.
+
+```sh
+curl http://127.0.0.1:3000/api/v1/capabilities
+```
+
+| Set | Turns on | `capabilities` flag |
+|---|---|---|
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Sign in with Discord in the phone app | `discordLogin` |
+| `DISCORD_BOT_TOKEN` and an https `WAYMARK_PUBLIC_URL` | The Discord bot: cards, collecting messages. The token also lets the server check channel access when a trip is created or joined | `discordBot` |
+| `OPENROUTER_API_KEY`, `WAYMARK_MODEL_PLANNING` | AI Chat, Ask AI, Change it with AI | `planner` |
+| `OPENROUTER_API_KEY`, `WAYMARK_MODEL_EXTRACTION` | Summaries | `summaries` |
+| those two and `GOOGLE_MAPS_API_KEY` | Importing shared places, Re-analyze | `imports` |
+| `GOOGLE_MAPS_API_KEY` | Place search, Transport routes, opening hours and travel times in plans | `placeSearch`, `routes` |
+| `WAYMARK_TRANSCRIPTION_MODEL` and a key | Voice notes and audio attachments | `transcription` |
+
+**HTTPS for the Discord bot.** Discord accepts only https links on card buttons, so the bot does not connect when `WAYMARK_PUBLIC_URL` is an `http://` address: the server logs why, keeps retrying and keeps serving the API. For local use, start a tunnel and use its address, for example `cloudflared tunnel --url http://localhost:3000`, then set `WAYMARK_PUBLIC_URL=https://<the address it prints>`. Register `<WAYMARK_PUBLIC_URL>/api/v1/auth/discord/callback` as a redirect in the Discord developer portal. A public URL turns the demo tokens off, so there is nothing to seed. The bot also needs the Message Content intent. The portal steps and a local test run against a test guild are in [apps/server/src/discord/README.md](apps/server/src/discord/README.md).
+
+**Limits.** None of this has been run against the live services yet; the tests use replayed responses and a fake Discord. The app has no create-trip screen, so a trip for a Discord channel has to be created with `POST /api/v1/trips` and a signed-in session until one is added. For phones, set `EXPO_PUBLIC_API_URL` (and `EXPO_PUBLIC_WAYMARK_URL` for https links) when you build the app, as described in the next section.
+
+More: [deploy/README.md](deploy/README.md) for hosting, volumes and the `/.well-known/` files, and [apps/server/src/model/README.md](apps/server/src/model/README.md) for the OpenRouter, transcription and Places adapters, the validate-and-repair rule and per-trip usage and cost.
 
 ## Mobile app: sign-in, links and capabilities
 
-**Sign in with Discord.** With a server address configured (`EXPO_PUBLIC_API_URL` or `EXPO_PUBLIC_WAYMARK_URL`), the native app opens on a sign-in page. **Sign in with Discord** makes a random `state` and a PKCE verifier, keeps them in `expo-secure-store`, and opens `GET /api/v1/auth/discord` in the system browser (`expo-web-browser`). The server sends the browser back to `waymark://auth/callback?state&code` (or `error=access_denied`). The app checks the state, uses it once, and trades the code and verifier for a 24-hour session at `POST /api/v1/auth/mobile/exchange`. The session token is stored in Keychain or Keystore. On expiry, on any 401 and on **Manage → Sign out** the token is removed (sign-out also calls `POST /api/v1/auth/logout`). Refusing on Discord or closing the browser clears the verifier and state, shows a short message and keeps the link you came from. **Try the offline demo** skips sign-in. Discord sign-in is native only: the browser redirect is a `waymark://` link, which a web page cannot receive. Web keeps the offline demo and **Connect to test server**. Code: `apps/mobile/src/platform/auth.ts` (plain TypeScript, tested under Node) and `native.ts` (the phone parts).
+**Sign in with Discord.** With a server address configured (`EXPO_PUBLIC_API_URL` or `EXPO_PUBLIC_WAYMARK_URL`), the native app opens on a sign-in page. **Sign in with Discord** makes a random `state` and a PKCE verifier, keeps them in `expo-secure-store`, and opens `GET /api/v1/auth/discord` in the system browser (`expo-web-browser`). The server sends the browser back to `waymark://auth/callback?state&code` (or `error=access_denied`). The app checks the state, uses it once, and trades the code and verifier for a 24-hour session at `POST /api/v1/auth/mobile/exchange`. The session token is stored in Keychain or Keystore. On expiry, on any 401 and on **Manage → Sign out** the token is removed (sign-out also calls `POST /api/v1/auth/logout`). Refusing on Discord or closing the browser clears the verifier and state, shows a short message and keeps the link you came from. **Try the offline demo** skips sign-in. Discord sign-in is native only: the browser redirect is a `waymark://` link, which a web page cannot receive. On the web the app keeps the offline demo and **Connect to test server**. Code: `apps/mobile/src/platform/auth.ts` (plain TypeScript, tested under Node) and `native.ts` (the phone parts).
 
 **Deep links and joining.** The app reads `waymark://trips/{t}[/proposals/{p}][?join=1]` and the same path on its own server's HTTPS origin. A link that arrives before sign-in is saved on the device, so a cold start from a link lands on that trip or proposal after login. A link with `?join=1` calls `POST /api/v1/trips/{t}/join` once (the key is stable per link) and then opens the trip. A link that cannot work (no access, no such trip) is dropped, a sign-in or network failure keeps it for a retry. **Manage → Invite** copies or shares `{server}/trips/{t}?join=1`. It appears only for a member of the open trip on a public HTTPS server (not `localhost`, a private address or a `.local` name).
 
 **Making https links open the app.** `app.config.ts` reads `EXPO_PUBLIC_WAYMARK_URL` when the app is built. With it set (for example `https://waymark.example.com`), the iOS build gets `associatedDomains: ["applinks:waymark.example.com"]` and the Android build gets an `intentFilters` entry with `autoVerify` for `https://waymark.example.com/trips`. Without it neither is added and only `waymark://` links open the app. The server must serve the matching `/.well-known/` files: set `APPLE_TEAM_ID` and `WAYMARK_ANDROID_SHA256_FINGERPRINTS` there (see `deploy/README.md`). Run `npx expo config --json` in `apps/mobile` to see the result. The Discord OAuth redirect to register is `<WAYMARK_PUBLIC_URL>/api/v1/auth/discord/callback`. The app's own `waymark://auth/callback` is not registered with Discord.
 
-**Capabilities.** `GET /api/v1/capabilities` is public, needs no session and names no trip or member. It returns booleans built from what the server registered at start-up, which follows its environment keys:
+**Capabilities.** `GET /api/v1/capabilities` is public, needs no session and names no trip or member. It returns booleans built from what the server registered at start-up, which follows its environment keys (the table in [Run with live services](#run-with-live-services) says which). A server with no keys answers:
 
 ```json
 { "planner": false, "routes": false, "placeSearch": false, "imports": false,
-  "summaries": false, "transcription": false, "discordBot": false, "discordLogin": true }
+  "summaries": false, "transcription": false, "discordBot": false, "discordLogin": false }
 ```
 
-`planner` needs `OPENROUTER_API_KEY` and `WAYMARK_MODEL_PLANNING`. `routes` and `placeSearch` need `GOOGLE_MAPS_API_KEY`. `imports` needs the OpenRouter key, `WAYMARK_MODEL_EXTRACTION` and the Maps key, and `summaries` the first two. `transcription` needs a transcription model and key. `discordBot` is true once the gateway is connected, and `discordLogin` when `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` are set. The app loads it with the trip and maps it to switches in `apps/mobile/src/platform/capabilities.ts` (`featuresFor`, a pure function). Offline demo mode keeps everything on. An older server without the endpoint (404) or one that cannot be read is treated as having no provider-backed features. Removing a candidate, editing a summary note and resuming collection need no provider and are always offered.
+`discordBot` is true once the gateway is connected. The app loads the flags with the trip and maps them to switches in `apps/mobile/src/platform/capabilities.ts` (`featuresFor`, a pure function). Offline demo mode keeps everything on. An older server without the endpoint (404) or one that cannot be read is treated as having no provider-backed features. Removing a candidate, editing a summary note and resuming collection need no provider and are always offered.
 
 ## Replay and persistence
 
@@ -81,50 +118,51 @@ The command prints the new database path. Stop the previous server and start it 
 WAYMARK_DB_PATH="/absolute/path/printed/by/the/seed" npm run dev:server
 ```
 
-To use a persistent location of your choice, set `WAYMARK_DB_PATH` before both seeding and starting the server. You can also copy `.env.example` to `.env` and set it there. The `seed:demo` and `dev:server` scripts load `.env` from the directory where you run them (`node --env-file-if-exists=.env`). `.env.example` lists every variable in the next section with a comment and no value; the ones marked proposed are not read yet. Keep real keys in `.env`, which Git ignores, and never in `.env.example`.
+To use a persistent location of your choice, set `WAYMARK_DB_PATH` before both seeding and starting the server. You can also copy `.env.example` to `.env` and set it there. The `seed:demo` and `dev:server` scripts load `.env` from the directory where you run them (`node --env-file-if-exists=.env`). `.env.example` lists every variable in the next section with a one-line comment (which feature it turns on, required or optional) and no value. Keep real keys in `.env`, which Git ignores, and never in `.env.example`.
 
 ## Configuration
 
-| Variable | Read by | Status | Purpose |
+| Variable | Read by | Needed for | Purpose |
 |---|---|---|---|
-| `WAYMARK_DB_PATH` | server and `seed:demo` | implemented | SQLite file. Default `data/waymark.sqlite` in the workspace |
-| `WAYMARK_HOST`, `WAYMARK_PORT` (or `PORT`) | server | implemented | Bind address and port. Default `127.0.0.1:3000` |
-| `WAYMARK_PUBLIC_URL` | server | implemented | Public HTTPS origin: OAuth redirect host, base of card links and signed calendar links |
-| `WAYMARK_ALLOWED_ORIGINS` | server | implemented | Extra browser origins for the CORS check. The public origin is always allowed |
-| `WAYMARK_DEV_SESSIONS` | server | implemented | `1` issues the demo tokens and skips Discord channel checks. Default on only for a loopback server without a public URL |
-| `WAYMARK_SIGNING_SECRET` | server | implemented | Optional key for signed calendar links. Otherwise a random key is kept in SQLite |
-| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | server | implemented | Sign in with Discord (`/api/v1/auth/*`) |
-| `DISCORD_BOT_TOKEN` | server | implemented for channel checks | Verifies that a member can read a trip's channel on create and join. The gateway is not wired |
-| `APPLE_TEAM_ID`, `WAYMARK_IOS_BUNDLE_ID`, `WAYMARK_ANDROID_PACKAGE`, `WAYMARK_ANDROID_SHA256_FINGERPRINTS` | server | implemented | Generate `/.well-known/apple-app-site-association` and `assetlinks.json` |
-| `WAYMARK_ANDROID_INSTALL_URL`, `WAYMARK_IOS_INSTALL_URL` | server | implemented | Test-build download links on the trip link page |
-| `EXPO_PUBLIC_API_URL` | mobile app | implemented | The server the app signs in to and the trusted origin for HTTPS trip links. Falls back to `EXPO_PUBLIC_WAYMARK_URL`. Empty by default |
-| `EXPO_PUBLIC_WAYMARK_URL` | mobile app, `app.config.ts` | implemented | The server's public HTTPS origin, for example `https://waymark.example.com`. At build time it adds `associatedDomains` (iOS) and the Android `intentFilters`; at run time it is the default server address |
-| `EXPO_PUBLIC_ALLOW_TEST_SESSION` | mobile app | implemented | `1` shows **Connect to test server**. Always on in development. The `preview` build profile sets it |
-| `OPENROUTER_API_KEY` | server | proposed, not wired | Bearer key for `https://openrouter.ai/api/v1/chat/completions` |
-| `WAYMARK_MODEL_EXTRACTION` | server | proposed, not wired | OpenRouter model ID for extract, ground and summarize |
-| `WAYMARK_MODEL_PLANNING` | server | proposed, not wired | OpenRouter model ID for draft and revise |
-| Transcription URL, key and model | server | proposed, owner decision open | A separate Whisper-compatible endpoint (see below) |
-| Google Maps key | server | proposed, not wired | Places and Routes. Names are not fixed yet |
+| `WAYMARK_DB_PATH` | server and `seed:demo` | optional | SQLite file. Default `data/waymark.sqlite` in the workspace |
+| `WAYMARK_HOST`, `WAYMARK_PORT` (or `PORT`) | server | optional | Bind address and port. Default `127.0.0.1:3000` |
+| `WAYMARK_PUBLIC_URL` | server | Discord bot, deployments | Public HTTPS origin: OAuth redirect host, base of card links and signed calendar links. Default `http://<host>:<port>` |
+| `WAYMARK_ALLOWED_ORIGINS` | server | optional | Extra browser origins for the CORS check. The public origin is always allowed |
+| `WAYMARK_DEV_SESSIONS` | server | optional | `1` issues the demo tokens and skips Discord channel checks. Default on only for a loopback server without a public URL |
+| `WAYMARK_SIGNING_SECRET` | server | optional | Key for signed calendar links. Otherwise a random key is kept in SQLite |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | server | Discord sign-in | `/api/v1/auth/*` |
+| `DISCORD_BOT_TOKEN` | server | Discord bot, channel checks | Starts the bot. Also verifies that a member can read a trip's channel on create and join |
+| `APPLE_TEAM_ID`, `WAYMARK_ANDROID_SHA256_FINGERPRINTS` | server | https links opening the app | Fill `/.well-known/apple-app-site-association` and `assetlinks.json`. Placeholders show until set |
+| `WAYMARK_IOS_BUNDLE_ID`, `WAYMARK_ANDROID_PACKAGE` | server | optional | Both default to `org.waymark.trip` |
+| `WAYMARK_ANDROID_INSTALL_URL`, `WAYMARK_IOS_INSTALL_URL` | server | optional | Test-build download links on the trip link page |
+| `OPENROUTER_API_KEY` | server | planner, imports, summaries | Bearer key for `https://openrouter.ai/api/v1/chat/completions` |
+| `WAYMARK_MODEL_EXTRACTION` | server | imports, summaries | OpenRouter model ID for extract, ground and summarize. The planner falls back to the planning model when this is unset |
+| `WAYMARK_MODEL_PLANNING` | server | planner | OpenRouter model ID for draft, revise and answering a question |
+| `WAYMARK_TRANSCRIPTION_MODEL`, `WAYMARK_TRANSCRIPTION_URL`, `WAYMARK_TRANSCRIPTION_KEY` | server | audio | A Whisper-compatible endpoint. The model turns it on. The URL defaults to OpenRouter's; the key defaults to `OPENROUTER_API_KEY` only for that URL |
+| `GOOGLE_MAPS_API_KEY` | server | place search, imports, routes | Google Places and Routes |
+| `EXPO_PUBLIC_API_URL` | mobile app | Discord sign-in | The server the app signs in to and the trusted origin for HTTPS trip links. Falls back to `EXPO_PUBLIC_WAYMARK_URL`. Empty by default, which opens the offline demo |
+| `EXPO_PUBLIC_WAYMARK_URL` | mobile app, `app.config.ts` | https links opening the app | The server's public HTTPS origin, for example `https://waymark.example.com`. At build time it adds `associatedDomains` (iOS) and the Android `intentFilters`; at run time it is the default server address |
+| `EXPO_PUBLIC_ALLOW_TEST_SESSION` | mobile app | optional | `1` shows **Connect to test server**. Always on in development. The `preview` build profile sets it |
 
 Model IDs live only in environment variables, never in code. The code and tests still contain Claude model IDs (`fixtureModels` in `apps/server/src/model/fixtures.ts`) because they drive offline replays only.
 
 ### Model provider decision
 
-The agent will call low-cost models through OpenRouter, an OpenAI-compatible chat completions API, instead of the Anthropic API. This replaces extract, ground, summarize, draft and revise. The existing Anthropic adapter is the starting point for an OpenRouter adapter, which is not written yet. Cheap models differ in structured-output support, so the server must validate every response against its JSON schema, make one bounded repair or retry attempt, and otherwise fail the job with `UPSTREAM_UNAVAILABLE`. Token usage and cost are recorded in a provider-neutral shape so each trip can be compared with the plan's US$2 estimate. Google Places and Routes are unchanged.
+The agent calls low-cost models through OpenRouter, an OpenAI-compatible chat completions API, instead of the Anthropic API. This covers extract, ground, summarize, draft and revise. The OpenRouter adapter is written (`apps/server/src/model/openrouter.ts`) and checked only against replayed responses. Cheap models differ in structured-output support, so the server validates every response against its JSON schema, makes one bounded repair or retry attempt, and otherwise fails the job with `UPSTREAM_UNAVAILABLE`. Each provider call is stored with its token usage and cost in a provider-neutral shape (`usage/`), so a trip can be compared with the plan's US$2 estimate once real calls have been made; none has. Google Places and Routes are unchanged. The Anthropic adapter is kept but is not wired into the server.
 
-Transcription stays a separate, configurable Whisper-compatible endpoint. OpenRouter's published OpenAPI document (`openrouter.ai/openapi.yaml`) lists `POST /api/v1/audio/transcriptions` with an OpenAI-style multipart upload and a `{text, usage}` response, so OpenRouter could serve it. The adapter currently hardcodes the OpenAI URL, and the owner has not chosen the provider.
+Transcription stays a separate, configurable Whisper-compatible endpoint. Its URL defaults to OpenRouter's `POST /api/v1/audio/transcriptions` (an OpenAI-style multipart upload with a `{text, usage}` response, as `openrouter.ai/openapi.yaml` lists it), and `WAYMARK_TRANSCRIPTION_URL` can point at another provider such as OpenAI. The owner has not chosen the provider, and the endpoint has not been called.
 
 ## Shared data and tests
 
 The checked-in fixtures mirror the three JSON examples in section 4 of the implementation plan. `fixtures/trip-view.json` contains the shared starting snapshot. `fixtures/command.json` supplies the Day 2 Gion request. `fixtures/day3-patch.json` supplies the Day 3 change. The CLI seeds `p7` separately so the same snapshot works for tests that need an empty proposal queue.
 
-The test suite uses isolated databases. It also exercises the same HTTP client used by the app with two members, concurrent decisions, request retries and calendar export across versions. The Anthropic, transcription and Google Places adapters are exercised with recorded-format synthetic responses. The Anthropic adapter is to be replaced by an OpenRouter one. See the [provider handoff](apps/server/src/model/README.md) for replay instructions and the [implementation plan](IMPLEMENTATION_PLAN.md) for Discord collection, hosted services and device testing.
+The test suite uses isolated databases. It also exercises the same HTTP client used by the app with two members, concurrent decisions, request retries and calendar export across versions. The OpenRouter, Anthropic, transcription, Google Places and Google Routes adapters are exercised with recorded-format synthetic responses, and Discord with a fake client; no test calls a live service. See the [provider handoff](apps/server/src/model/README.md) for replay instructions and the [implementation plan](IMPLEMENTATION_PLAN.md) for what remains: real-service runs, hosted services and device testing.
 
-On November 25, before the M2 restyle, Q1 ran the exported web app at 390 × 844 in Chromium against the local HTTP server and a fresh SQLite database. The two sessions used distinct credentials. See [Alex reviewing the change](evaluation/day3-review/alex-review.png), [v2 immediately after Apply](evaluation/day3-review/alex-v2.png) and [v2 after Mia’s confirmation](evaluation/day3-review/mia-v2.png). The screenshots show the earlier layout and need to be recaptured for `m3-preview-1`.
+On November 25, before the M2 restyle, Q1 ran the exported web app at 390 × 844 in Chromium against the local HTTP server and a fresh SQLite database. The two sessions used distinct credentials. See [Alex reviewing the change](evaluation/day3-review/alex-review.png), [v2 immediately after Apply](evaluation/day3-review/alex-v2.png) and [v2 after Mia’s confirmation](evaluation/day3-review/mia-v2.png). The screenshots show the earlier layout and need to be recaptured for the current build.
 
 ## Install a preview on Android or iPhone
 
-The `preview` profile builds a signed Android APK and an ad hoc iOS app. Both use `org.waymark.trip` and include the JavaScript bundle, so testers can open the sample Kansai trip offline. The profile sets `EXPO_PUBLIC_ALLOW_TEST_SESSION=1` to enable test sessions under **Manage**. Enter an HTTPS server address reachable from the phone and a token issued by that server. To test Discord sign-in and invitation links over cellular, build with `EXPO_PUBLIC_WAYMARK_URL` set to the hosted server (see below).
+The `preview` profile builds a signed Android APK and an ad hoc iOS app. Both use `org.waymark.trip` and include the JavaScript bundle, so testers can open the sample Kansai trip offline. The profile sets `EXPO_PUBLIC_ALLOW_TEST_SESSION=1` to enable test sessions under **Manage**. Enter an HTTPS server address reachable from the phone and a token issued by that server. To test Discord sign-in and invitation links over cellular, build with `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_WAYMARK_URL` set to the hosted server (see above). An EAS cloud build does not read your shell, so add them to the `preview` profile’s `env` in `apps/mobile/eas.json` or define them as EAS environment variables.
 
 From `milestone3`, link the app to the team's Expo project on the first build.
 

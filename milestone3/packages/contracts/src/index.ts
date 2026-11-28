@@ -30,6 +30,8 @@ export type Source = {
   origin?: 'app' | 'discord'
   importState?: ImportState
   sharedPost?: { url: string; platform: string; author: string | null; thumbnailUrl: string | null }
+  // The Discord message was deleted: its text, link and media are gone, and it is left out of future summaries.
+  deleted?: boolean
 }
 export type ScopedSource = {
   tripId: Id; epoch: number; source: Source
@@ -210,4 +212,4 @@ export type CalendarLink = { url: string; expiresAt: string }
 export type ApiErrorCode =
   | 'UNAUTHENTICATED' | 'FORBIDDEN' | 'NOT_FOUND' | 'INVALID_INPUT' | 'INFEASIBLE' | 'UNSUPPORTED_COMMAND' | 'INTERNAL'
   | 'STALE_BASE' | 'ALREADY_DECIDED' | 'KEY_REUSED' | 'IMPORT_NOT_RETRYABLE' | 'UPSTREAM_UNAVAILABLE'
-  | 'CHANNEL_ALREADY_BOUND' | 'CHANNEL_CHECK_UNAVAILABLE' | 'AUTH_NOT_CONFIGURED' | 'MEDIA_UNAVAILABLE'
+  | 'CHANNEL_ALREADY_BOUND' | 'CHANNEL_CHECK_UNAVAILABLE' | 'AUTH_NOT_CONFIGURED' | 'MEDIA_UNAVAILABLE' | 'RATE_LIMITED'

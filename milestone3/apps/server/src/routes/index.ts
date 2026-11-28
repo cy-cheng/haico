@@ -14,6 +14,8 @@ const fieldMask = [
 
 const DAY = 86_400_000
 const maxPerRequest = 3
+// A Routes call that hangs must not hold a request or a job until its own deadline.
+const requestTimeoutMs = 10_000
 
 /** Google's computeRoutes has no taxi mode, so `taxi` always yields an empty list. */
 export const unsupportedModes: readonly Mode[] = ['taxi']
@@ -81,6 +83,7 @@ export function createGoogleRoutes({ fetch, now = () => new Date(), observe }: {
     return providerAttempt({ provider: 'google_routes', operation: 'compute' }, observe, async details => {
       const result = await fetchProviderJson('google_routes', fetch, ROUTES_URL, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-fieldmask': fieldMask }, body: JSON.stringify(body),
+        signal: AbortSignal.timeout(requestTimeoutMs),
       }, details)
       return parseRoutes(result, `${from}>${to}@${item.key === 'transit' ? departure : 0}`)
     })

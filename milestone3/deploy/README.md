@@ -1,6 +1,6 @@
 # Deploy the Waymark server
 
-One long-running host runs the HTTP API, Discord sign-in, the trip link pages, the `/.well-known/` files and the job worker. SQLite lives on a persistent disk. A single container is enough; do not run two copies against one database file.
+One long-running host runs the HTTP API, Discord sign-in, the Discord bot, the trip link pages, the `/.well-known/` files and the job worker. SQLite lives on a persistent disk. A single container is enough; do not run two copies against one database file.
 
 ## Build and run
 
@@ -10,28 +10,31 @@ docker run -d --name waymark --restart unless-stopped -p 8080:8080 \
   -v waymark-data:/data --env-file .env waymark-server
 ```
 
-The image listens on `0.0.0.0:8080`, stores SQLite at `/data/waymark.sqlite` and turns demo tokens off. Mount a volume at `/data`, or trips, sessions and queued jobs disappear on redeploy. Put a reverse proxy or the platform's HTTPS edge in front and point your domain at it. Without Docker, run `npm ci --omit=dev` and `node --import tsx apps/server/src/index.ts` with the same variables.
+The image listens on `0.0.0.0:8080`, stores SQLite at `/data/waymark.sqlite` and turns demo tokens off. Mount a volume at `/data`, or trips, sessions and queued jobs disappear on redeploy. The container starts as root only so `deploy/docker-entrypoint.sh` can hand `/data` (the directory of `WAYMARK_DB_PATH`) to the unprivileged `node` user, then runs the server as that user; a platform that forces a non-root user skips the chown, so make the volume writable for it. Put a reverse proxy or the platform's HTTPS edge in front and point your domain at it. Without Docker, run `npm ci --omit=dev` and `node --import tsx --env-file=.env apps/server/src/index.ts` (that command does not read `.env` unless you pass `--env-file`; `npm run dev:server` does). Set `WAYMARK_HOST=0.0.0.0` if a proxy on another machine reaches it, and `WAYMARK_DEV_SESSIONS=0`. The Dockerfile has not been built in the environment that wrote these notes, so check the first build. `--env-file` for Docker takes plain `NAME=value` lines without quotes.
 
 ## Settings
 
-Copy `.env.example` to `.env`. A deployment needs at least:
+Copy `.env.example` to `.env`; it lists every variable with a comment. A deployment needs at least:
 
 | Variable | Why |
 |---|---|
 | `WAYMARK_PUBLIC_URL` | The HTTPS origin phones and Discord reach, with no path. It is also the OAuth redirect host. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Sign in with Discord. In the Discord developer portal, register `<WAYMARK_PUBLIC_URL>/api/v1/auth/discord/callback` as a redirect. |
-| `DISCORD_BOT_TOKEN` | Checks that a member can read a trip's channel before they create or join the trip. Add the bot to the server with permission to view the channel. |
+| `DISCORD_BOT_TOKEN` | Starts the bot (cards, collecting messages) and checks that a member can read a trip's channel before they create or join the trip. Without it, creating or joining a trip answers 503 `CHANNEL_CHECK_UNAVAILABLE`. Add the bot to the server with permission to view the channel, and switch on its Message Content intent. The bot does not connect unless `WAYMARK_PUBLIC_URL` is https; the server logs the reason, keeps retrying and keeps serving the API. See [the Discord notes](../apps/server/src/discord/README.md). |
 | `APPLE_TEAM_ID`, `WAYMARK_ANDROID_SHA256_FINGERPRINTS` | Fill `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`. Until set they carry visible `REPLACE_WITH_...` placeholders. |
 | `WAYMARK_ANDROID_INSTALL_URL`, `WAYMARK_IOS_INSTALL_URL` | Download links shown on a trip link when the app is not installed. |
+
+These are optional and each turns one feature on, with no change to the rest: `OPENROUTER_API_KEY` with `WAYMARK_MODEL_PLANNING` (AI planning) and `WAYMARK_MODEL_EXTRACTION` (importing shared places and summaries), `GOOGLE_MAPS_API_KEY` (place search, imports, routes), `WAYMARK_TRANSCRIPTION_MODEL` and a key (audio), `WAYMARK_SIGNING_SECRET` (calendar links that survive a database replacement; otherwise a key is kept in SQLite), `WAYMARK_ALLOWED_ORIGINS` (extra browser origins). The table in the [README](../README.md#run-with-live-services) says which key turns on which feature. Model IDs come only from the environment; use an OpenRouter model that supports structured output.
 
 Check the result from outside:
 
 ```sh
 curl https://YOUR-DOMAIN/health
+curl https://YOUR-DOMAIN/api/v1/capabilities
 curl https://YOUR-DOMAIN/.well-known/apple-app-site-association
 curl https://YOUR-DOMAIN/.well-known/assetlinks.json
 ```
 
-Open `https://YOUR-DOMAIN/trips/anything` in a phone browser to see the install page. Apple and Google fetch the two `.well-known` files over HTTPS with no redirect. The app needs the matching `associatedDomains` and Android `intentFilters`; see the app configuration notes in the implementation plan.
+Open `https://YOUR-DOMAIN/trips/anything` in a phone browser to see the install page. Apple and Google fetch the two `.well-known` files over HTTPS with no redirect. `/api/v1/capabilities` shows which features the keys switched on (`discordBot` is true once the bot has connected). The app needs the matching `associatedDomains` and Android `intentFilters`: build it with `EXPO_PUBLIC_WAYMARK_URL` set to your origin and `EXPO_PUBLIC_API_URL` for sign-in, as the README section "Mobile app: sign-in, links and capabilities" describes.
 
-Back up the SQLite file with the volume (copy `waymark.sqlite` while the server is stopped, or use `sqlite3 waymark.sqlite ".backup copy.sqlite"`).
+Back up the SQLite file with the volume. The database runs in WAL mode, so either stop the server and copy `waymark.sqlite` together with any `waymark.sqlite-wal` and `-shm` files beside it, or use `sqlite3 waymark.sqlite ".backup copy.sqlite"` while it runs.

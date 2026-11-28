@@ -7,7 +7,8 @@ import { recordEpoch } from '../memory/scope.js'
 import { TripError } from '../review/service.js'
 import { demoView, channelId } from './card-test-support.js'
 import { discordTrips, memberFor, scopeStart, snowflakeAt } from './server-ports.js'
-import { createDiscordStore } from './store.js'
+import { createAnnouncer } from './jobs.js'
+import { claimTimeoutMs, createDiscordStore } from './store.js'
 
 function database() {
   const db = testDatabase()
@@ -96,4 +97,46 @@ test('the card store keeps bindings by message, job and candidate, and a job is 
   assert.equal(store.claimJob('job-1'), true)
   // A second store over the same database (a restart) sees the same cards.
   assert.equal((await createDiscordStore(db).cards.get({ channelId, messageId: '3' }))?.kind, 'generate')
+})
+
+test('a claim that was never marked posted is taken over after the timeout, and a posted one never is', () => {
+  const { db } = database()
+  let clock = 1_000_000
+  const store = createDiscordStore(db, () => clock)
+  assert.equal(store.claimJob('job-a'), true)
+  clock += claimTimeoutMs - 1
+  assert.equal(store.claimJob('job-a'), false, 'a claim that is still young belongs to a live post')
+  clock += 2
+  assert.equal(store.claimJob('job-a'), true, 'the process that claimed it died before posting')
+  assert.equal(store.claimJob('job-a'), false, 'and the takeover is a fresh claim')
+  store.markPosted('job-a')
+  clock += 10 * claimTimeoutMs
+  assert.equal(store.claimJob('job-a'), false)
+  // Marking posted works without a claim too (a job another card posts itself).
+  store.markPosted('job-b')
+  clock += 10 * claimTimeoutMs
+  assert.equal(store.claimJob('job-b'), false)
+})
+
+test('an announcement lost between the claim and the post is posted at the next catch-up, once', async () => {
+  const { db } = database()
+  let clock = 1_000_000
+  const store = createDiscordStore(db, () => clock)
+  const posted: string[] = []
+  const view = { trip: { channelId }, memory: { candidates: [{ id: 'c1', state: 'resolved', sourceIds: ['s1'] }] } }
+  const announce = createAnnouncer({
+    trips: { view: async () => view, job: async () => null } as never,
+    cards: { onJobFinished: async () => {}, refresh: async () => {}, postSummaryCard: async () => {}, postCandidateCard: async (_a: unknown, _t: unknown, id: string) => { posted.push(id) } } as never,
+    store, log: () => {},
+  })
+  const event = { tripId: 'kyoto', jobId: 'job-1', memberId: '111', kind: 'ingest', payload: { sourceId: 's1' }, status: 'succeeded' } as const
+  // The first process claimed the job and died before it posted anything.
+  assert.equal(store.claimJob('job-1'), true)
+  await announce(event)
+  assert.deepEqual(posted, [], 'a young claim is left to the process that holds it')
+  clock += claimTimeoutMs + 1
+  await announce(event)
+  assert.deepEqual(posted, ['c1'])
+  await announce(event)
+  assert.deepEqual(posted, ['c1'], 'and it is posted only once')
 })

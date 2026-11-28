@@ -99,10 +99,11 @@ function planningModel(db: DatabaseSync): ModelPort {
 // ---------------------------------------------------------------- the fake discord.js client
 
 // `shared` is what the channel holds. A restarted bot gets a new client over the same channel, so the old cards are still there.
-type Channel = { messages: Map<string, Posted>; order: string[] }
-const newChannel = (): Channel => ({ messages: new Map(), order: [] })
+// `history` holds what members wrote, as the raw discord.js messages `channel.messages.fetch` returns (newest first on the wire).
+type Channel = { messages: Map<string, Posted>; order: string[]; history: any[] }
+const newChannel = (): Channel => ({ messages: new Map(), order: [], history: [] })
 
-function fakeClient({ messages, order }: Channel) {
+function fakeClient({ messages, order, history }: Channel) {
   const channel = {
     id: channelId, guildId, isTextBased: () => true, isSendable: () => true,
     async send(body: any) {
@@ -111,15 +112,24 @@ function fakeClient({ messages, order }: Channel) {
       order.push(id)
       return { id, channelId }
     },
-    messages: { async edit(id: string, body: any) { messages.get(id)!.body = body } },
+    messages: {
+      async edit(id: string, body: any) { messages.get(id)!.body = body },
+      async fetch(options: { limit: number; before?: string }) {
+        fetches.push(options)
+        const found = history.filter(message => !options.before || BigInt(message.id) < BigInt(options.before))
+          .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? 1 : -1)).slice(0, options.limit)
+        return new Map(found.map(message => [message.id, message]))
+      },
+    },
   }
+  const fetches: { limit: number; before?: string }[] = []
   const emitter = new EventEmitter() as EventEmitter & { user: { id: string; tag: string }; channels: unknown; destroyed: boolean; destroy(): Promise<void> }
   emitter.user = { id: botId, tag: 'Waymark#0001' }
   emitter.channels = { async fetch() { return channel } }
   emitter.destroyed = false
   emitter.destroy = async () => { emitter.destroyed = true }
   const posted = () => order.map(id => messages.get(id)!)
-  return { client: emitter as unknown as Client, emitter, messages, posted }
+  return { client: emitter as unknown as Client, emitter, messages, posted, fetches }
 }
 
 type Fake = ReturnType<typeof fakeClient>
@@ -182,21 +192,44 @@ async function stop(run: Boot) {
   await run.server.app.close()
 }
 
-function driver(run: () => Boot) {
+function driver(run: () => Boot, discord: Channel) {
   const settle = async () => {
     await run().queue.drain()
     await run().connection.idle()
     await run().queue.drain()
     await run().connection.idle()
   }
-  async function say(userId: string, content: string, extra: Record<string, unknown> = {}) {
+  const raw = (userId: string, content: string, extra: Record<string, unknown> = {}) => {
     const id = fresh()
-    run().fake.emitter.emit('messageCreate', {
+    return {
       id, channelId, guildId, content, url: `https://discord.com/channels/${guildId}/${channelId}/${id}`, createdTimestamp: Date.now(), system: false,
       author: { id: userId, bot: false }, reference: null, attachments: new Map(), embeds: [], ...extra,
-    })
+    }
+  }
+  async function say(userId: string, content: string, extra: Record<string, unknown> = {}) {
+    const message = raw(userId, content, extra)
+    discord.history.push(message)
+    run().fake.emitter.emit('messageCreate', message)
     await run().connection.idle()
-    return id
+    return message.id
+  }
+  // A message the bot never sees live: it was posted before the bot looked, or while it was down.
+  function sayQuietly(userId: string, content: string, extra: Record<string, unknown> = {}) {
+    const message = raw(userId, content, extra)
+    discord.history.push(message)
+    return message.id
+  }
+  const edit = async (id: string, changes: Record<string, unknown>) => {
+    const message = discord.history.find(item => item.id === id)
+    Object.assign(message, changes)
+    run().fake.emitter.emit('messageUpdate', {}, message)
+    await run().connection.idle()
+  }
+  const remove = async (...ids: string[]) => {
+    for (const id of ids) discord.history.splice(discord.history.findIndex(item => item.id === id), 1)
+    if (ids.length === 1) run().fake.emitter.emit('messageDelete', { id: ids[0], channelId })
+    else run().fake.emitter.emit('messageDeleteBulk', new Map(ids.map(id => [id, { id, channelId }])), { id: channelId })
+    await run().connection.idle()
   }
   async function press(userId: string, message: { id: string; body: any }, match: string | RegExp, fields?: Record<string, string>) {
     const button = buttonOf(message, match)
@@ -210,7 +243,7 @@ function driver(run: () => Boot) {
     assert.ok(found.length, `no card titled ${String(wanted)}; have ${run().fake.posted().map(title).join(' | ')}`)
     return found.at(-1)!
   }
-  return { settle, say, press, latest }
+  return { settle, say, sayQuietly, edit, remove, press, latest }
 }
 
 // ---------------------------------------------------------------- the test
@@ -223,7 +256,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   const discord = newChannel()
   let current = await boot(db, readable, outside, discord)
   t.after(async () => { await stop(current).catch(() => undefined); db.close() })
-  const bot = driver(() => current)
+  const bot = driver(() => current, discord)
 
   // The trip is made in the app, as a member would: sign in, create it for the channel, the others join.
   const sessions: Record<string, MobileSession> = {}
@@ -415,4 +448,223 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   assert.deepEqual((await http()).memory.candidates.find(candidate => candidate.id === nishikiCandidate.id)!.votes.map(vote => vote.memberId), [alex, ben])
   assert.equal(log.length, 1)
   assert.match(String((log[0] as unknown[])[1]), /read this channel/)
+})
+
+// ---------------------------------------------------------------- earlier messages, missed messages, edits and deletions
+
+async function startTrip(t: TestContext) {
+  log.length = 0
+  const db = testDatabase()
+  const readable: Readable = { [channelId]: [mia, alex, ben] }
+  const outside = world()
+  const discord = newChannel()
+  let current = await boot(db, readable, outside, discord)
+  t.after(async () => { await stop(current).catch(() => undefined); db.close() })
+  const bot = driver(() => current, discord)
+  const sessions: Record<string, MobileSession> = {}
+  for (const [user, code] of [[mia, 'code-111'], [alex, 'code-222'], [ben, 'code-333']]) sessions[user] = await signIn(current.server, code)
+  const made = await current.server.app.inject({
+    method: 'POST', url: '/api/v1/trips', headers: { ...bearer(sessions[mia]), 'idempotency-key': 'create' },
+    payload: { name: 'Kansai Fall Trip', channelId, timezone: 'Asia/Tokyo', firstDate: '2026-11-20', lastDate: '2026-11-22' },
+  })
+  const tripId = made.json<{ id: string }>().id
+  for (const user of [alex, ben]) await current.server.app.inject({ method: 'POST', url: `/api/v1/trips/${tripId}/join`, headers: { ...bearer(sessions[user]), 'idempotency-key': 'join' } })
+  const http = async (user = mia): Promise<TripView> =>
+    (await current.server.app.inject({ url: `/api/v1/trips/${tripId}`, headers: bearer(sessions[user]) })).json<TripView>()
+  const command = (payload: object, key: string, user = mia) => current.server.app.inject({
+    method: 'POST', url: `/api/v1/trips/${tripId}/commands`, headers: { ...bearer(sessions[user]), 'idempotency-key': key }, payload,
+  })
+  const restart = async () => { await stop(current); current = await boot(db, readable, outside, discord) }
+  return { db, bot, http, command, tripId, discord, outside, restart, current: () => current }
+}
+
+test('Include earlier messages reads the channel back, bounded and without collecting anything twice', async t => {
+  const trip = await startTrip(t)
+  const { bot, http, discord } = trip
+  const first = bot.sayQuietly(ben, 'Nishiki Market looks great')
+  const second = bot.sayQuietly(alex, 'Riverside café maybe?')
+  await bot.say(mia, `<@${botId}> catch up`)
+  await bot.press(mia, bot.latest('Which messages should I read?'), /^Include earlier messages/)
+  await bot.settle()
+  let view = await http()
+  assert.equal(view.collection, 'active')
+  assert.deepEqual(view.scope, { mode: 'history' })
+  assert.deepEqual(view.memory.sources.map(source => source.id), [first, second], 'oldest first; the mention itself and the bot cards are not messages to read')
+  assert.deepEqual(view.memory.candidates.map(candidate => candidate.label).sort(), ['Nishiki Market', 'Riverside café'])
+
+  // Reading the channel again returns the jobs it already has.
+  const jobs = () => Number(trip.db.prepare('SELECT count(*) AS n FROM job_queue WHERE kind = ?').get('ingest')!.n)
+  const before = jobs()
+  await trip.current().connection.bot.backfill(channelId)
+  await bot.settle()
+  assert.equal(jobs(), before)
+  assert.equal((await http()).memory.sources.length, 2)
+
+  // A long channel is read at most 500 messages deep, newest first in 100-message pages, and imported oldest first.
+  const many = Array.from({ length: 650 }, (_unused, n) => bot.sayQuietly(ben, 'chatter ' + n))
+  discord.history.length = 0
+  discord.history.push(...many.map((id, n) => ({
+    id, channelId, guildId, content: 'chatter ' + n, url: 'u', createdTimestamp: Date.now(), system: false, author: { id: ben, bot: false }, reference: null, attachments: new Map(), embeds: [],
+  })))
+  const fetches = trip.current().fake.fetches
+  fetches.length = 0
+  const outcome = await trip.current().connection.bot.backfill(channelId)
+  assert.deepEqual(outcome, { seen: 500, collected: 500 })
+  assert.deepEqual(fetches.map(page => page.limit), [100, 100, 100, 100, 100])
+  view = await http()
+  assert.equal(view.memory.sources.length, 2 + 500)
+  assert.ok(!view.memory.sources.some(source => source.id === many[0]), 'the oldest 150 are beyond the cap')
+  assert.ok(view.memory.sources.some(source => source.id === many[649]))
+})
+
+test('a summary range reads the messages the bot never saw: From here starts at the message, All earlier at the scope', async t => {
+  const trip = await startTrip(t)
+  const { bot, http } = trip
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  const before = bot.sayQuietly(alex, 'Gion walk after lunch?')
+  const anchor = bot.sayQuietly(ben, 'Or Arashiyama?')
+  const after = bot.sayQuietly(mia, 'Nishiki Market first')
+  // A message from before collection started is outside the scope and is not read, wherever it is asked from.
+  const outside = bot.sayQuietly(ben, 'Old idea', { createdTimestamp: Date.now() - 3_600_000 })
+  const here = await trip.command({ kind: 'summarize', range: { mode: 'from_here', messageId: anchor } }, 's1')
+  assert.equal(here.statusCode, 202, here.body)
+  await bot.settle()
+  let view = await http()
+  assert.deepEqual(view.memory.sources.map(source => source.id), [anchor, after], 'from the anchor on, nothing before it')
+  assert.equal(view.memory.summaries[0].messageCount, 2)
+
+  const all = await trip.command({ kind: 'summarize', range: { mode: 'all_earlier' } }, 's2')
+  assert.equal(all.statusCode, 202)
+  await bot.settle()
+  view = await http()
+  assert.deepEqual(view.memory.sources.map(source => source.id).sort(), [before, anchor, after].sort())
+  assert.ok(!view.memory.sources.some(source => source.id === outside))
+  assert.equal(view.memory.summaries[1].messageCount, 3)
+})
+
+test('after a restart the bot catches up on messages posted while it was down, inside the epoch scope and only once', async t => {
+  const trip = await startTrip(t)
+  const { bot, http } = trip
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  const live = await bot.say(mia, 'Lunch at Nishiki Market?')
+  await bot.settle()
+  await trip.restart()
+  const missed = bot.sayQuietly(ben, 'Riverside café on Day 3')
+  const old = bot.sayQuietly(ben, 'Ancient history', { createdTimestamp: Date.now() - 3_600_000 })
+  await trip.restart()
+  await bot.settle()
+  let view = await http()
+  assert.deepEqual(view.memory.sources.map(source => source.id), [live, missed])
+  assert.ok(!view.memory.sources.some(source => source.id === old), 'a message from before the scope stays unread')
+  assert.equal(view.memory.sources[1].importState?.status, 'needs_details')
+  const jobs = Number(trip.db.prepare('SELECT count(*) AS n FROM job_queue WHERE kind = ?').get('ingest')!.n)
+  await trip.restart()
+  await bot.settle()
+  assert.equal(Number(trip.db.prepare('SELECT count(*) AS n FROM job_queue WHERE kind = ?').get('ingest')!.n), jobs, 'a second catch-up collects nothing')
+  assert.equal((await http()).memory.sources.length, 2)
+  assert.deepEqual(log, [])
+})
+
+test('edited and deleted messages: edits are imported again, deletions redact the text, and the revision moves only for planning data', async t => {
+  const trip = await startTrip(t)
+  const { bot, http } = trip
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  const a = await bot.say(mia, 'Lunch at Nishiki Market')
+  const b = await bot.say(ben, 'Nishiki Market is great')
+  await bot.settle()
+  let view = await http()
+  const nishiki = view.memory.candidates.find(candidate => candidate.label === 'Nishiki Market')!
+  assert.deepEqual(nishiki.sourceIds, [a, b])
+  assert.equal(view.memory.revision, 1)
+  const importOf = (id: string) => view.memory.sources.find(source => source.id === id)!
+
+  // The same words again (an embed arriving, an echo) change nothing and import nothing.
+  const jobs = () => Number(trip.db.prepare('SELECT count(*) AS n FROM job_queue').get()!.n)
+  const jobsBefore = jobs()
+  await bot.edit(b, { content: 'Nishiki Market is great' })
+  assert.equal(jobs(), jobsBefore)
+
+  // A new wording of the same place is read again and attaches again; nothing a plan could use changed.
+  const firstJob = (importOf(b).importState as { jobId: string }).jobId
+  await bot.edit(b, { content: 'Nishiki Market is great, go early' })
+  await bot.settle()
+  view = await http()
+  assert.equal(importOf(b).text, 'Nishiki Market is great, go early')
+  assert.equal(importOf(b).importState?.status, 'imported')
+  assert.notEqual((importOf(b).importState as { jobId: string }).jobId, firstJob)
+  assert.deepEqual(view.memory.candidates.find(candidate => candidate.id === nishiki.id)!.sourceIds, [a, b])
+  assert.equal(view.memory.revision, 1)
+  // The same edit delivered twice is read once.
+  await bot.edit(b, { content: 'Nishiki Market is great, go early' })
+  await bot.settle()
+  assert.equal(jobs(), jobsBefore + 1)
+
+  // An edit that names another place moves the message to it, and the new candidate moves the revision.
+  await bot.edit(b, { content: 'Actually the Riverside café' })
+  await bot.settle()
+  view = await http()
+  assert.deepEqual(view.memory.candidates.find(candidate => candidate.id === nishiki.id)!.sourceIds, [a])
+  assert.deepEqual(view.memory.candidates.find(candidate => candidate.label === 'Riverside café')!.sourceIds, [b])
+  assert.equal(view.memory.revision, 2)
+
+  // A preview that only fills in the post's author is a refresh, not a new import.
+  const reel = 'https://www.instagram.com/reel/C9x2kQ/'
+  const c = await bot.say(alex, 'Saving this ' + reel)
+  await bot.settle()
+  view = await http()
+  const reelJob = (importOf(c).importState as { jobId: string }).jobId
+  const revision = view.memory.revision
+  await bot.edit(c, { embeds: [{ url: reel, author: { name: 'kyoto.eats' }, thumbnail: { url: 'https://img.example.test/t.jpg' } }] })
+  await bot.settle()
+  view = await http()
+  assert.equal(importOf(c).sharedPost?.author, 'kyoto.eats')
+  assert.equal((importOf(c).importState as { jobId: string }).jobId, reelJob)
+  assert.equal(view.memory.revision, revision)
+
+  // A deleted message loses its text, link and media, is left out of summaries and cannot be re-analyzed. What it had already
+  // led to stays on the shortlist, and the revision does not move.
+  await bot.remove(a)
+  view = await http()
+  assert.equal(importOf(a).text, '')
+  assert.equal(importOf(a).url, null)
+  assert.equal(importOf(a).deleted, true)
+  assert.equal(trip.db.prepare('SELECT count(*) AS n FROM memory_sources WHERE source_id = ?').get(a)!.n, 0)
+  assert.deepEqual(view.memory.candidates.find(candidate => candidate.id === nishiki.id)!.sourceIds, [a])
+  assert.equal(view.memory.revision, revision)
+  const retry = await trip.command({ kind: 'retry_import', sourceId: a }, 'r1')
+  assert.equal(retry.statusCode, 409)
+  const summary = await trip.command({ kind: 'summarize', range: { mode: 'all_earlier' } }, 's1')
+  await bot.settle()
+  assert.equal(summary.statusCode, 202)
+  assert.equal((await http()).memory.summaries[0].messageCount, 2, 'the deleted message is not summarized (b and c are)')
+
+  // Several at once (a moderator clearing messages), and a message edited that the bot never saw is read as a new one.
+  const d = await bot.say(ben, 'Nishiki Market again')
+  const e = await bot.say(ben, 'And the Riverside café again')
+  await bot.remove(d, e)
+  view = await http()
+  assert.deepEqual([d, e].map(id => importOf(id).deleted), [true, true])
+  assert.equal(view.memory.revision, revision)
+  const unseen = bot.sayQuietly(alex, 'Nothing yet')
+  await bot.edit(unseen, { content: 'Riverside café again' })
+  await bot.settle()
+  assert.ok((await http()).memory.sources.some(source => source.id === unseen))
+  assert.deepEqual(log, [])
+})
+
+test('a collect sent from the app with a wider scope reads the channel back too, but From now on reads nothing earlier', async t => {
+  const trip = await startTrip(t)
+  const { bot, http } = trip
+  const earlier = bot.sayQuietly(ben, 'Nishiki Market, definitely')
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.settle()
+  assert.equal((await http()).memory.sources.length, 0)
+  const anchor = bot.sayQuietly(alex, 'Riverside café on Day 2')
+  const later = bot.sayQuietly(ben, 'Nishiki Market again')
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_message', messageId: anchor } }, 'c2')).statusCode, 200)
+  await bot.settle()
+  assert.deepEqual((await http()).memory.sources.map(source => source.id), [anchor, later])
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'history' } }, 'c3')).statusCode, 200)
+  await bot.settle()
+  assert.deepEqual((await http()).memory.sources.map(source => source.id).sort(), [earlier, anchor, later].sort())
 })

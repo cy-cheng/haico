@@ -81,27 +81,63 @@ export function sourceFromMessage(message: IncomingMessage, memberId: Id): { sou
   return { source, media: [...links.map(url => ({ kind: 'link' as const, url })), ...files] }
 }
 
-type Trips = Pick<TripPort, 'onMessage'>
+// The memory side of a channel message's life after it was posted. `onMessageEdited` and `onMessageDeleted` come from the memory
+// service (`MemoryService.port`); a trip port without them simply does not follow edits and deletions.
+export type MessageLifecycle = {
+  onMessageEdited?(channelId: Id, source: Source, media: Media): Promise<unknown>
+  onMessageDeleted?(channelId: Id, sourceIds: Id[]): Promise<unknown>
+}
+type Trips = Pick<TripPort, 'onMessage'> & MessageLifecycle
 type Cards = { onMention(mention: Mention): Promise<unknown> }
 
 export type MessageOutcome = 'ignored' | 'mention' | 'collected' | 'skipped'
 
+// What a message means to the trip once it is not a mention: offered for collection, followed through an edit, or forgotten when
+// it is deleted. History backfill uses `collect` for old messages, where a mention of the bot is just text and opens no card.
+export function createMessageCollector(deps: { trips: Trips; memberFor: MemberResolver }) {
+  async function prepare(message: IncomingMessage): Promise<{ source: Source; media: Media } | null> {
+    if (message.fromBot) return null
+    const memberId = await deps.memberFor(message.authorId, message.channelId)
+    if (!memberId) return null
+    if (!message.content.trim() && !message.attachments.length) return null
+    return sourceFromMessage(message, memberId)
+  }
+  return {
+    async collect(message: IncomingMessage): Promise<MessageOutcome> {
+      if (message.mentionsBot) return 'ignored'
+      const found = await prepare(message)
+      if (!found) return 'ignored'
+      return (await deps.trips.onMessage(message.channelId, found.source, found.media)) ? 'collected' : 'skipped'
+    },
+    // A message that is now a mention, or empty, or by a bot is not Waymark's to read: it is left as it was.
+    async edited(message: IncomingMessage): Promise<MessageOutcome> {
+      if (message.mentionsBot || !deps.trips.onMessageEdited) return 'ignored'
+      const found = await prepare(message)
+      if (!found) return 'ignored'
+      await deps.trips.onMessageEdited(message.channelId, found.source, found.media)
+      return 'collected'
+    },
+    async deleted(channelId: Id, messageIds: Id[]): Promise<void> {
+      if (messageIds.length) await deps.trips.onMessageDeleted?.(channelId, messageIds)
+    },
+  }
+}
+
 // The gateway's rules: a mention opens #18 and is never collected. Any other human message is offered to the trip, which
 // turns it down unless collection is on and the message is inside the authorised range.
 export function createMessageHandler(deps: { trips: Trips; cards: Cards; memberFor: MemberResolver }) {
+  const collector = createMessageCollector(deps)
   return async function handleMessage(message: IncomingMessage): Promise<MessageOutcome> {
     if (message.fromBot) return 'ignored'
-    const memberId = await deps.memberFor(message.authorId, message.channelId)
-    if (!memberId) return 'ignored'
     if (message.mentionsBot) {
+      const memberId = await deps.memberFor(message.authorId, message.channelId)
+      if (!memberId) return 'ignored'
       await deps.cards.onMention({
         channelId: message.channelId, messageId: message.id, memberId, replyToMessageId: message.replyToMessageId,
         ...(message.guildId ? { guildId: message.guildId } : {}),
       })
       return 'mention'
     }
-    if (!message.content.trim() && !message.attachments.length) return 'ignored'
-    const { source, media } = sourceFromMessage(message, memberId)
-    return (await deps.trips.onMessage(message.channelId, source, media)) ? 'collected' : 'skipped'
+    return collector.collect(message)
   }
 }

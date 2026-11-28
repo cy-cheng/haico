@@ -9,7 +9,8 @@ import type { DiscordStore } from './store.js'
 //   ingest, retry_import  → #11 for a resolved place, #22 for one that needs details (or a redraw of the card it already has)
 //   summarize             → #12 and the direction poll under it, unless a #18 chooser asked and posts it itself
 //   plan.*, answer        → redraws the #19 that waits on the job, which moves it to its proposal and posts #20
-// Every step is safe to repeat: posts are claimed in SQLite first, and card redraws read the committed state.
+// Every step is safe to repeat: posts are claimed in SQLite first and marked posted afterwards (a claim that never got that mark,
+// because the process died in between, is taken over at the next catch-up), and card redraws read the committed state.
 
 export type AnnouncerDeps = {
   trips: Pick<CardTrips, 'view' | 'job'>
@@ -30,6 +31,7 @@ export function createAnnouncer(deps: AnnouncerDeps) {
     if (!store.claimJob(jobId)) return
     try {
       await post()
+      store.markPosted(jobId)
     } catch (error) {
       store.releaseJob(jobId)
       throw error
@@ -65,9 +67,9 @@ export function createAnnouncer(deps: AnnouncerDeps) {
   }
 
   async function announce(event: JobFinished): Promise<void> {
-    // A #18 chooser that asked for this summary posts #12 itself when its job finishes. Claim the job for it, so a restart does
+    // A #18 chooser that asked for this summary posts #12 itself when its job finishes. Mark the job handled for it, so a restart does
     // not post the summary a second time once the chooser has moved on.
-    if (event.kind === 'summarize' && (await store.cards.byJob(event.jobId)).some(binding => binding.kind === 'scope')) store.claimJob(event.jobId)
+    if (event.kind === 'summarize' && (await store.cards.byJob(event.jobId)).some(binding => binding.kind === 'scope')) store.markPosted(event.jobId)
     // Cards that wait on this job (#19, a chooser that is summarizing) redraw first.
     await cards.onJobFinished(event.jobId)
     if (event.status !== 'succeeded') return

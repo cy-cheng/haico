@@ -3,6 +3,7 @@ import type { Actor, Id, TripPort } from '@waymark/contracts'
 import type { ChannelAccess } from '../auth/discord.js'
 import type { WaymarkServer } from '../http/server.js'
 import { TripError } from '../review/service.js'
+import { createReadGuard } from '../trip/read-guard.js'
 import type { CardTrips, ScopeStart } from './ports.js'
 import type { MemberResolver } from './transport.js'
 
@@ -14,8 +15,6 @@ export type BotTrips = CardTrips & Pick<TripPort, 'onMessage'> & {
 }
 
 type ServerTrips = WaymarkServer['trips']
-
-const readableForMs = 30_000
 
 // The Discord user ID is the Waymark member ID (the login stores it that way). Someone who is not a member of the trip bound to
 // the channel is not a Waymark member there; a channel with no trip has nobody to turn away, so #18 can say "create it in the app".
@@ -53,18 +52,7 @@ export function scopeStart(db: DatabaseSync): ScopeStart {
 export function discordTrips(db: DatabaseSync, base: ServerTrips, access: ChannelAccess, now: () => number = Date.now): BotTrips {
   if (!base.onMessage) throw new Error('The trip service has no onMessage. Build the server with the memory service.')
   const channelOf = db.prepare('SELECT channel_id FROM trips WHERE id = ?')
-  const allowed = new Map<string, number>()
-
-  async function mustRead(actor: Actor, channelId: Id, fresh = false): Promise<void> {
-    const key = actor.memberId + '\u0000' + channelId
-    if (!fresh && (allowed.get(key) ?? 0) > now()) return
-    if (!await access.read(actor.memberId, channelId)) {
-      allowed.delete(key)
-      throw new TripError(403, 'FORBIDDEN', 'You need to be able to read this channel to use this trip.')
-    }
-    allowed.set(key, now() + readableForMs)
-    if (allowed.size > 2000) allowed.delete(allowed.keys().next().value!)
-  }
+  const { mustRead } = createReadGuard(access, now)
 
   async function guarded<T>(actor: Actor, tripId: Id, work: () => Promise<T>, fresh = false): Promise<T> {
     // Membership first, so a stranger learns nothing about the channel.
@@ -95,6 +83,9 @@ export function discordTrips(db: DatabaseSync, base: ServerTrips, access: Channe
       return (base.run as (...args: unknown[]) => Promise<unknown>)(actor, tripId, command, key, discordSource)
     },
     onMessage: base.onMessage.bind(base),
+    // A gateway event, not a person's request: there is no one to check, and the memory service only follows messages it collected.
+    onMessageEdited: base.onMessageEdited?.bind(base),
+    onMessageDeleted: base.onMessageDeleted?.bind(base),
   }
   return trips as unknown as BotTrips
 }

@@ -66,6 +66,11 @@ export type JobHandler<P = unknown, M = Record<string, unknown>> = {
   retryDelayMs?(attempt: number): number
   // Milliseconds before an attempt is abandoned as a retryable UPSTREAM_UNAVAILABLE. Default 120 000.
   timeoutMs?: number
+  // Runs synchronously, in the transaction that marks the job failed, when the job ends without the handler cleaning up after
+  // itself: a timeout on the last attempt, a restart while it ran with no attempts left, or any other error. This is where a
+  // module undoes state it set while the job ran (for example a source marked "running"). It must be safe to repeat, since the
+  // handler may already have done the same. A throw is reported through `onError`, never raised.
+  onAbandoned?(event: { db: DatabaseSync; job: JobRecord; error: ApiError['error'] }): void
 }
 
 export class JobFailure extends Error {
@@ -259,10 +264,13 @@ export class JobQueue {
   recover(): { requeued: number; failed: number } {
     return transaction(this.db, () => {
       const at = this.now()
-      const interrupted = this.db.prepare(`SELECT trip_id, id FROM job_queue WHERE status = 'running' AND attempt >= max_attempts`).all()
+      const interrupted = this.db.prepare(`SELECT * FROM job_queue WHERE status = 'running' AND attempt >= max_attempts`).all()
       const failed = this.db.prepare(`UPDATE job_queue SET status = 'failed', error = ?, updated_at = ?
         WHERE status = 'running' AND attempt >= max_attempts`).run(JSON.stringify(failedBecauseInterrupted), at).changes
-      for (const row of interrupted) this.announce(String(row.trip_id), String(row.id), 'failed')
+      for (const row of interrupted) {
+        this.abandoned(rowToRecord(row), failedBecauseInterrupted)
+        this.announce(String(row.trip_id), String(row.id), 'failed')
+      }
       const requeued = this.db.prepare(`UPDATE job_queue SET status = 'queued', run_after = ?, updated_at = ?
         WHERE status = 'running'`).run(at, at).changes
       return { requeued: Number(requeued), failed: Number(failed) }
@@ -400,6 +408,14 @@ export class JobQueue {
       .run(...params as string[], this.now(), record.tripId, record.id, record.attempt).changes > 0
   }
 
+  private abandoned(record: JobRecord, error: ApiError['error']): void {
+    try {
+      this.handlers.get(record.kind)?.onAbandoned?.({ db: this.db, job: record, error })
+    } catch (hookError) {
+      this.onError(hookError, record)
+    }
+  }
+
   private fail(record: JobRecord, handler: JobHandler, error: unknown, signal: AbortSignal): void {
     if (error instanceof JobCancelled || (signal.aborted && signal.reason instanceof JobCancelled)) return
     if (this.stopping && signal.aborted) {
@@ -421,7 +437,9 @@ export class JobQueue {
       this.onError(error, record)
       detail = { code: 'INTERNAL', message: 'The trip server could not complete the job.' }
     }
-    this.settle(record, `status = 'failed', error = ?`, [JSON.stringify(detail)])
+    transaction(this.db, () => {
+      if (this.settle(record, `status = 'failed', error = ?`, [JSON.stringify(detail)])) this.abandoned(record, detail)
+    })
   }
 }
 

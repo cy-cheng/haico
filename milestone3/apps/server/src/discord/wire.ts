@@ -2,8 +2,10 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Client } from 'discord.js'
 import type { ChannelAccess } from '../auth/discord.js'
 import type { ServerConfig } from '../config.js'
-import type { WaymarkServer } from '../http/server.js'
+import type { RunHook, WaymarkServer } from '../http/server.js'
 import type { JobFinished } from '../jobs/queue.js'
+import type { SummaryRange, TripView } from '@waymark/contracts'
+import { compareMessageIds } from '../memory/scope.js'
 import { calendarLinks } from '../trip/calendar-link.js'
 import { startDiscordBot, type DiscordBot } from './bot.js'
 import { createAnnouncer } from './jobs.js'
@@ -21,7 +23,7 @@ export type DiscordConnection = {
 
 export type ConnectOptions = {
   db: DatabaseSync
-  server: Pick<WaymarkServer, 'trips' | 'queue'>
+  server: Pick<WaymarkServer, 'trips' | 'queue'> & Partial<Pick<WaymarkServer, 'runHooks'>>
   config: ServerConfig
   // The same ChannelAccess the server uses to let people create and join trips.
   channelAccess: ChannelAccess
@@ -44,7 +46,7 @@ function eventOf(row: Row): JobFinished {
 }
 
 // Connects the bot to the running server: real ports, persistence, and the job queue's finished-job events. Call it after
-// `buildServer` and before `queue.start()`, so jobs recovered at start are announced too.
+// `buildServer`. It may run before or after `queue.start()`: what finished while the bot was away is announced when it connects.
 export async function connectDiscord(options: ConnectOptions): Promise<DiscordConnection> {
   const { db, server, config } = options
   // Card buttons link to the app and to calendar downloads, and Discord only accepts https links on a button.
@@ -55,7 +57,23 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
   const now = options.now ?? Date.now
   const store = createDiscordStore(db, now)
   const trips = discordTrips(db, server.trips, options.channelAccess, now)
+  const scopeFloor = scopeStart(db)
+  // Where to resume reading a collecting trip's channel: after the newest message already collected, but never before the scope allows.
+  async function activeChannels() {
+    const channels: { channelId: string; since: string | null }[] = []
+    for (const row of db.prepare(`SELECT snapshot FROM trips WHERE json_extract(snapshot, '$.collection') = 'active'`).all()) {
+      const view = JSON.parse(String(row.snapshot)) as TripView
+      let since = await scopeFloor({ memberId: view.trip.creatorId ?? '' }, view)
+      for (const stored of db.prepare('SELECT source_id FROM memory_sources WHERE trip_id = ?').all(view.trip.id)) {
+        const id = String(stored.source_id)
+        if (!since || (compareMessageIds(id, since) ?? -1) > 0) since = id
+      }
+      channels.push({ channelId: view.trip.channelId, since })
+    }
+    return channels
+  }
   const bot = await startDiscordBot({
+    activeChannels,
     trips, appOrigin: config.publicUrl, store: store.cards, reviewStore: store.reviews, memberFor: memberFor(db), scopeStart: scopeStart(db),
     calendarLinks: calendarLinks(db, config),
     token: config.discord.botToken, client: options.client, pollIntervalMs: options.pollIntervalMs, log,
@@ -69,6 +87,19 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
   }
   const unsubscribe = server.queue.onFinished(announce)
 
+  // Commands that read messages from before the bot was looking: a summary range, and a collect that widens the scope. This is
+  // the one place both doors (the app's HTTP API and the bot's buttons) meet.
+  const hooks = server.runHooks
+  const beforeRun: RunHook = async ({ actor, tripId, command }) => {
+    if (command.kind === 'summarize') await bot.readEarlier.forSummary(actor, tripId, command.range as SummaryRange)
+  }
+  const afterRun: RunHook = async ({ actor, tripId, command }) => {
+    const scope = command.scope as { mode?: string } | undefined
+    if (command.kind === 'collect' && scope?.mode && scope.mode !== 'from_now') await bot.readEarlier.afterCollect(actor, tripId)
+  }
+  hooks?.before.add(beforeRun)
+  hooks?.after.add(afterRun)
+
   // Jobs that finished while the bot was away, or whose announcement failed. What was already announced is skipped by the
   // claim in SQLite, and card redraws are idempotent.
   const since = now() - 24 * 60 * 60 * 1000
@@ -78,6 +109,8 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
     ORDER BY updated_at`).all(since, ...watchedKinds, JSON.stringify(store.openJobs()))
   const reconciled = (async () => {
     for (const row of finished) await announce(eventOf(row))
+    // Messages posted in collecting channels while the bot was away.
+    await bot.catchUp().catch(error => log('Waymark could not catch up on missed messages.', error))
   })()
 
   async function idle(): Promise<void> {
@@ -92,6 +125,8 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
     bot, reconciled, idle,
     async close() {
       unsubscribe()
+      hooks?.before.delete(beforeRun)
+      hooks?.after.delete(afterRun)
       await reconciled
       await idle()
       await bot.close()

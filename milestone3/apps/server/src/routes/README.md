@@ -1,6 +1,6 @@
 # Routes (Google Routes API)
 
-`createGoogleRoutes({ fetch, now?, observe? })` implements `RoutesPort.options(fromPlaceId, toPlaceId, departAt, modes)`. It follows `places/`: the server injects a `fetch` that adds `X-Goog-Api-Key` (`withGoogleKey`), the adapter never reads the environment, failures are `ProviderError` (`UPSTREAM_UNAVAILABLE`), each request reports to `observe` as `{provider: 'google_routes', operation: 'compute'}`, and `routes/fixtures.ts` holds replay responses. `routesFromEnv(env)` returns a factory when `GOOGLE_MAPS_API_KEY` is set.
+`createGoogleRoutes({ fetch, now?, observe? })` implements `RoutesPort.options(fromPlaceId, toPlaceId, departAt, modes)`. It follows `places/`: the server injects a `fetch` that adds `X-Goog-Api-Key` (`withGoogleKey`), the adapter never reads the environment, failures are `ProviderError` (`UPSTREAM_UNAVAILABLE`), each request reports to `observe` as `{provider: 'google_routes', operation: 'compute'}`, and `routes/fixtures.ts` holds replay responses. `routesFromEnv(env)` returns a factory when `GOOGLE_MAPS_API_KEY` is set. `apps/server/src/index.ts` passes it to `createRouteService` (`routes/service.ts`), which checks that both stops are in the accepted version, finds their places, calls the adapter and stores the options it returns (`routes/store.ts`, table `route_options`). The planner uses the same adapter for travel times (`planner/travel.ts`). The adapter has only been run against the replay responses in `routes/fixtures.ts`, never against Google.
 
 ## Request
 
@@ -27,7 +27,7 @@
 
 ## Endpoint
 
-`GET /api/v1/trips/{t}/routes?version=N&from=<stopId>&to=<stopId>&modes=rail,bus` (default `rail,bus`), member only. 200 `RouteOption[]`. The departure is the end of the `from` stop in that accepted version. 422 `INVALID_INPUT` for a bad version, stop or mode, 404 for an unknown version, 502 `UPSTREAM_UNAVAILABLE` when Google fails for every mode. Not registered (404) without `GOOGLE_MAPS_API_KEY`.
+`GET /api/v1/trips/{t}/routes?version=N&from=<stopId>&to=<stopId>&modes=rail,bus` (default `rail,bus`), member only, and the member must still be able to read the trip's Discord channel. Modes are `walk`, `rail`, `bus`, `taxi`, `bike` and `drive`. 200 `RouteOption[]`, which is `[]` when either stop has no located place. The departure is the end of the `from` stop in that accepted version. 422 `INVALID_INPUT` for a bad version, mode, unknown stop, the same stop twice or stops on different days, 404 for an unknown version, 502 `UPSTREAM_UNAVAILABLE` when Google fails for every mode. Not registered (404) without `GOOGLE_MAPS_API_KEY`, and `GET /api/v1/capabilities` then says `routes: false`. Choosing one of these options is `plan` with a `choose_route` manual change, which is refused with 422 `UNSUPPORTED_COMMAND` under the same condition.
 
 ## Sources
 
