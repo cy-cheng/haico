@@ -1,37 +1,92 @@
 # C1 provider handoff
 
-The server injects a fetch function for each adapter, and that function adds the credentials. The adapters do not read environment variables or supply credentials. `model/index.ts` exports `createAnthropicModel`, `createWhisperTranscription`, and `ProviderError`. `places/index.ts` exports `createGooglePlaces` with the `searchPlaces` and `facts` methods of `MemoryPort`. Nothing in `apps/server/src/index.ts` or `http/` calls these adapters yet.
+The server injects a fetch function for each adapter, and that function adds the credentials. The adapters never read environment variables and never set credentials. `model/index.ts` exports `createOpenRouterModel`, `generateValidated`, `sumAttempts`, `createWhisperTranscription`, `createAnthropicModel` (kept, no longer the target) and `ProviderError`. `places/index.ts` exports `createGooglePlaces`. Nothing in `apps/server/src/index.ts` or `http/` calls these adapters yet.
 
-## Decision: OpenRouter replaces direct Anthropic calls
+## OpenRouter chat (`openrouter.ts`)
 
-The owner decided on 2026-11-29 that the agent calls low-cost models through OpenRouter, an OpenAI-compatible API at `https://openrouter.ai/api/v1/chat/completions`, for extract, ground, summarize, draft and revise. `createAnthropicModel` and its Anthropic wire format are implemented and tested, but they are no longer the target. The `ModelPort` contract in `packages/contracts/src/index.ts` does not change. `createOpenRouterModel` is planned and does not exist yet.
+`createOpenRouterModel({ fetch, models: { extraction, planning }, maxTokens?, timeoutMs?, referer?, title?, observe? })` implements `ModelPort`. `extract`, `ground` and `summarize` use `models.extraction`. `draft` and `revise` use `models.planning`. The default per-attempt deadline is 60 s (`AbortSignal.timeout`).
 
-| Setting | Proposed variable | Notes |
-|---|---|---|
-| API key | `OPENROUTER_API_KEY` | Added as a bearer header by the injected fetch, never by the adapter |
-| Extract, ground, summarize | `WAYMARK_MODEL_EXTRACTION` | An OpenRouter model ID. Never written in code |
-| Draft, revise | `WAYMARK_MODEL_PLANNING` | Same rule. The adapter selects by `task`, as `createAnthropicModel` does now |
+Request: `POST https://openrouter.ai/api/v1/chat/completions` with a `system` message (the instruction), a `user` message (text part plus one `image_url` part per image, URL or data URI), `max_tokens`, `response_format: {type: "json_schema", json_schema: {name: "waymark_<task>", strict: true, schema}}` and `provider: {require_parameters: true}`. Optional `HTTP-Referer` and `X-OpenRouter-Title` headers. The schema must already be strict-compatible (`additionalProperties: false`, all properties required).
 
-**OpenRouter adapter requirements.**
+Response handling, all mapped to `ProviderError` (`code: "UPSTREAM_UNAVAILABLE"`):
 
-- **Request.** POST the chat completions URL with `model`, a `system` message holding the instruction, a `user` message holding the text and any `image_url` parts, `max_tokens`, and `response_format: {type: "json_schema", json_schema: {name, strict: true, schema}}`. Set `provider: {require_parameters: true}` so OpenRouter routes only to endpoints that support the schema parameters. Optionally send `HTTP-Referer` and `X-Title`. OpenRouter documents structured-output support per endpoint and it can change, so the owner must check each chosen model on openrouter.ai. [Structured outputs](https://openrouter.ai/docs/features/structured-outputs)
-- **Parse.** Read `choices[0].message.content` and parse it as JSON into `unknown`, as the Anthropic adapter does. A non-JSON body, missing content, a `choices[].error` object, `finish_reason: "length"` or a refusal throws `ProviderError` with `code: 'UPSTREAM_UNAVAILABLE'` and a diagnostic `reason`.
-- **Validate every response.** Models that ignore `strict` return plausible but wrong JSON. C2 (extract, ground, summarize) and D1 (draft, revise) must validate each result against its schema and check that every source, candidate and stop ID exists in the input. The response-healing plugin may be enabled to reduce malformed JSON, but it never replaces this validation.
-- **Bounded repair.** One shared wrapper in `model/` calls `generate`, runs the caller's validator, and on failure makes exactly one more call that appends the validation errors to the user text. A second failure throws `UPSTREAM_UNAVAILABLE` with reason `invalid_response`. Transport, timeout, HTTP 429 and 5xx failures get at most one retry. No attempt exceeds the per-request timeout, and a failed job writes no partial memory or proposal.
-- **Failure surface.** A job that exhausts these attempts ends `failed` with `error.code = "UPSTREAM_UNAVAILABLE"` and the reason. The `UPSTREAM_UNAVAILABLE` and `MEDIA_UNAVAILABLE` classes already match `ProviderError` in `provider.ts`.
-- **Cost and usage.** Each attempt reports through `observe` with provider, operation, requested and returned model, duration, HTTP status and usage. OpenRouter returns `usage.prompt_tokens`, `completion_tokens`, `prompt_tokens_details.cached_tokens` and an optional `usage.cost` in credits. Today `Usage` in `provider.ts` uses Anthropic names (`cacheReadInputTokens`, `cacheCreationInputTokens`) and `ProviderOperation` has `provider: 'anthropic'`. Planned: add `'openrouter'` and a provider-neutral `Usage` with `inputTokens`, `outputTokens`, `cachedInputTokens`, `audioSeconds` and `costUsd`. Persist one row per attempt (trip, job, operation, model, usage, cost) so the sum per trip can be compared with the plan's US$2. When the provider reports no cost, record tokens only and mark the cost unknown. Never invent a price.
+| Condition | `reason` |
+|---|---|
+| Fetch rejects, deadline passes | `transport`, `timeout` |
+| Non-2xx status | `http` with `httpStatus` |
+| `error` at the top level or on `choices[0]` of an HTTP 200 body | `http` with `httpStatus` set to `error.code` |
+| `finish_reason: "content_filter"` or non-empty `message.refusal` | `refused` |
+| `finish_reason: "length"` or `"error"` | `incomplete` |
+| No choices, `tool_calls`, null content, content that is not JSON | `invalid_response` |
 
-- **Model (existing Anthropic adapter, to be replaced).** Use `models.extraction` for extract, ground, and summarize, and `models.planning` for draft and revise. The adapter puts the instruction in the system prompt and the supplied text and images in the user message. It parses the returned JSON as `unknown`, so C2 and D1 still own schema and source ID validation. The OpenRouter adapter follows the same shape. [Claude Messages](https://platform.claude.com/docs/en/api/messages/create) and [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs).
-- **Transcription.** Pass authorized audio bytes and the original source ID, not a media URL. Media retrieval belongs to the caller. The adapter uploads multipart audio to the Whisper-compatible file transcription endpoint and preserves the source ID. Empty bytes, unsupported containers, and blank transcripts use `MEDIA_UNAVAILABLE` with different reasons. The model is configurable, but the endpoint is not: `TRANSCRIPTIONS_URL` in `whisper.ts` is the fixed OpenAI address, so the adapter needs a URL option before it can use another provider. [File transcription](https://developers.openai.com/api/docs/guides/speech-to-text).
-- **Transcription provider (open decision).** OpenRouter's published OpenAPI document (`https://openrouter.ai/openapi.yaml`) lists `POST /api/v1/audio/transcriptions`. It accepts an OpenAI-style multipart `file` up to 25 MB, a required `model` such as `openai/whisper-large-v3` and `response_format: json`, and returns `{text, usage}` with `usage.seconds` and `usage.cost`. That matches what `createWhisperTranscription` sends. Its request flow and pricing were read from the specification only and have not been run. The owner must choose between OpenRouter's endpoint and OpenAI's own. Either way the adapter keeps its own URL, key and model settings, separate from the chat model.
-- **Places.** Search preserves separate Google IDs for identically named businesses. `facts` returns ISO UTC intervals clipped to the requested trip-local date. `[]` means the dated hours confirm no opening interval. `null` means the hours or place timezone are missing, the period cannot be interpreted, or Google’s seven-day window does not cover the whole requested date. A regular weekly schedule is not substituted for missing date-specific hours. [Text Search](https://developers.google.com/maps/documentation/places/web-service/text-search) and [Place details](https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places).
+The adapter returns the parsed JSON as `unknown`. Callers still validate schema and source IDs.
 
-Transport, HTTP, and invalid-response failures throw `ProviderError` with `code: 'UPSTREAM_UNAVAILABLE'` and a diagnostic `reason`. Unreadable media uses `MEDIA_UNAVAILABLE`, which has no HTTP mapping in the plan's error table yet. An optional `observe` callback receives timing, status, the requested/returned model where available, and token or audio duration usage where returned. It does not receive request text, audio, headers, or raw error bodies.
+### Usage and cost
+
+OpenRouter always returns `usage` on non-streaming responses. The `usage: {include: true}` request option is deprecated and does nothing, so the adapter does not send it. Mapped into the provider-neutral `Usage` (`provider.ts`): `prompt_tokens` to `inputTokens`, `completion_tokens` to `outputTokens`, `prompt_tokens_details.cached_tokens` to `cachedInputTokens`, `prompt_tokens_details.cache_write_tokens` to `cacheWriteInputTokens`, `cost` to `costUsd`. The docs call `cost` "credits" without stating a dollar rate. The code treats one credit as one US dollar and never estimates a cost: `costUsd` stays undefined when the provider sends none. The usage of a failed attempt (refusal, bad JSON) is still observed.
+
+`sumAttempts(attempts: readonly ProviderAttempt[]): UsageTotals` is a pure function. Filter the persisted rows of one trip (and one `provider`, so chat, transcription and Places stay apart), then sum:
+
+```ts
+type UsageTotals = { attempts; failedAttempts; inputTokens; outputTokens; cachedInputTokens;
+  cacheWriteInputTokens; audioSeconds; costUsd; costUnknownAttempts }
+```
+
+`costUnknownAttempts` counts attempts that got HTTP 200 but no cost. When it is above 0, `costUsd` is a lower bound. A persisted row per attempt needs: trip, job, `provider`, `operation`, `requestedModel`, `model`, `httpStatus`, `status`, `reason`, `durationMs`, and the `Usage` fields.
+
+### Validate and repair (`repair.ts`)
+
+```ts
+generateValidated<T>({ model: ModelPort, input, validate: (output: unknown) => {ok: true, value: T} | {ok: false, errors: string[]},
+  retryDelayMs = 1000, sleep?, provider = 'openrouter' }): Promise<{ value: T; repairs: 0 | 1; retries: 0 | 1 }>
+```
+
+- A validation failure, or model output that is not JSON, gets one repair call. It sends the original text plus the previous answer (first 4000 characters) and the error list.
+- A timeout, transport failure, HTTP 408, 429 or 5xx gets one retry in total for the whole call, after `retryDelayMs`.
+- That caps a call at three model requests. Refusals, `incomplete` and other 4xx are not retried.
+- A second validation failure throws `ProviderError(provider, 'invalid_response')`. Every other failure rethrows the adapter's `ProviderError`. Nothing partial is returned, so a failing job has nothing to write.
+
+C2 and D1 pass their own validator. It must also check that source, candidate and stop IDs exist in the input.
+
+## Transcription (`whisper.ts`)
+
+`createWhisperTranscription({ fetch, model, url?, observe? })`. `url` defaults to `OPENROUTER_TRANSCRIPTIONS_URL` (`https://openrouter.ai/api/v1/audio/transcriptions`). Pass `OPENAI_TRANSCRIPTIONS_URL` and an OpenAI model such as `whisper-1` for OpenAI. The adapter sends the OpenAI-style multipart form (`file`, `model`, `response_format=json`), which OpenRouter documents as accepted. It reads `usage.seconds`, `usage.input_tokens`, `usage.output_tokens` and `usage.cost` (USD per the OpenAPI schema). The key comes from the injected fetch.
+
+## Environment variables
+
+The server reads these and passes them in. The adapters do not.
+
+| Variable | Used for |
+|---|---|
+| `OPENROUTER_API_KEY` | Bearer header added by the injected chat fetch |
+| `WAYMARK_MODEL_EXTRACTION` | `models.extraction` (extract, ground, summarize) |
+| `WAYMARK_MODEL_PLANNING` | `models.planning` (draft, revise) |
+| Transcription URL, key and model | `url`, the injected transcription fetch, `model`. Names are not fixed yet. They are separate from the chat settings because the key and provider may differ |
+
+No model name is written in code or docs. `fixtureModels` and `openRouterFixtureModels` in `fixtures.ts` are replay-only placeholders.
+
+## Sources
+
+- Structured outputs (`response_format`, `strict`, `require_parameters`): https://openrouter.ai/docs/features/structured-outputs
+- Provider routing (`provider.require_parameters` nesting): https://openrouter.ai/docs/features/provider-routing
+- Usage accounting (`usage` fields, `cost`, `include` deprecated): https://openrouter.ai/docs/guides/administration/usage-accounting
+- Errors (status codes, errors inside a 200, `finish_reason`, refusals): https://openrouter.ai/docs/api-reference/errors
+- API overview (response types, `image_url` parts, attribution headers): https://openrouter.ai/docs/api-reference/overview
+- OpenAPI document (`ChatUsage`, `ChatFinishReasonEnum`, `POST /api/v1/audio/transcriptions`, `STTUsage`): https://openrouter.ai/openapi.yaml
+- Anthropic adapter: https://platform.claude.com/docs/en/api/messages/create
+
+These were read, not run. No live call has been made. Whether a chosen model supports strict structured output is per endpoint and must be checked on its openrouter.ai model page.
+
+## Places
+
+Search preserves separate Google IDs for identically named businesses. `facts` returns ISO UTC intervals clipped to the requested trip-local date. `[]` means the dated hours confirm no opening interval. `null` means the hours or place timezone are missing, the period cannot be interpreted, or Google's seven-day window does not cover the whole requested date. A regular weekly schedule is not substituted for missing date-specific hours. [Text Search](https://developers.google.com/maps/documentation/places/web-service/text-search) and [Place details](https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places).
+
+Transport, HTTP and invalid-response failures use `ProviderError` with `code: 'UPSTREAM_UNAVAILABLE'`. Unreadable media uses `MEDIA_UNAVAILABLE`, which has no HTTP mapping in the plan's error table yet. The `observe` callback receives timing, status, requested and returned model, and usage. It never receives request text, audio, headers or raw error bodies.
 
 ## Offline replay
 
-Inject `replayFetch(...steps)` from `model/fixtures.ts` and use the raw, synthetic responses from either fixture file. The replay checks request order, URL, and method and never falls back to a live service. Use `placesFixtureNow` for the November 2026 schedules. The sample identifiers, times, and usage values are not live results or cost measurements.
+Inject `replayFetch(...steps)` from `model/fixtures.ts`. It checks request order, URL and method and never reaches a live service. OpenRouter fixtures: `openRouterNishikiExtraction` (success with cost), `openRouterInvalidMentions` then `openRouterRepairedMentions`, `openRouterRefusal`, `openRouterRateLimited`, `openRouterNoCost`, `openRouterTranscript`. The sample values are synthetic, not live results or cost measurements. Use `placesFixtureNow` for the November 2026 Places schedules.
 
 ```sh
-node --import tsx --test apps/server/src/model/providers.test.ts apps/server/src/places/places.test.ts
+node --import tsx --test apps/server/src/model/openrouter.test.ts apps/server/src/model/providers.test.ts apps/server/src/places/places.test.ts
 ```

@@ -2,11 +2,19 @@ import type { TranscriptionPort } from '@waymark/contracts'
 import { fetchProviderJson, nonNegativeNumber, ProviderError, providerAttempt, record } from './provider.js'
 import type { ObserveProvider, ProviderFetch } from './provider.js'
 
-export const TRANSCRIPTIONS_URL = 'https://api.openai.com/v1/audio/transcriptions'
+export const OPENROUTER_TRANSCRIPTIONS_URL = 'https://openrouter.ai/api/v1/audio/transcriptions'
+export const OPENAI_TRANSCRIPTIONS_URL = 'https://api.openai.com/v1/audio/transcriptions'
+/** The default target, kept under its original name for existing importers. */
+export const TRANSCRIPTIONS_URL = OPENROUTER_TRANSCRIPTIONS_URL
 
-export function createWhisperTranscription({ fetch, model, observe }: {
+/**
+ * Posts an OpenAI-style multipart upload to `url`, which defaults to OpenRouter. Pass `OPENAI_TRANSCRIPTIONS_URL`
+ * (and an OpenAI model such as `whisper-1`) to use OpenAI directly. The model ID and URL come from the server.
+ */
+export function createWhisperTranscription({ fetch, model, url = TRANSCRIPTIONS_URL, observe }: {
   fetch: ProviderFetch
   model: string
+  url?: string
   observe?: ObserveProvider
 }): TranscriptionPort {
   return {
@@ -21,7 +29,7 @@ export function createWhisperTranscription({ fetch, model, observe }: {
           form.set('file', new Blob([new Uint8Array(audio)]), `audio.${extension}`)
           form.set('model', model)
           form.set('response_format', 'json')
-          const payload = record(await fetchProviderJson('whisper', fetch, TRANSCRIPTIONS_URL, {
+          const payload = record(await fetchProviderJson('whisper', fetch, url, {
             method: 'POST', body: form,
           }, details))
 
@@ -32,6 +40,7 @@ export function createWhisperTranscription({ fetch, model, observe }: {
             audioSeconds: seconds,
             inputTokens: nonNegativeNumber(usage?.input_tokens),
             outputTokens: nonNegativeNumber(usage?.output_tokens),
+            costUsd: nonNegativeNumber(usage?.cost),
           }
 
           if (typeof payload?.text !== 'string') throw new ProviderError('whisper', 'invalid_response')

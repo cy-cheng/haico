@@ -1,7 +1,8 @@
 import type { DraftResult } from '@waymark/contracts'
 import { ANTHROPIC_MESSAGES_URL } from './anthropic.js'
+import { OPENROUTER_CHAT_URL } from './openrouter.js'
 import type { ProviderFetch } from './provider.js'
-import { TRANSCRIPTIONS_URL } from './whisper.js'
+import { OPENAI_TRANSCRIPTIONS_URL, TRANSCRIPTIONS_URL } from './whisper.js'
 
 export type ReplayStep = { url: string; method: string; body: unknown; status?: number }
 
@@ -32,9 +33,63 @@ export function replayAnthropic(body: unknown, status?: number): ReplayStep {
   return { url: ANTHROPIC_MESSAGES_URL, method: 'POST', body, status }
 }
 
-export function replayWhisper(body: unknown, status?: number): ReplayStep {
-  return { url: TRANSCRIPTIONS_URL, method: 'POST', body, status }
+export function replayWhisper(body: unknown, status?: number, url = TRANSCRIPTIONS_URL): ReplayStep {
+  return { url, method: 'POST', body, status }
 }
+
+// OpenRouter chat. These are placeholder IDs for replay only, not recommendations or real model names.
+export const openRouterFixtureModels = { extraction: 'fixture/extraction-model', planning: 'fixture/planning-model' }
+
+export function openRouterReply(model: string, output: unknown, usage: Record<string, unknown> = openRouterUsage) {
+  return {
+    id: 'gen-waymark-fixture', object: 'chat.completion', created: 1_790_000_000, model,
+    choices: [{ index: 0, finish_reason: 'stop', native_finish_reason: 'stop',
+      message: { role: 'assistant', content: JSON.stringify(output), refusal: null } }],
+    usage,
+  }
+}
+
+export const openRouterUsage = {
+  prompt_tokens: 210, completion_tokens: 48, total_tokens: 258,
+  prompt_tokens_details: { cached_tokens: 64 }, cost: 0.000312, is_byok: false,
+}
+
+export function replayOpenRouter(body: unknown, status?: number): ReplayStep {
+  return { url: OPENROUTER_CHAT_URL, method: 'POST', body, status }
+}
+
+const nishikiMentions = { mentions: [{ label: 'Nishiki Market', city: 'Kyoto', sourceIds: ['m1', 'ky1'] }] }
+const returnedModel = 'fixture/extraction-model-20261101'
+
+/** Valid structured output, with the cost the provider reported in `usage.cost`. */
+export const openRouterNishikiExtraction = replayOpenRouter(openRouterReply(returnedModel, nishikiMentions))
+
+/** Plausible JSON that violates the schema (a string where an array of source IDs is required). */
+export const openRouterInvalidMentions = replayOpenRouter(openRouterReply(returnedModel,
+  { mentions: [{ label: 'Nishiki Market', city: 'Kyoto', sourceIds: 'm1' }] },
+  { prompt_tokens: 210, completion_tokens: 30, total_tokens: 240, cost: 0.0002 }))
+
+export const openRouterRepairedMentions = replayOpenRouter(openRouterReply(returnedModel, nishikiMentions,
+  { prompt_tokens: 330, completion_tokens: 48, total_tokens: 378, cost: 0.00041 }))
+
+export const openRouterRefusal = replayOpenRouter({
+  id: 'gen-waymark-fixture', object: 'chat.completion', model: returnedModel,
+  choices: [{ index: 0, finish_reason: 'content_filter',
+    message: { role: 'assistant', content: null, refusal: 'I cannot help with that.' } }],
+  usage: { prompt_tokens: 210, completion_tokens: 6, total_tokens: 216, cost: 0.00005 },
+})
+
+export const openRouterRateLimited = replayOpenRouter({ error: { code: 429, message: 'Rate limit exceeded' } }, 429)
+
+/** Usage without a cost, as a provider that does not report one would return it. */
+export const openRouterNoCost = replayOpenRouter(openRouterReply(returnedModel, nishikiMentions,
+  { prompt_tokens: 210, completion_tokens: 48, total_tokens: 258 }))
+
+export const openRouterTranscript = replayWhisper({ text: ' 錦市場でお昼を食べよう。 ',
+  usage: { seconds: 2, input_tokens: 83, output_tokens: 30, total_tokens: 113, cost: 0.000508 } })
+
+export const openAiTranscript = replayWhisper({ text: ' 錦市場でお昼を食べよう。 ', usage: { type: 'duration', seconds: 2 } },
+  undefined, OPENAI_TRANSCRIPTIONS_URL)
 
 // Synthetic wire responses. The text and source IDs match the milestone scenarios, not live recordings.
 export const nishikiExtraction = replayAnthropic(anthropicReply('claude-haiku-4-5-20251001', {

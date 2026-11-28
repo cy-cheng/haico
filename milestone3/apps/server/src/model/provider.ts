@@ -1,17 +1,31 @@
 export type ProviderFetch = (url: string, init: RequestInit) => Promise<Response>
 
-type ProviderOperation =
-  | { provider: 'anthropic'; operation: 'extract' | 'ground' | 'summarize' | 'draft' | 'revise'; requestedModel: string }
+export type ModelOperation = 'extract' | 'ground' | 'summarize' | 'draft' | 'revise'
+
+export type ProviderOperation =
+  | { provider: 'openrouter' | 'anthropic'; operation: ModelOperation; requestedModel: string }
   | { provider: 'whisper'; operation: 'transcribe'; requestedModel: string; sourceId: string }
   | { provider: 'google_places'; operation: 'search' | 'facts' }
 
-type Failure = 'transport' | 'timeout' | 'http' | 'invalid_response' | 'refused' | 'incomplete'
+export type Failure = 'transport' | 'timeout' | 'http' | 'invalid_response' | 'refused' | 'incomplete'
   | 'missing_audio' | 'unsupported_audio' | 'no_speech'
 
-type Usage = { inputTokens?: number; outputTokens?: number; cacheReadInputTokens?: number;
-  cacheCreationInputTokens?: number; audioSeconds?: number }
+/**
+ * Provider-neutral usage for one attempt. A field is left undefined when the provider did not report it.
+ * `costUsd` is only ever copied from the provider's own report, never estimated from a price list.
+ */
+export type Usage = {
+  inputTokens?: number
+  outputTokens?: number
+  /** Prompt tokens served from the provider's cache (Anthropic cache_read, OpenRouter cached_tokens). */
+  cachedInputTokens?: number
+  /** Prompt tokens written to the cache (Anthropic cache_creation, OpenRouter cache_write_tokens). */
+  cacheWriteInputTokens?: number
+  audioSeconds?: number
+  costUsd?: number
+}
 
-type AttemptDetails = { httpStatus?: number; model?: string; usage?: Usage }
+export type AttemptDetails = { httpStatus?: number; model?: string; usage?: Usage }
 
 export type ProviderAttempt = ProviderOperation & AttemptDetails & { durationMs: number } &
   ({ status: 'ok' } | { status: 'failed'; reason: Failure })
@@ -100,4 +114,42 @@ export async function fetchProviderJson(
     const timedOut = error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
     throw new ProviderError(provider, timedOut ? 'timeout' : 'invalid_response', response.status)
   }
+}
+
+export type UsageTotals = {
+  attempts: number
+  failedAttempts: number
+  inputTokens: number
+  outputTokens: number
+  cachedInputTokens: number
+  cacheWriteInputTokens: number
+  audioSeconds: number
+  /** Sum of the costs the providers reported. Never includes a guess for attempts without a reported cost. */
+  costUsd: number
+  /** Attempts that reached the provider (HTTP 200) but reported no cost. When above 0, `costUsd` is a lower bound. */
+  costUnknownAttempts: number
+}
+
+/**
+ * Sums observed attempts, for example every attempt recorded for one trip. Filter by `provider` first to keep
+ * OpenRouter, transcription and Places apart.
+ */
+export function sumAttempts(attempts: readonly ProviderAttempt[]): UsageTotals {
+  const totals: UsageTotals = {
+    attempts: 0, failedAttempts: 0, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0,
+    cacheWriteInputTokens: 0, audioSeconds: 0, costUsd: 0, costUnknownAttempts: 0,
+  }
+  for (const attempt of attempts) {
+    totals.attempts++
+    if (attempt.status === 'failed') totals.failedAttempts++
+    const usage = attempt.usage
+    totals.inputTokens += usage?.inputTokens ?? 0
+    totals.outputTokens += usage?.outputTokens ?? 0
+    totals.cachedInputTokens += usage?.cachedInputTokens ?? 0
+    totals.cacheWriteInputTokens += usage?.cacheWriteInputTokens ?? 0
+    totals.audioSeconds += usage?.audioSeconds ?? 0
+    if (usage?.costUsd !== undefined) totals.costUsd += usage.costUsd
+    else if (attempt.httpStatus === 200) totals.costUnknownAttempts++
+  }
+  return totals
 }

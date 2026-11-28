@@ -35,8 +35,8 @@ export function createAnthropicModel({ fetch, models, maxTokens = 4096, observe 
           if (usage) details.usage = {
             inputTokens: nonNegativeNumber(usage.input_tokens),
             outputTokens: nonNegativeNumber(usage.output_tokens),
-            cacheReadInputTokens: nonNegativeNumber(usage.cache_read_input_tokens),
-            cacheCreationInputTokens: nonNegativeNumber(usage.cache_creation_input_tokens),
+            cachedInputTokens: nonNegativeNumber(usage.cache_read_input_tokens),
+            cacheWriteInputTokens: nonNegativeNumber(usage.cache_creation_input_tokens),
           }
 
           return parseMessage(payload)

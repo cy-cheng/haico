@@ -1,4 +1,10 @@
 export { createAnthropicModel } from './anthropic.js'
-export { createWhisperTranscription } from './whisper.js'
-export { ProviderError } from './provider.js'
-export type { ObserveProvider, ProviderAttempt, ProviderFetch } from './provider.js'
+export { createOpenRouterModel, OPENROUTER_CHAT_URL } from './openrouter.js'
+export { generateValidated } from './repair.js'
+export type { GenerateInput, ValidatedResult, Validation, Validator } from './repair.js'
+export { createWhisperTranscription, OPENAI_TRANSCRIPTIONS_URL, OPENROUTER_TRANSCRIPTIONS_URL } from './whisper.js'
+export { ProviderError, sumAttempts } from './provider.js'
+export type {
+  AttemptDetails, Failure, ModelOperation, ObserveProvider, ProviderAttempt, ProviderFetch, ProviderOperation, Usage,
+  UsageTotals,
+} from './provider.js'
