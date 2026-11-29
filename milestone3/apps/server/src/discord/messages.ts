@@ -1,6 +1,8 @@
 import type { Id, ScopedSource, Source, TripPort } from '@waymark/contracts'
 import type { Mention } from './card-adapter.js'
 import type { MemberResolver } from './transport.js'
+import { isMapsLink } from '../links/maps.js'
+import type { EmbedText, LinkMedia } from '../links/preview.js'
 
 // A channel message reduced to what Waymark reads. The gateway builds it from a discord.js Message (see bot.ts), so the
 // rules below run without Discord.
@@ -19,7 +21,8 @@ export type IncomingMessage = {
   replyToMessageId: Id | null
   attachments: { url: string; contentType?: string | null }[]
   // Link previews Discord has already attached. A message usually arrives before its preview does.
-  embeds: { url?: string | null; author?: string | null; thumbnailUrl?: string | null }[]
+  // `title`, `description` and `siteName` are what the preview says about the page, and are read as untrusted text.
+  embeds: { url?: string | null; author?: string | null; thumbnailUrl?: string | null; title?: string | null; description?: string | null; siteName?: string | null }[]
 }
 
 type Media = ScopedSource['media']
@@ -38,6 +41,7 @@ const platforms: Platform[] = [
 ]
 
 function platformOf(link: string): string | null {
+  if (isMapsLink(link)) return 'Google Maps'
   let url: URL
   try {
     url = new URL(link)
@@ -63,6 +67,20 @@ export function linksIn(text: string): string[] {
   return [...found]
 }
 
+const squeeze = (value: string | null | undefined, max: number): string | undefined => {
+  const text = (value ?? '').replace(/\s+/g, ' ').trim()
+  return text ? text.slice(0, max) : undefined
+}
+
+// What Discord's preview says about one link. Only text goes in: it is stored server-side with the link, never shown to the app.
+function embedText(message: IncomingMessage, link: string): EmbedText {
+  const embed = message.embeds.find(item => item.url && linksIn(item.url)[0] === link && (item.title || item.description))
+  const title = squeeze(embed?.title, 300)
+  const description = squeeze(embed?.description, 1000)
+  const siteName = squeeze(embed?.siteName, 80)
+  return { ...(title ? { title } : {}), ...(description ? { description } : {}), ...(siteName ? { siteName } : {}) }
+}
+
 // `memberId` is the author as a trip member. `origin: 'discord'` and the jump link let the app show where a share came from.
 export function sourceFromMessage(message: IncomingMessage, memberId: Id): { source: Source; media: Media } {
   const links = linksIn(message.content)
@@ -78,7 +96,8 @@ export function sourceFromMessage(message: IncomingMessage, memberId: Id): { sou
     const kind = file.contentType?.split('/')[0]
     return kind === 'image' || kind === 'video' || kind === 'audio' ? [{ kind, url: file.url }] : []
   })
-  return { source, media: [...links.map(url => ({ kind: 'link' as const, url })), ...files] }
+  const linkMedia: LinkMedia[] = links.map(url => ({ kind: 'link' as const, url, ...embedText(message, url) }))
+  return { source, media: [...linkMedia, ...files] }
 }
 
 // The memory side of a channel message's life after it was posted. `onMessageEdited` and `onMessageDeleted` come from the memory

@@ -11,6 +11,8 @@ const requestTimeoutMs = 10_000
 // All of these are Text Search Pro fields: `primaryType` and `types` sit in the same SKU as displayName, formattedAddress, addressComponents
 // and location, so asking for them does not move a search into a more expensive tier (opening hours, rating and the like would: Enterprise).
 const searchFields = 'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location,places.primaryType,places.types'
+// The same fields as one result of a text search, for Place Details by ID (same Pro tier, no `places.` prefix).
+const detailFields = 'id,displayName,formattedAddress,addressComponents,location,primaryType,types'
 const factsFields = 'id,timeZone,businessStatus,currentOpeningHours.periods'
 // Which address component names the city, in order of preference. Google's levels mean different things in different countries:
 // in Taiwan level 1 is the city or county ("Taipei City", "New Taipei City"), while level 3 is a village or a district, so level 3 would
@@ -21,24 +23,55 @@ const cityTypesByCountry: Record<string, string[]> = {
   TW: ['administrative_area_level_1', 'administrative_area_level_2', 'locality'],
 }
 
-type PlacesPort = Pick<MemoryPort, 'searchPlaces' | 'facts'>
+export type GooglePlaces = Pick<MemoryPort, 'searchPlaces' | 'facts'> & {
+  /** One place by its Google place ID, or null when Google does not know it. */
+  getPlace(placeId: string): Promise<Place | null>
+  /** A text search whose results are biased to a circle around a point (a place a link pointed at). */
+  searchNear(tripId: string, query: string, near: { lat: number; lng: number }, radiusMeters?: number): Promise<Place[]>
+}
 
 export function createGooglePlaces({ fetch, now = () => new Date(), observe }: {
   fetch: ProviderFetch
   now?: () => Date
   observe?: ObserveProvider
-}): PlacesPort {
+}): GooglePlaces {
+  async function textSearch(query: string, bias?: { lat: number; lng: number; radius: number }): Promise<Place[]> {
+    const textQuery = query.trim()
+    if (!textQuery) return []
+    return providerAttempt({ provider: 'google_places', operation: 'search' }, observe, async (details) => {
+      const result = await fetchProviderJson('google_places', fetch, `${PLACES_BASE_URL}:searchText`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-fieldmask': searchFields },
+        body: JSON.stringify({
+          textQuery,
+          ...(bias && { locationBias: { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: bias.radius } } }),
+        }),
+        signal: AbortSignal.timeout(requestTimeoutMs),
+      }, details)
+      return parsePlaces(result)
+    })
+  }
+
   return {
-    async searchPlaces(_tripId, query) {
-      const textQuery = query.trim()
-      if (!textQuery) return []
+    searchPlaces: (_tripId, query) => textSearch(query),
+
+    searchNear: (_tripId, query, near, radiusMeters = 500) => textSearch(query, { ...near, radius: Math.min(Math.max(radiusMeters, 1), 50_000) }),
+
+    async getPlace(placeId) {
+      if (!/^[\w-]{10,}$/.test(placeId)) return null
       return providerAttempt({ provider: 'google_places', operation: 'search' }, observe, async (details) => {
-        const result = await fetchProviderJson('google_places', fetch, `${PLACES_BASE_URL}:searchText`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-goog-fieldmask': searchFields },
-          body: JSON.stringify({ textQuery }), signal: AbortSignal.timeout(requestTimeoutMs),
-        }, details)
-        return parsePlaces(result)
+        try {
+          const payload = await fetchProviderJson('google_places', fetch, `${PLACES_BASE_URL}/${encodeURIComponent(placeId)}`, {
+            method: 'GET', headers: { 'x-goog-fieldmask': detailFields }, signal: AbortSignal.timeout(requestTimeoutMs),
+          }, details)
+          const place = parsePlace(payload)
+          if (!place) throw new ProviderError('google_places', 'invalid_response')
+          return place
+        } catch (error) {
+          // An ID Google no longer knows (or one that was never an ID) is "no such place", not an outage.
+          if (error instanceof ProviderError && error.httpStatus !== undefined && [400, 404].includes(error.httpStatus)) return null
+          throw error
+        }
       })
     },
 

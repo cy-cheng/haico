@@ -40,6 +40,32 @@ test('a shared Reel becomes a Discord Source with the post, the jump link and it
   assert.equal(sourceFromMessage(incoming({ content: 'no links here' }), 'mia').source.sharedPost, undefined)
 })
 
+test('Discord\'s preview text is kept with its link, and a Google Maps link is a shared post of its own', () => {
+  const maps = 'https://maps.app.goo.gl/AbC123xyz'
+  const reel = 'https://www.instagram.com/reel/C9x2kQ/'
+  const { source, media } = sourceFromMessage(incoming({
+    content: `${maps} then ${reel} and https://www.google.com/search?q=ramen`,
+    embeds: [
+      { url: reel, author: 'taipei.eats', title: '  Night   market\ncrawl ', description: 'x'.repeat(2000), siteName: 'Instagram' },
+      { url: maps, title: null, description: null }, { title: 'No URL, no link', url: null },
+    ],
+  }), 'mia')
+  assert.equal(source.sharedPost?.platform, 'Google Maps')
+  assert.equal(source.sharedPost?.url, maps)
+  assert.deepEqual(media[0], { kind: 'link', url: maps })
+  assert.deepEqual(media[1], { kind: 'link', url: reel, title: 'Night market crawl', description: 'x'.repeat(1000), siteName: 'Instagram' })
+  assert.deepEqual(media[2], { kind: 'link', url: 'https://www.google.com/search?q=ramen' })
+  for (const link of ['https://www.google.com/maps/place/Taipei+101/@25.03,121.56,17z', 'https://goo.gl/maps/xyz', 'https://g.co/kgs/abc']) {
+    assert.equal(sourceFromMessage(incoming({ content: link }), 'mia').source.sharedPost?.platform, 'Google Maps', link)
+  }
+  assert.equal(sourceFromMessage(incoming({ content: 'https://www.google.com/search?q=ramen' }), 'mia').source.sharedPost, undefined)
+  const raw = toIncoming({
+    id: '1', channelId, guildId, content: 'x', createdTimestamp: 1, url: 'u', system: false, author: { id: 'mia', bot: false }, reference: null, attachments: new Map(),
+    embeds: [{ url: reel, title: 'T', description: 'D', provider: { name: 'Instagram' }, author: { name: 'a' }, thumbnail: null }],
+  } as never, botId)
+  assert.deepEqual(raw.embeds, [{ url: reel, author: 'a', thumbnailUrl: null, title: 'T', description: 'D', siteName: 'Instagram' }])
+})
+
 test('a mention opens #18 and is not collected, other human messages go to the trip, bots and strangers are ignored', async () => {
   const trips = fakeTrips(demoView())
   const sent = fakeTransport()

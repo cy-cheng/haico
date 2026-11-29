@@ -2,9 +2,12 @@ import type { MemoryPort, ModelPort, TranscriptionPort } from '@waymark/contract
 import { createOpenRouterModel } from '../model/openrouter.js'
 import { createWhisperTranscription, OPENROUTER_TRANSCRIPTIONS_URL } from '../model/whisper.js'
 import type { ObserveProvider, ProviderFetch } from '../model/provider.js'
-import { createGooglePlaces } from '../places/index.js'
+import { createGooglePlaces, type GooglePlaces } from '../places/index.js'
+import { createLinkFetcher, type LinkFetcher } from '../links/fetch.js'
 
-type PlacesPort = Pick<MemoryPort, 'searchPlaces' | 'facts'>
+// `getPlace` and `searchNear` are what reading a Google Maps link needs. A places adapter without them still imports messages; its
+// Maps links are then looked up by name alone.
+type PlacesPort = Pick<MemoryPort, 'searchPlaces' | 'facts'> & Partial<Pick<GooglePlaces, 'getPlace' | 'searchNear'>>
 
 /**
  * The outside services the memory module calls. Each is a factory taking the job's `observe` callback, so the adapter built
@@ -16,6 +19,9 @@ export type MemoryAdapters = {
   transcription?: (observe: ObserveProvider) => TranscriptionPort
   // Downloads the bytes of an audio attachment. Without it, audio is not transcribed.
   media?: (url: string, signal: AbortSignal) => Promise<Uint8Array>
+  // Reads the pages that messages link to (Google Maps short links, link previews). Without it links are read from Discord's own
+  // preview and the message text only. Tests pass a fake that never touches the network.
+  links?: LinkFetcher
 }
 
 type Env = Record<string, string | undefined>
@@ -79,6 +85,8 @@ export function adaptersFromEnv(env: Env, fetcher: typeof fetch = fetch): Memory
     const placesFetch = withHeader(fetcher, 'x-goog-api-key', placesKey)
     adapters.places = observe => createGooglePlaces({ fetch: placesFetch, observe })
   }
+  // Linked pages are fetched by the server itself (see links/fetch.ts). WAYMARK_LINK_FETCH=off turns that off.
+  if ((adapters.model || adapters.places) && value('WAYMARK_LINK_FETCH')?.toLowerCase() !== 'off') adapters.links = createLinkFetcher()
   const transcriptionModel = value('WAYMARK_TRANSCRIPTION_MODEL')
   const transcriptionUrl = value('WAYMARK_TRANSCRIPTION_URL') ?? OPENROUTER_TRANSCRIPTIONS_URL
   const transcriptionKey = value('WAYMARK_TRANSCRIPTION_KEY') ?? (transcriptionUrl === OPENROUTER_TRANSCRIPTIONS_URL ? openrouterKey : undefined)

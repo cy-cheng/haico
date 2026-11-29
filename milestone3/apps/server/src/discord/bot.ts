@@ -76,7 +76,10 @@ export function toIncoming(message: Message, botId: string): IncomingMessage {
     mentionsBot: message.content.includes(`<@${botId}>`) || message.content.includes(`<@!${botId}>`),
     replyToMessageId: message.reference?.messageId ?? null,
     attachments: [...message.attachments.values()].map(file => ({ url: file.url, contentType: file.contentType })),
-    embeds: message.embeds.map(embed => ({ url: embed.url, author: embed.author?.name ?? null, thumbnailUrl: embed.thumbnail?.url ?? null })),
+    embeds: message.embeds.map(embed => ({
+      url: embed.url, author: embed.author?.name ?? null, thumbnailUrl: embed.thumbnail?.url ?? null,
+      title: embed.title ?? null, description: embed.description ?? null, siteName: embed.provider?.name ?? null,
+    })),
   }
 }
 
