@@ -6,6 +6,10 @@ import {
   CategoryChip, Icon, IconButton, Mono, categoryOf, font, modeColors, modeIcon, p, stroke,
 } from '../../ui/primitives'
 import { buildItems, clock, hhmm, type Item, type Segment } from './model'
+import type { WebPressState } from '../../ui/nav'
+
+/** Pointer cursor on desktop browsers (ignored by native). */
+const webPointer = { cursor: 'pointer' } as const
 
 // Timeline list (#3 list view, #5 split lanes, #6 inline proposal diff, edit mode) per Trip.dc.html.
 
@@ -20,8 +24,9 @@ export type EditHandlers = {
   onReplace(stopId: string): void
 }
 
-export function ItineraryList({ view, day, baseline, edit, onPlace, onMove, onAskGap, onPickFromMap }: {
+export function ItineraryList({ view, day, baseline, edit, selectedStopId, onPlace, onMove, onAskGap, onPickFromMap }: {
   view: TripView; day: Day
+  /** Wide layout: the stop open on the map beside the list, drawn with an ink border. */ selectedStopId?: string | null
   /** The accepted day, to show a proposal's changes inline. */ baseline?: Day | null
   edit?: EditHandlers
   onPlace?(candidateId: string): void
@@ -31,12 +36,12 @@ export function ItineraryList({ view, day, baseline, edit, onPlace, onMove, onAs
 }) {
   const items = buildItems(view, day, baseline)
   return <View>
-    {items.map((item) => <Row key={item.key} item={item} view={view} edit={edit} onPlace={onPlace} onMove={onMove} onAskGap={onAskGap} onPickFromMap={onPickFromMap} />)}
+    {items.map((item) => <Row key={item.key} item={item} view={view} edit={edit} selectedStopId={selectedStopId} onPlace={onPlace} onMove={onMove} onAskGap={onAskGap} onPickFromMap={onPickFromMap} />)}
   </View>
 }
 
-function Row({ item, view, edit, onPlace, onMove, onAskGap, onPickFromMap }: {
-  item: Item; view: TripView; edit?: EditHandlers; onPlace?(id: string): void; onMove?(segment: Segment): void
+function Row({ item, view, edit, selectedStopId, onPlace, onMove, onAskGap, onPickFromMap }: {
+  item: Item; view: TripView; edit?: EditHandlers; selectedStopId?: string | null; onPlace?(id: string): void; onMove?(segment: Segment): void
   onAskGap?(start: string, end: string): void; onPickFromMap?(): void
 }) {
   if (item.kind === 'anchor') {
@@ -164,10 +169,11 @@ function Row({ item, view, edit, onPlace, onMove, onAskGap, onPickFromMap }: {
     <Text style={[font('body', 700), { fontSize: 16, lineHeight: 21, color: p.ink }, struck]}>{item.label}</Text>
     {!!area && <Text style={[font('body', 400), { fontSize: 12.5, color: p.muted }]}>{area}</Text>}
   </>
+  const open = selectedStopId === stop.id
   const box = {
-    flex: 1, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, backgroundColor: p.card, gap: 5,
-    borderWidth: removed || status === 'added' ? stroke : 1, borderStyle: removed ? 'dashed' as const : 'solid' as const,
-    borderColor: removed ? p.warn : status === 'added' ? p.accent : p.line, opacity: removed ? 0.72 : 1,
+    flex: 1, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, backgroundColor: open ? p.hl : p.card, gap: 5,
+    borderWidth: removed || status === 'added' || open ? stroke : 1, borderStyle: removed ? 'dashed' as const : 'solid' as const,
+    borderColor: removed ? p.warn : status === 'added' ? p.accent : open ? p.ink : p.line, opacity: removed ? 0.72 : 1,
   }
   const a11y = `${removed ? 'Removed: ' : status === 'added' ? 'Added: ' : ''}${item.label}, ${cat.label}, ${hhmm(stop.start)} to ${hhmm(stop.end)}${changed ? `, was ${hhmm(item.oldStart!)}` : ''}`
   return <Line
@@ -178,7 +184,7 @@ function Row({ item, view, edit, onPlace, onMove, onAskGap, onPickFromMap }: {
     </View>}
     dot={dot}>
     {onPlace && !removed
-      ? <Pressable accessibilityRole="button" accessibilityLabel={a11y} onPress={() => onPlace(stop.candidateId)} style={({ pressed }) => [box, pressed ? { backgroundColor: p.hl } : null]}>{card}</Pressable>
+      ? <Pressable accessibilityRole="button" accessibilityLabel={a11y} onPress={() => onPlace(stop.candidateId)} style={(state: WebPressState) => [box, state.pressed ? { backgroundColor: p.hl } : state.hovered && !open ? { backgroundColor: p.card2 } : null, webPointer]}>{card}</Pressable>
       : <View accessible accessibilityLabel={a11y} style={box}>{card}</View>}
   </Line>
 }

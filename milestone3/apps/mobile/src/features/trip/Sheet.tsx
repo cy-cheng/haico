@@ -1,7 +1,8 @@
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, type ReactNode } from 'react'
 import { Animated, Pressable, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native'
 import type { Candidate } from '@waymark/contracts'
-import { Button, CategoryChip, Copy, Heading, IconButton, Meta, Mono, p, stroke } from '../../ui/primitives'
+import { Button, CategoryChip, Copy, Heading, IconButton, Meta, Mono, p, shadow, stroke } from '../../ui/primitives'
+import { useWide } from '../../ui/layout'
 import { useSheetMotion } from '../../ui/motion'
 import { clock, hhmm, shiftTime } from './model'
 
@@ -19,13 +20,28 @@ export function SheetDone({ style }: { style?: StyleProp<ViewStyle> }) {
  */
 export function Sheet({ children, onClose, closeLabel = 'Close' }: { children: ReactNode; onClose(): void; closeLabel?: string }) {
   const { scrim, panel, onLayout, close } = useSheetMotion(onClose)
+  const isWide = useWide()
+  // Desktop: Escape closes the dialog.
+  useEffect(() => {
+    if (!isWide || typeof document === 'undefined') return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [isWide, close])
   return <SheetClose.Provider value={close}>
     <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 50 }}>
       <Animated.View style={[{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }, scrim]}>
         <Pressable accessibilityRole="button" accessibilityLabel={closeLabel} onPress={close}
           style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: p.scrim }} />
       </Animated.View>
-      <Animated.View onLayout={onLayout} style={[{
+      {isWide ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        {/* The scrim's opacity is the open/close progress (0 -> 1): the dialog fades in while rising and growing a little. */}
+        <Animated.View accessibilityViewIsModal style={{
+          width: '100%', maxWidth: 480, maxHeight: '85%', padding: 20, backgroundColor: p.card, borderWidth: stroke, borderColor: p.ink, borderRadius: 18,
+          boxShadow: shadow(14, 44, 0.3), opacity: scrim.opacity,
+          transform: [{ translateY: scrim.opacity.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }, { scale: scrim.opacity.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }],
+        }}>{children}</Animated.View>
+      </View> : <Animated.View onLayout={onLayout} style={[{
         position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '85%', paddingHorizontal: 16, paddingBottom: 20,
         backgroundColor: p.card, borderTopWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18,
       }, panel]}>
@@ -33,7 +49,7 @@ export function Sheet({ children, onClose, closeLabel = 'Close' }: { children: R
           <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p.line2 }} />
         </View>
         {children}
-      </Animated.View>
+      </Animated.View>}
     </View>
   </SheetClose.Provider>
 }

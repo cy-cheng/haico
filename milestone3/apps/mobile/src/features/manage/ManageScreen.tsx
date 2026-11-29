@@ -4,6 +4,8 @@ import type { TripView } from '@waymark/contracts'
 import {
   Avatar, Button, Copy, Heading, Icon, Meta, Mono, Panel, Title, common, dateRange, font, memberColor, p, stroke,
 } from '../../ui/primitives'
+import { useWide } from '../../ui/layout'
+import type { PressState } from '../../ui/hover'
 
 type PreviewScenario = 'standard' | 'no-summary' | 'empty'
 
@@ -17,6 +19,7 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
   /** "Offline demo", "Test server" or "Connected". */ connection?: string
   onSwitchTrip?(): void
 }) {
+  const wide = useWide()
   const [finish, setFinish] = useState(false)
   const trip = view.trip
   const accepted = view.accepted
@@ -25,13 +28,7 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
   const status = view.collection === 'active' ? { text: 'Connected', bg: p.tealBg, fg: p.tealInk, dot: p.teal }
     : view.collection === 'paused' ? { text: 'Paused', bg: p.card2, fg: p.soft, dot: p.idle }
       : { text: 'Not collecting', bg: p.card2, fg: p.soft, dot: p.idle }
-  return <View style={common.screen}>
-    <View style={{ paddingTop: 16, paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <Title size={26} style={common.grow}>{trip.name}</Title>
-      {onSwitchTrip && <Button label="Switch trip" height={36} onPress={onSwitchTrip} />}
-    </View>
-    <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1, borderTopWidth: 1, borderColor: p.line }}
-      contentContainerStyle={{ paddingTop: 14, paddingHorizontal: 16, paddingBottom: 18, gap: 14 }}>
+  const detailsCard = (
       <View style={card}>
         <Row label="Dates">
           <Copy size={15} weight={500} style={common.grow}>{monthDay(trip.firstDate)} – {monthDay(trip.lastDate)}</Copy>
@@ -53,7 +50,8 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
           </View> : <Missing />}
         </Row>
       </View>
-
+  )
+  const membersCard = (
       <View style={card}>
         {view.members.map((member, index) => <View key={member.id} style={{
           minHeight: 56, paddingVertical: 8, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12,
@@ -71,7 +69,8 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
           <Text style={[font('body', 700), { fontSize: 14.5, color: p.ink }]}>Invite</Text>
         </Pressable>}
       </View>
-
+  )
+  const botCard = (
       <View style={[card, { paddingVertical: 12, paddingHorizontal: 14, gap: 12 }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: p.hl2, borderWidth: stroke, borderColor: p.ink, alignItems: 'center', justifyContent: 'center' }}>
@@ -112,18 +111,20 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
           {onResume && <Button label="Resume collecting" kind="primary" height={36} onPress={onResume} disabled={busy} />}
         </View>}
       </View>
-
+  )
+  const memoryLink = (
       <Pressable accessibilityRole="button" accessibilityLabel="Trip memory" onPress={onMemory}
-        style={({ pressed }) => [card, { minHeight: 56, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10, opacity: pressed ? 0.75 : 1 }]}>
+        style={({ pressed, hovered }: PressState) => [card, { minHeight: 56, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10, opacity: pressed ? 0.75 : 1 },
+        wide && hovered ? { backgroundColor: p.hl } : null]}>
         <Icon name="history" size={18} />
         <Text style={[font('body', 700), { flex: 1, fontSize: 15, color: p.ink }]}>Trip memory</Text>
         <Icon name="chevronRight" size={18} color={p.muted} />
       </Pressable>
-      {accepted && <View style={{ flexDirection: 'row', gap: 8 }}>
+  )
+  const exportRow = accepted && <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button grow label="Export .ics" accessibilityLabel={`Export itinerary v${accepted.version} as .ics`} onPress={onExport} disabled={busy} />
-      </View>}
-
-      {preview && onResetDemo && <Panel>
+      </View>
+  const previewPanel = preview && onResetDemo && <Panel>
         <Heading>Preview data</Heading>
         <Copy muted>These scenarios use the shared Kansai fixture. Restarting a scenario resets your preview changes.</Copy>
         <View style={common.row}>
@@ -131,8 +132,8 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
           <Button label="Start without a poll" kind="quiet" onPress={() => onResetDemo('no-summary')} />
           <Button label="Start without an itinerary" kind="quiet" onPress={() => onResetDemo('empty')} />
         </View>
-      </Panel>}
-      {(onConnect || onSignIn || onExit || connection) && <View style={{ gap: 8 }}>
+      </Panel>
+  const connectionRows = (onConnect || onSignIn || onExit || connection) && <View style={{ gap: 8 }}>
         {!!connection && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: preview ? p.muted : p.teal }} />
           <Meta>Waymark · {connection}</Meta>
@@ -140,7 +141,27 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
         {onSignIn && <Button label="Sign in with Discord" kind="primary" onPress={onSignIn} style={{ alignSelf: 'flex-start' }} />}
         {onConnect && <Button label="Connect to test server" onPress={onConnect} style={{ alignSelf: 'flex-start' }} />}
         {onExit && <Button label={exitLabel} onPress={onExit} style={{ alignSelf: 'flex-start' }} />}
-      </View>}
+      </View>
+  // Wide: two columns of cards (trip and people on the left; Discord, memory, export and session on the right) in one centred 1040px block.
+  const block = { width: '100%', maxWidth: 1040, alignSelf: 'center' } as const
+  return <View style={wide ? { flex: 1, width: '100%' } : common.screen}>
+    <View style={[{ paddingTop: 16, paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }, wide ? { ...block, maxWidth: 1040 + 56, paddingTop: 24, paddingHorizontal: 28, paddingBottom: 16 } : null]}>
+      <Title size={26} style={common.grow}>{trip.name}</Title>
+      {onSwitchTrip && <Button label="Switch trip" height={36} onPress={onSwitchTrip} />}
+    </View>
+    <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1, borderTopWidth: 1, borderColor: p.line }}
+      contentContainerStyle={wide ? { paddingTop: 24, paddingHorizontal: 28, paddingBottom: 28 } : { paddingTop: 14, paddingHorizontal: 16, paddingBottom: 18, gap: 14 }}>
+      {wide ? <View style={{ ...block, flexDirection: 'row', alignItems: 'flex-start', gap: 20 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 14 }}>
+          <Heading size={16}>Trip details</Heading>{detailsCard}
+          <Heading size={16} style={{ marginTop: 6 }}>Members</Heading>{membersCard}
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: 14 }}>
+          <Heading size={16}>Discord</Heading>{botCard}
+          <Heading size={16} style={{ marginTop: 6 }}>Memory and export</Heading>{memoryLink}{exportRow}
+          {!!(previewPanel || connectionRows) && <Heading size={16} style={{ marginTop: 6 }}>Session</Heading>}{previewPanel}{connectionRows}
+        </View>
+      </View> : <>{detailsCard}{membersCard}{botCard}{memoryLink}{exportRow}{previewPanel}{connectionRows}</>}
     </ScrollView>
   </View>
 }

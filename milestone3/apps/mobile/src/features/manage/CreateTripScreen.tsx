@@ -3,6 +3,7 @@ import { ScrollView, View } from 'react-native'
 import type { NewTrip } from '@waymark/contracts'
 import { actionKey, type NewTripTarget } from '../../platform/api'
 import { Button, ButtonPair, Chip, Copy, ErrorText, Heading, Input, Meta, Mono, common, p } from '../../ui/primitives'
+import { useWide } from '../../ui/layout'
 import { buildNewTrip, createErrorMessage, createKeeper, deviceTimezone, emptyForm, type TripForm } from './create-trip'
 import { card, Row } from './ManageScreen'
 
@@ -17,6 +18,7 @@ export function CreateTripScreen({ target, onCreate, onCancel }: {
   onCreate(trip: NewTrip, key: string): Promise<void>
   onCancel(): void
 }) {
+  const wide = useWide()
   const device = useRef(deviceTimezone()).current
   const keyFor = useRef(createKeeper(actionKey)).current
   const [form, setForm] = useState<TripForm>(() => emptyForm(device))
@@ -47,8 +49,10 @@ export function CreateTripScreen({ target, onCreate, onCancel }: {
     </Row>
   const zones = [...new Set([device, sampleTimezone])]
 
-  return <ScrollView keyboardShouldPersistTaps="handled" style={[common.screen, { borderTopWidth: 1, borderColor: p.line }]}
-    contentContainerStyle={{ paddingTop: 14, paddingHorizontal: 16, paddingBottom: 18, gap: 14 }}>
+  // Wide: the same form as one centred 560px column.
+  return <ScrollView keyboardShouldPersistTaps="handled" style={[wide ? { flex: 1, width: '100%' } : common.screen, { borderTopWidth: 1, borderColor: p.line }]}
+    contentContainerStyle={wide ? { width: '100%', maxWidth: 560 + 56, alignSelf: 'center', paddingTop: 28, paddingHorizontal: 28, paddingBottom: 32, gap: 14 }
+      : { paddingTop: 14, paddingHorizontal: 16, paddingBottom: 18, gap: 14 }}>
     <Copy muted>Waymark needs a name, dates and a time zone, which a Discord channel does not have. The trip is bound to the channel below.</Copy>
     <View style={card}>
       <Row label="Channel" last>

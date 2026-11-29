@@ -18,8 +18,9 @@ import { CreateTripScreen } from './src/features/manage/CreateTripScreen'
 import { ManageScreen } from './src/features/manage/ManageScreen'
 import { MemoryScreen } from './src/features/memory/MemoryScreen'
 import { launchSafeLink, MapScreen, PlaceScreen, type MapSelection } from './src/features/map/places'
-import { Button, common, Copy, dateRange, ErrorText, Heading, localTripTime, Meta, p, Page, Panel, PillLink, shareCalendar, StatusDot, Title, useWaymarkFonts } from './src/ui/primitives'
-import { ScreenHeader, TabBar, type TabItem } from './src/ui/nav'
+import { Button, common, Copy, dateRange, ErrorText, formatDate, Heading, localTripTime, Meta, p, Page, Panel, PillLink, shareCalendar, StatusDot, Title, useWaymarkFonts } from './src/ui/primitives'
+import { ScreenHeader, Sidebar, TabBar, type TabItem } from './src/ui/nav'
+import { useWide, wide } from './src/ui/layout'
 import { FadeIn } from './src/ui/motion'
 import { ConnectPreview, SignIn } from './src/ui/session'
 import { ProposalScreen, TransportScreen, TripScreen, type Segment } from './src/features/trip/TripScreen'
@@ -73,6 +74,7 @@ function BottomInset() {
 }
 
 function TripWorkspace({ client, destination, serverUrl, preview = false, testConnection = false, onConnectPreview, onSignIn, onDisconnect, disconnectLabel, onOpened, onResetDemo }: WaymarkProps) {
+  const isWide = useWide()
   const [tab, setTab] = useState<Tab>('chat')
   const [stack, setStack] = useState<Screen[]>([])
   const [member, setMember] = useState<Member | null>(null)
@@ -625,16 +627,26 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   }
   const move = flow.current.move
 
-  return <View style={{ flex: 1 }}>
+  // Wide screens (web, 1024px+): the sidebar replaces the TabBar and the main area is not capped at the phone column. Pushed screens and the
+  // chat header share the content width; the banners sit at the top of the main area.
+  // Trip memory lays its two columns out in a wider 1100px block, so its header follows that width to stay aligned.
+  const contentRail = !isWide ? common.rail : screen?.kind === 'memory' ? { ...wideContentRail, maxWidth: 1100, paddingHorizontal: 16 } : wideContentRail
+  const banner = isWide ? wideBanner : [common.rail, { paddingHorizontal: 16 }]
+  return <View style={{ flex: 1, flexDirection: isWide ? 'row' : 'column' }}>
+    {isWide && view ? <Sidebar tabs={tabs} active={tab} onSelect={selectTab}
+      tripName={view.trip.name} tripDates={`${formatDate(view.trip.firstDate)} – ${formatDate(view.trip.lastDate)}`}
+      onSwitchTrip={trips.length > 1 || !preview ? () => { setCreating(null); setTripPicker(true) } : undefined}
+      connection={connectionLabel} offline={preview} onExit={onDisconnect} exitLabel={disconnectLabel} /> : null}
+    <View style={{ flex: 1, minWidth: 0 }}>
     {creating ? <View style={common.rail}><ScreenHeader title="New trip" onBack={leaveCreate} backLabel="Cancel" /></View>
       : screen && view ? screen.kind === 'transport' ? null /* Transport draws its own back + filter bar (Transit.dc.html). */
-      : <View style={common.rail}><ScreenHeader title={titleFor(view)} onBack={back} /></View>
+      : <View style={contentRail}><ScreenHeader title={titleFor(view)} onBack={back} /></View>
       // Trip draws its own day switcher as the header (Trip.dc.html).
       : view && !tripPicker && tab === 'trip' ? null
       // Map and Manage draw their own top bar / title (Map.dc.html, Manage.dc.html).
       : view && !tripPicker && (tab === 'map' || tab === 'manage') ? null
       // AI Chat header (#1): "AI assistant", teal dot + "Waymark · #channel", Trip memory pill.
-      : view && !tripPicker && tab === 'chat' ? <View style={common.rail}><ChatHeader channel={view.trip.channelName ?? view.trip.channelId}
+      : view && !tripPicker && tab === 'chat' ? <View style={contentRail}><ChatHeader channel={view.trip.channelName ?? view.trip.channelId}
         note={testConnection ? 'Test server' : undefined} onMemory={() => push({ kind: 'memory' })} /></View>
       : <View style={[common.rail, { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, borderBottomWidth: 1, borderColor: p.line }]}>
         <View style={[common.between, { alignItems: 'flex-start' }]}>
@@ -648,14 +660,14 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           {!!view && tab === 'manage' && trips.length > 1 && <Button label="Switch trip" height={36} onPress={() => setTripPicker(true)} />}
         </View>
       </View>}
-    {failure && <FadeIn key={failure.message} y={-6} duration={180} style={[common.rail, { paddingHorizontal: 16, paddingTop: 8, gap: 4 }]}>
+    {failure && <FadeIn key={failure.message} y={-6} duration={180} style={[banner, { paddingTop: 8, gap: 4 }]}>
       <ErrorText message={failure.message} />
       <View style={common.row}>
         {failure.retry && <Button label="Retry" kind="quiet" onPress={failure.retry} disabled={busy} />}
         {view && <Button label="Dismiss" kind="quiet" onPress={() => setFailure(null)} />}
       </View>
     </FadeIn>}
-    {!!status && !(working && tab === 'chat' && !screen) && <FadeIn accessibilityLiveRegion="polite" y={-4} duration={180} style={[common.rail, { paddingHorizontal: 16, paddingTop: 7 }]}><Meta>{status}</Meta></FadeIn>}
+    {!!status && !(working && tab === 'chat' && !screen) && <FadeIn accessibilityLiveRegion="polite" y={-4} duration={180} style={[banner, { paddingTop: 7 }]}><Meta>{status}</Meta></FadeIn>}
     <FadeIn replayKey={contentKey} x={move === 'push' ? 36 : move === 'pop' ? -24 : 0} y={move === 'tab' ? 8 : 0} style={{ flex: 1 }}>
     {initial ? <Page><Copy muted>Opening your trips…</Copy></Page>
       : creating ? <CreateTripScreen target={creating} onCreate={createTrip} onCancel={leaveCreate} />
@@ -677,9 +689,13 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           {onConnectPreview && <Button label="Connect to test server" onPress={onConnectPreview} />}
         </Page>}
     </FadeIn>
-    {view ? <TabBar tabs={tabs} active={tab} onSelect={selectTab} /> : <BottomInset />}
+    </View>
+    {isWide ? null : view ? <TabBar tabs={tabs} active={tab} onSelect={selectTab} /> : <BottomInset />}
   </View>
 }
+
+const wideContentRail = { flexShrink: 0, width: '100%', maxWidth: wide.content + 32, alignSelf: 'center', paddingHorizontal: 8 } as const
+const wideBanner = { flexShrink: 0, width: '100%', paddingHorizontal: 24, alignItems: 'flex-start' } as const
 
 // The server this build talks to: EXPO_PUBLIC_API_URL, or the public address links open on (EXPO_PUBLIC_WAYMARK_URL).
 const address = process.env.EXPO_PUBLIC_API_URL || process.env.EXPO_PUBLIC_WAYMARK_URL || ''

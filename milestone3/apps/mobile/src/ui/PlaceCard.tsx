@@ -3,7 +3,9 @@ import { Image, Pressable, Text, View, type StyleProp, type ViewStyle } from 're
 import Svg, { Line, Path, Rect } from 'react-native-svg'
 import type { Candidate, Reaction, TripView } from '@waymark/contracts'
 import { font } from './fonts'
+import { useWide } from './layout'
 import { SlideIn } from './motion'
+import type { PressState } from './hover'
 import { CategoryChip, IconButton, Mono, stroke } from './primitives'
 import { categories, categoryOf, p, reactionCounts, shadow, reactionOrder, reactionStyles, type Category, type CategoryKey } from './tokens'
 
@@ -87,15 +89,20 @@ export type PlaceCardProps = {
  */
 export function PlaceCard({ title, tags, category, area, thumbnailUrl, votes, onOpen, onClose, actions, style }: PlaceCardProps) {
   const cat = typeof category === 'string' ? categories[category] : category ?? categoryOf(tags)
-  return <SlideIn style={[{
+  const wide = useWide()
+  // Wide screens: a floating card (full border and radius, no drag handle) rather than a bottom sheet.
+  return <SlideIn style={[wide ? {
+    backgroundColor: p.card, borderWidth: stroke, borderColor: p.ink, borderRadius: 16, paddingHorizontal: 14, paddingTop: 14, paddingBottom: 14,
+    boxShadow: shadow(8, 22, 0.18),
+  } : {
     backgroundColor: p.card, borderTopWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18,
     paddingHorizontal: 14, paddingBottom: 14, boxShadow: shadow(-8, 24, 0.14),
   }, style]}>
     <Pressable accessibilityRole="button" accessibilityLabel={`${title}, open place details`} onPress={onOpen}
-      style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}>
-      <View style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}>
+      style={({ pressed, hovered }: PressState) => ({ opacity: pressed ? 0.8 : wide && hovered ? 0.88 : 1 })}>
+      {!wide && <View style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}>
         <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p.line2 }} />
-      </View>
+      </View>}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <PlaceThumbnail uri={thumbnailUrl} category={cat} />
         <View style={{ flex: 1, minWidth: 0, gap: 6, paddingRight: 30, paddingBottom: actions ? 40 : 0 }}>
@@ -110,7 +117,7 @@ export function PlaceCard({ title, tags, category, area, thumbnailUrl, votes, on
     </Pressable>
     {!!actions && <View style={{ position: 'absolute', right: 12, bottom: 12, flexDirection: 'row', gap: 4 }}>{actions}</View>}
     <IconButton icon="close" variant="ghost" size={36} iconSize={18} strokeWidth={2.2} accessibilityLabel="Close" onPress={onClose}
-      style={{ position: 'absolute', right: 4, top: 6 }} />
+      style={{ position: 'absolute', right: 4, top: wide ? 8 : 6 }} />
   </SlideIn>
 }
 

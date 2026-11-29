@@ -5,6 +5,8 @@ import {
   Button, ButtonPair, CategoryChip, Composer, Icon, IconButton, Mono, PillLink, StatusDot, Title, categories, dateRange, font, p, stroke,
 } from '../../ui/primitives'
 import { FadeIn } from '../../ui/motion'
+import { useWide } from '../../ui/layout'
+import type { PressState } from '../../ui/hover'
 import { clarifyItems, diffDays, draftLines, monthDay, shortLabel } from './diff'
 
 export type Clarification = { jobId: string; outcome: Extract<Outcome, { kind: 'clarify' }> }
@@ -30,7 +32,9 @@ const warnInk = p.warnInk
 
 /** Chat tab header (#1): Fraunces 24 title, teal dot + "Waymark · #channel", Trip memory pill. */
 export function ChatHeader({ channel, note, live = true, onMemory }: { channel: string; note?: string; live?: boolean; onMemory(): void }) {
-  return <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+  const wide = useWide() // Wide: the header lines up with the 760px conversation column below it.
+  return <View style={[{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
+    wide ? { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 20 } : null]}>
     <View style={{ flex: 1, minWidth: 0 }}>
       <Title size={24} style={{ lineHeight: 28 }}>AI assistant</Title>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
@@ -62,6 +66,7 @@ export function ChatScreen({
   onResetContext(): void
   onMemory(): void
 }) {
+  const wide = useWide()
   const [message, setMessage] = useState('')
   useEffect(() => {
     if (!draft) return
@@ -96,9 +101,12 @@ export function ChatScreen({
     onSend(text)
   }
 
-  return <KeyboardAvoidingView style={{ flex: 1, width: '100%', maxWidth: 660, alignSelf: 'center' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  // Wide: the scroll area spans the main area (so its scrollbar sits at the edge) while the thread and composer share one 760px column.
+  const column: ViewStyle = { width: '100%', maxWidth: 760, alignSelf: 'center' }
+  return <KeyboardAvoidingView style={wide ? { flex: 1, width: '100%' } : { flex: 1, width: '100%', maxWidth: 660, alignSelf: 'center' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView ref={scroller} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: true })} keyboardShouldPersistTaps="handled"
-      style={{ flex: 1, borderTopWidth: 1, borderColor: p.line }} contentContainerStyle={{ paddingTop: 8, paddingHorizontal: 16, paddingBottom: 14, gap: 14 }}>
+      style={{ flex: 1, borderTopWidth: 1, borderColor: p.line }}
+      contentContainerStyle={wide ? { ...column, paddingTop: 20, paddingHorizontal: 20, paddingBottom: 18, gap: 16 } : { paddingTop: 8, paddingHorizontal: 16, paddingBottom: 14, gap: 14 }}>
       {!planning && <AiTurn><AiBubble>
         <Text style={[font('body', 700), bubbleText]}>Chat is not connected here</Text>
         <Text style={[font('body', 400), bubbleText, { color: p.soft }]}>This server has no AI planner turned on. Itinerary review and manual changes still work.</Text>
@@ -126,8 +134,8 @@ export function ChatScreen({
       {planning && !!poll && !!summary && !context && !clarify && !pollInThread && <AiTurn>
         <AiBubble><Text style={[font('body', 400), bubbleText]}>{poll.question}</Text></AiBubble>
         <Text style={[font('body', 400), { fontSize: 12.5, lineHeight: 18, color: p.soft }]}>Saved poll from Discord · Picking an option previews a change. It does not change the votes.</Text>
-        {poll.options.map((option, at) => <OptionCard key={option.id} index={at} selected={false} disabled={busy}
-          option={{ id: option.id, label: option.label, detail: votesLine(option.voterIds, view) }} onPress={() => onPoll(summary, option.id)} />)}
+        <Options>{poll.options.map((option, at) => <OptionCard key={option.id} index={at} selected={false} disabled={busy}
+          option={{ id: option.id, label: option.label, detail: votesLine(option.voterIds, view) }} onPress={() => onPoll(summary, option.id)} />)}</Options>
       </AiTurn>}
 
       {conversation.map((entry, index) => {
@@ -142,8 +150,8 @@ export function ChatScreen({
             <AiTurn>
               <AiBubble><Text style={[font('body', 400), bubbleText]}>{entry.question}</Text></AiBubble>
               {!!entry.note && <Text style={[font('body', 400), { fontSize: 12.5, lineHeight: 18, color: p.soft }]}>{entry.note}</Text>}
-              {entry.options.map((option, at) => <OptionCard key={option.id} index={at} option={option} selected={option.id === entry.picked}
-                disabled={busy || !planning || !!settled} onPress={() => onPick(entry.id, option.id)} />)}
+              <Options>{entry.options.map((option, at) => <OptionCard key={option.id} index={at} option={option} selected={option.id === entry.picked}
+                disabled={busy || !planning || !!settled} onPress={() => onPick(entry.id, option.id)} />)}</Options>
             </AiTurn>
             {picked >= 0 && arrive(`${entry.id}:pick`, <UserBubble text={`${letter(picked)} · ${shortLabel(entry.options[picked].label)}`} />)}
             {working?.entryId === entry.id ? arrive(`${entry.id}:working`, <AiTurn><WorkingCard working={working} /></AiTurn>)
@@ -158,13 +166,21 @@ export function ChatScreen({
 
     </ScrollView>
 
-    {!!context && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 14, paddingRight: 6, borderTopWidth: 1, borderColor: p.line, backgroundColor: p.bg }}>
-      <Icon name="pin" size={15} color={p.soft} />
-      <Text numberOfLines={1} style={[font('body', 500), { flex: 1, fontSize: 12.5, color: p.soft }]}>Context · {context.label}</Text>
-      <IconButton icon="close" variant="ghost" size={32} iconSize={16} accessibilityLabel="Clear context" onPress={onResetContext} />
+    {!!context && <View style={wide ? { borderTopWidth: 1, borderColor: p.line, backgroundColor: p.bg } : null}>
+      <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 14, paddingRight: 6, backgroundColor: p.bg },
+        wide ? { ...column, paddingLeft: 20, paddingRight: 12 } : { borderTopWidth: 1, borderColor: p.line }]}>
+        <Icon name="pin" size={15} color={p.soft} />
+        <Text numberOfLines={1} style={[font('body', 500), { flex: 1, fontSize: 12.5, color: p.soft }]}>Context · {context.label}</Text>
+        <IconButton icon="close" variant="ghost" size={32} iconSize={16} accessibilityLabel="Clear context" onPress={onResetContext} />
+      </View>
     </View>}
-    {planning && <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder="Message AI"
-      accessibilityLabel={clarify ? 'Reply to AI' : 'Message AI'} sendDisabled={busy || !message.trim()} />}
+    {planning && (wide
+      ? <View style={{ borderTopWidth: 1, borderColor: p.line, backgroundColor: p.bg }}>
+        <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder="Message AI" style={{ ...column, borderTopWidth: 0, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 20 }}
+          accessibilityLabel={clarify ? 'Reply to AI' : 'Message AI'} sendDisabled={busy || !message.trim()} />
+      </View>
+      : <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder="Message AI"
+        accessibilityLabel={clarify ? 'Reply to AI' : 'Message AI'} sendDisabled={busy || !message.trim()} />)}
   </KeyboardAvoidingView>
 }
 
@@ -201,21 +217,31 @@ function AiBubble({ children }: { children: ReactNode }) {
 }
 
 function UserBubble({ text }: { text: string }) {
+  const wide = useWide()
   return <View style={{
-    alignSelf: 'flex-end', maxWidth: 280, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: p.accent,
+    alignSelf: 'flex-end', maxWidth: wide ? 520 : 280, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: p.accent,
     borderTopLeftRadius: 16, borderTopRightRadius: 16, borderBottomRightRadius: 4, borderBottomLeftRadius: 16,
   }}><Text style={[font('body', 400), { fontSize: 14.5, lineHeight: 22, color: p.onaccent }]}>{text}</Text></View>
+}
+
+/** A/B/C choices: stacked on a phone; a row of cards that wraps when it gets narrow on a wide screen. */
+function Options({ children }: { children: ReactNode }) {
+  const wide = useWide()
+  return wide ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View> : <>{children}</>
 }
 
 function OptionCard({ option, index, selected, disabled, onPress }: {
   option: ChoiceOption; index: number; selected: boolean; disabled: boolean; onPress(): void;
 }) {
+  const wide = useWide()
   return <Pressable accessibilityRole="button" accessibilityState={{ selected, disabled }} accessibilityLabel={`Option ${letter(index)}: ${option.label}${option.detail ? `, ${option.detail}` : ''}`}
     onPress={onPress} disabled={disabled}
-    style={({ pressed }) => ({
+    style={({ pressed, hovered }: PressState) => ({
       minHeight: 56, paddingVertical: 10, paddingHorizontal: selected ? 11.5 : 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 10,
-      borderWidth: selected ? 2 : 1, borderColor: selected ? p.ink : p.line2, backgroundColor: selected ? p.hl : p.card,
+      borderWidth: selected ? 2 : 1, borderColor: selected ? p.ink : wide && hovered && !disabled ? p.ink : p.line2,
+      backgroundColor: selected ? p.hl : wide && hovered && !disabled ? p.bg : p.card,
       opacity: disabled && !selected ? 0.6 : pressed ? 0.75 : 1,
+      ...(wide ? { flexGrow: 1, flexShrink: 1, flexBasis: 200 } : null),
     })}>
     <View style={{
       width: 26, height: 26, borderRadius: 13, borderWidth: stroke, borderColor: p.ink, backgroundColor: selected ? p.accent : p.bg,

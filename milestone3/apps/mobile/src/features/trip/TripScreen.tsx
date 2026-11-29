@@ -14,6 +14,7 @@ import {
   allStops, applyDraft, buildItems, buildRail, candidateOf, clock, dayCities, dayEnd, dayTitle, draftChanges, draftOf,
   durationText, fareText, hhmm, legChips, legMinutes, legMode, nextSlot, shiftTime, stopName, type DayDraft,
 } from './model'
+import { useWide, wide } from '../../ui/layout'
 import { TimelineRail } from './Rail'
 import { PlacePicker, TimeSheet } from './Sheet'
 
@@ -53,6 +54,7 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, onPl
   const accepted = view.accepted
   const day = accepted?.itinerary.days.find((entry) => entry.date === date)
   const setMode = onMode
+  const isWide = useWide()
   const [selected, setSelected] = useState<string | null>(null)
   const [segmentId, setSegmentId] = useState<string | null>(null)
   const [draft, setDraft] = useState<DayDraft | null>(null)
@@ -103,7 +105,6 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, onPl
   const shownDay = day && draft ? applyDraft(day, draft) : previewDay && day ? previewDay : day
   const dirty = !!day && !!draft && draftChanges(day, draft).length > 0
   const sheetOpen = !!timeTarget || !!picker
-  const cardOpen = mode === 'map' && (!!selectedCandidate || !!selectedLeg)
 
   function toggleEdit() {
     if (!day) return
@@ -138,114 +139,167 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, onPl
   const pendingBars = view.pending.map((proposal) => <PendingBar key={proposal.id} proposal={proposal} busy={busy}
     onApply={() => onDecide(proposal.id, 'apply')} onKeep={() => onDecide(proposal.id, 'reject')} onReview={() => onProposal(proposal.id)} />)
 
+  const split = isWide && !!accepted
+  const cardOpen = (mode === 'map' || split) && (!!selectedCandidate || !!selectedLeg)
+  // Docked list: tapping a stop selects it on the map (and opens its card) instead of leaving the screen.
+  const pickStop = split ? (candidateId: string) => {
+    const stop = day ? allStops(day).find((entry) => entry.candidateId === candidateId) : undefined
+    if (!stop) { onPlace(candidateId); return }
+    setSegmentId(null)
+    setSelected(stop.id)
+  } : onPlace
+  const openTransport = onTransport && day && selectedLeg ? () => {
+    const from = allStops(day).find((stop) => stop.id === selectedLeg.fromStopId)
+    const to = allStops(day).find((stop) => stop.id === selectedLeg.toStopId)
+    onTransport(segmentOf(view, selectedLeg.fromStopId, selectedLeg.toStopId, from?.candidateId ?? '', to?.candidateId ?? ''))
+  } : undefined
+
+  const dayHeader = <View style={{ paddingTop: 10, paddingHorizontal: 8, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <IconButton icon="chevronLeft" variant="ghost" size={44} iconSize={24} strokeWidth={2.2} accessibilityLabel="Previous day"
+      disabled={index <= 0 || editing} onPress={() => onDate(dates[index - 1])} />
+    <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+      <Title size={22} numberOfLines={1} style={{ textAlign: 'center' }}>{dayTitle(dates, date)}</Title>
+      {!!dayCities(view, day) && <Text numberOfLines={1} style={[font('body', 400), { fontSize: 13, color: p.muted, marginTop: 1 }]}>{dayCities(view, day)}</Text>}
+    </View>
+    <IconButton icon="chevronRight" variant="ghost" size={44} iconSize={24} strokeWidth={2.2} accessibilityLabel="Next day"
+      disabled={index < 0 || index >= dates.length - 1 || editing} onPress={() => onDate(dates[index + 1])} />
+  </View>
+
+  /** The itinerary: Edit / Discard bar, pending change and confirmation bars, the list and the Drafts tray. `docked` swaps the map button for a label. */
+  const listBody = (docked: boolean) => <View style={{ flex: 1 }}>
+    <View style={{ height: 48, paddingLeft: docked ? 16 : 8, paddingRight: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      {docked
+        ? <Mono size={11} color={p.muted} letterSpacing={0.6}>{`ITINERARY${day ? ` · ${allStops(day).length} ${allStops(day).length === 1 ? 'STOP' : 'STOPS'}` : ''}`}</Mono>
+        : <IconButton icon="map" variant="ghost" size={44} iconSize={22} accessibilityLabel="Back to map" disabled={editing}
+          onPress={() => { setMode('map'); setSelected(null); setSegmentId(null) }} />}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        {dirty && <Button kind="quiet" size="sm" label="Discard" onPress={() => setDraft(null)} accessibilityLabel="Discard edits" />}
+        {!!day && !!onManual && <EditToggle editing={editing} disabled={busy} onPress={toggleEdit} />}
+      </View>
+    </View>
+    {!editing && pendingBars}
+    {!editing && <ConfirmBar view={view} actor={actor} busy={busy} onConfirm={onConfirm} />}
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: docked ? 24 : 90 }} keyboardShouldPersistTaps="handled">
+      {shownDay
+        ? <ItineraryList view={view} day={shownDay} baseline={!editing && previewDay ? day : null} edit={editing ? handlers : undefined}
+          selectedStopId={docked ? selected : null}
+          onPlace={docked ? pickStop : onPlace} onMove={!editing && !previewDay ? onTransport : undefined}
+          onAskGap={onAsk && !editing ? (start, end) => onAsk(date, '', { start, end }) : undefined}
+          onPickFromMap={onMap && !editing ? onMap : undefined} />
+        : <Copy muted>No stops scheduled for this day.</Copy>}
+      {editing && <AddStopButton onPress={() => setPicker({})} />}
+      {!editing && <DraftsTray drafts={drafts} onPlace={onPlace} />}
+    </ScrollView>
+  </View>
+
+  /** The map. Phone: timeline rail on the left. Docked beside the list: no rail, the legend and the review strip move to the corners. */
+  const mapBody = <MapCanvas pins={pins} selectedId={selected} segments={segments} selectedSegmentId={segmentId}
+    onPin={(id) => { setSegmentId(null); setSelected((current) => current === id ? null : id) }}
+    onSegment={(id) => { setSelected(null); setSegmentId((current) => current === id ? null : id) }}
+    onBackground={() => { setSelected(null); setSegmentId(null) }}
+    insets={split ? { left: 24, right: 24, bottom: 72, top: legend.length || view.pending.length ? 52 : 12 } : { left: 56, bottom: 72, top: legend.length ? 36 : 0 }}
+    accessibilityLabel={`Map of ${dayTitle(dates, date)}`}>
+    {split ? null : day && rail.length > 0
+      ? <TimelineRail rail={rail} start={hhmm(day.departAt)} end={hhmm(railEnd)} onOpenList={() => setMode('list')}
+        onPick={(stopId) => { setSegmentId(null); setSelected(stopId) }} />
+      : <View style={{ position: 'absolute', left: 8, top: 10, zIndex: 12 }}>
+        <Button label="List" icon="trip" height={36} onPress={() => setMode('list')} accessibilityLabel="Show the itinerary list" />
+      </View>}
+    {legend.length > 0 && <View style={{ position: 'absolute', right: 10, top: 10, zIndex: 11, alignItems: 'flex-end', gap: 6 }}>
+      {legend.map((entry) => <View key={entry.color} style={{ height: 28, paddingLeft: 8, paddingRight: 10, borderRadius: 14, borderWidth: stroke, borderColor: entry.color, backgroundColor: p.card, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: entry.color }} />
+        <Text style={[font('body', 700), { fontSize: 12.5, color: p.ink }]}>{entry.who}</Text>
+      </View>)}
+    </View>}
+    {view.pending.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel={split ? 'A change is waiting for review. Open the proposal' : 'A change is waiting for review. Show it in the list'}
+      onPress={() => split ? onProposal(view.pending[0].id) : setMode('list')}
+      style={({ pressed }) => ({ position: 'absolute', left: split ? 10 : 62, top: 6, zIndex: 11, minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.75 : 1, ...(split ? { cursor: 'pointer' } as const : null) })}>
+      <View style={{ height: 34, paddingHorizontal: 10, borderRadius: 17, borderWidth: stroke, borderColor: p.ink, backgroundColor: p.card, flexDirection: 'row', alignItems: 'center', gap: 6, boxShadow: shadow(4, 14, 0.16) }}>
+        <VersionChips from={view.pending[0].base.planVersion} to={view.pending[0].base.planVersion + 1} pending />
+        <Text style={[font('body', 700), { fontSize: 13, color: p.link }]}>Review</Text>
+      </View>
+    </Pressable>}
+    {!!day && pins.length === 0 && <View style={{ position: 'absolute', left: split ? 16 : 64, right: 16, top: '40%', alignItems: 'center', pointerEvents: 'none' }}>
+      <Text style={[font('body', 500), { fontSize: 13.5, color: p.soft, textAlign: 'center', backgroundColor: p.card, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, overflow: 'hidden' }]}>
+        {allStops(day).length ? 'These stops have no map location yet.' : 'No stops scheduled for this day.'}
+      </Text>
+    </View>}
+    {!day && <View style={{ position: 'absolute', left: split ? 16 : 64, right: 16, top: '40%', alignItems: 'center', pointerEvents: 'none' }}>
+      <Copy muted>No stops scheduled for this day.</Copy>
+    </View>}
+  </MapCanvas>
+
   let body: ReactNode
   if (!accepted) {
-    body = <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 90, gap: 10 }}>
+    body = <ScrollView contentContainerStyle={[{ padding: 16, paddingBottom: 90, gap: 10 }, isWide ? { width: '100%', maxWidth: 560, alignSelf: 'center' } as const : null]}>
       <Panel><Heading>No accepted itinerary yet</Heading><Copy muted>Ask Waymark to draft your trip, or review a pending proposal.</Copy></Panel>
       {pendingBars}
       <DraftsTray drafts={drafts} onPlace={onPlace} />
     </ScrollView>
   } else if (mode === 'map') {
-    body = <MapCanvas pins={pins} selectedId={selected} segments={segments} selectedSegmentId={segmentId}
-      onPin={(id) => { setSegmentId(null); setSelected((current) => current === id ? null : id) }}
-      onSegment={(id) => { setSelected(null); setSegmentId((current) => current === id ? null : id) }}
-      onBackground={() => { setSelected(null); setSegmentId(null) }}
-      insets={{ left: 56, bottom: 72, top: legend.length ? 36 : 0 }} accessibilityLabel={`Map of ${dayTitle(dates, date)}`}>
-      {day && rail.length > 0
-        ? <TimelineRail rail={rail} start={hhmm(day.departAt)} end={hhmm(railEnd)} onOpenList={() => setMode('list')}
-          onPick={(stopId) => { setSegmentId(null); setSelected(stopId) }} />
-        : <View style={{ position: 'absolute', left: 8, top: 10, zIndex: 12 }}>
-          <Button label="List" icon="trip" height={36} onPress={() => setMode('list')} accessibilityLabel="Show the itinerary list" />
-        </View>}
-      {legend.length > 0 && <View style={{ position: 'absolute', right: 10, top: 10, zIndex: 11, alignItems: 'flex-end', gap: 6 }}>
-        {legend.map((entry) => <View key={entry.color} style={{ height: 28, paddingLeft: 8, paddingRight: 10, borderRadius: 14, borderWidth: stroke, borderColor: entry.color, backgroundColor: p.card, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: entry.color }} />
-          <Text style={[font('body', 700), { fontSize: 12.5, color: p.ink }]}>{entry.who}</Text>
-        </View>)}
-      </View>}
-      {view.pending.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="A change is waiting for review. Show it in the list"
-        onPress={() => setMode('list')} style={({ pressed }) => ({ position: 'absolute', left: 62, top: 6, zIndex: 11, minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.75 : 1 })}>
-        <View style={{ height: 34, paddingHorizontal: 10, borderRadius: 17, borderWidth: stroke, borderColor: p.ink, backgroundColor: p.card, flexDirection: 'row', alignItems: 'center', gap: 6, boxShadow: shadow(4, 14, 0.16) }}>
-          <VersionChips from={view.pending[0].base.planVersion} to={view.pending[0].base.planVersion + 1} pending />
-          <Text style={[font('body', 700), { fontSize: 13, color: p.link }]}>Review</Text>
-        </View>
-      </Pressable>}
-      {!!day && pins.length === 0 && <View style={{ position: 'absolute', left: 64, right: 16, top: '40%', alignItems: 'center', pointerEvents: 'none' }}>
-        <Text style={[font('body', 500), { fontSize: 13.5, color: p.soft, textAlign: 'center', backgroundColor: p.card, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, overflow: 'hidden' }]}>
-          {allStops(day).length ? 'These stops have no map location yet.' : 'No stops scheduled for this day.'}
-        </Text>
-      </View>}
-      {!day && <View style={{ position: 'absolute', left: 64, right: 16, top: '40%', alignItems: 'center', pointerEvents: 'none' }}>
-        <Copy muted>No stops scheduled for this day.</Copy>
-      </View>}
-    </MapCanvas>
+    body = mapBody
   } else {
-    body = <View style={{ flex: 1 }}>
-      <View style={{ height: 48, paddingLeft: 8, paddingRight: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <IconButton icon="map" variant="ghost" size={44} iconSize={22} accessibilityLabel="Back to map" disabled={editing}
-          onPress={() => { setMode('map'); setSelected(null); setSegmentId(null) }} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          {dirty && <Button kind="quiet" size="sm" label="Discard" onPress={() => setDraft(null)} accessibilityLabel="Discard edits" />}
-          {!!day && !!onManual && <EditToggle editing={editing} disabled={busy} onPress={toggleEdit} />}
+    body = listBody(false)
+  }
+
+  const askBar = !!onAsk && <AskBar hidden={cardOpen || editing || sheetOpen} disabled={busy} placeholder="Ask AI, e.g. “Make the afternoon lighter”"
+    style={split ? { left: 'auto', width: 540, maxWidth: '100%' } : undefined} onSubmit={(text) => onAsk(date, text)} />
+  const sheets = <>
+    {draft && timeTarget && <TimeSheet
+      title={timeTarget.stopId === 'start' ? 'Departure' : `${timeStop ? candidateOf(view, timeStop.candidateId)?.label ?? 'Stop' : 'Stop'} · ${timeTarget.which === 'start' ? 'start' : 'end'}`}
+      value={timeTarget.stopId === 'start' ? draft.departAt : timeStop ? timeStop[timeTarget.which] : draft.departAt}
+      min={timeStop && timeTarget.which === 'end' ? shiftTime(timeStop.start, 15) : undefined}
+      onChange={(value) => setTime(timeTarget, value)} onClose={() => setTimeTarget(null)} />}
+    {draft && picker && <PlacePicker title={picker.replace ? 'Replace place' : 'Add stop'} candidates={pickable} onClose={() => setPicker(null)}
+      onPick={(candidate) => {
+        setDraft((current) => {
+          if (!current || !day) return current
+          if (picker.replace) return { ...current, stops: current.stops.map((stop) => stop.id === picker.replace ? { ...stop, candidateId: candidate.id } : stop) }
+          return { ...current, stops: [...current.stops, { id: `new-${Date.now()}`, candidateId: candidate.id, ...nextSlot(day, current), added: true }] }
+        })
+        setPicker(null)
+      }} />}
+  </>
+
+  // Wide screens with an itinerary: the list docked on the left, the map filling the rest, the cards floating over the map.
+  if (split) {
+    return <View style={{ flex: 1, flexDirection: 'row' }}>
+      <View style={{ width: wide.panel, flexShrink: 0, backgroundColor: p.card, borderRightWidth: stroke, borderColor: p.ink }}>
+        {dayHeader}
+        <View style={{ flex: 1, minHeight: 0, borderTopWidth: 1, borderColor: p.line, overflow: 'hidden' }}>
+          <FadeIn replayKey={date} duration={180} style={{ flex: 1 }}>{listBody(true)}</FadeIn>
         </View>
       </View>
-      {!editing && pendingBars}
-      {!editing && <ConfirmBar view={view} actor={actor} busy={busy} onConfirm={onConfirm} />}
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 90 }} keyboardShouldPersistTaps="handled">
-        {shownDay
-          ? <ItineraryList view={view} day={shownDay} baseline={!editing && previewDay ? day : null} edit={editing ? handlers : undefined}
-            onPlace={onPlace} onMove={!editing && !previewDay ? onTransport : undefined}
-            onAskGap={onAsk && !editing ? (start, end) => onAsk(date, '', { start, end }) : undefined}
-            onPickFromMap={onMap && !editing ? onMap : undefined} />
-          : <Copy muted>No stops scheduled for this day.</Copy>}
-        {editing && <AddStopButton onPress={() => setPicker({})} />}
-        {!editing && <DraftsTray drafts={drafts} onPlace={onPlace} />}
-      </ScrollView>
+      <View style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
+        <FadeIn replayKey={date} duration={180} style={{ flex: 1 }}>{mapBody}</FadeIn>
+        {!!selectedLeg && day && <TransitCard view={view} day={day} leg={selectedLeg} floating onOpen={openTransport} onClose={() => setSegmentId(null)} />}
+        {!!selectedCandidate && <PlaceCard {...placeCardProps(selectedCandidate, view)}
+          onOpen={() => onPlace(selectedCandidate.id)} onClose={() => setSelected(null)} style={floatingCard} />}
+        {askBar}
+      </View>
+      {sheets}
     </View>
   }
 
-  return <View style={{ flex: 1, width: '100%', maxWidth: 660, alignSelf: 'center' }}>
-    <View style={{ paddingTop: 10, paddingHorizontal: 8, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-      <IconButton icon="chevronLeft" variant="ghost" size={44} iconSize={24} strokeWidth={2.2} accessibilityLabel="Previous day"
-        disabled={index <= 0 || editing} onPress={() => onDate(dates[index - 1])} />
-      <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
-        <Title size={22} numberOfLines={1} style={{ textAlign: 'center' }}>{dayTitle(dates, date)}</Title>
-        {!!dayCities(view, day) && <Text numberOfLines={1} style={[font('body', 400), { fontSize: 13, color: p.muted, marginTop: 1 }]}>{dayCities(view, day)}</Text>}
-      </View>
-      <IconButton icon="chevronRight" variant="ghost" size={44} iconSize={24} strokeWidth={2.2} accessibilityLabel="Next day"
-        disabled={index < 0 || index >= dates.length - 1 || editing} onPress={() => onDate(dates[index + 1])} />
-    </View>
+  return <View style={isWide ? { flex: 1, width: '100%', maxWidth: wide.content, alignSelf: 'center' } : { flex: 1, width: '100%', maxWidth: 660, alignSelf: 'center' }}>
+    {dayHeader}
     <View style={{ flex: 1, minHeight: 0, borderTopWidth: stroke, borderColor: p.ink, overflow: 'hidden' }}>
       <FadeIn replayKey={`${mode}:${date}`} duration={180} style={{ flex: 1 }}>{body}</FadeIn>
-      {mode === 'map' && !!selectedLeg && day && <TransitCard view={view} day={day} leg={selectedLeg}
-        onOpen={onTransport ? () => {
-          const from = allStops(day).find((stop) => stop.id === selectedLeg.fromStopId)
-          const to = allStops(day).find((stop) => stop.id === selectedLeg.toStopId)
-          onTransport(segmentOf(view, selectedLeg.fromStopId, selectedLeg.toStopId, from?.candidateId ?? '', to?.candidateId ?? ''))
-        } : undefined}
-        onClose={() => setSegmentId(null)} />}
+      {mode === 'map' && !!selectedLeg && day && <TransitCard view={view} day={day} leg={selectedLeg} onOpen={openTransport} onClose={() => setSegmentId(null)} />}
       {mode === 'map' && !!selectedCandidate && <PlaceCard {...placeCardProps(selectedCandidate, view)}
         onOpen={() => onPlace(selectedCandidate.id)} onClose={() => setSelected(null)}
         style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 30 }} />}
-      {!!onAsk && <AskBar hidden={cardOpen || editing || sheetOpen} disabled={busy} placeholder="Ask AI, e.g. “Make the afternoon lighter”"
-        onSubmit={(text) => onAsk(date, text)} />}
-      {draft && timeTarget && <TimeSheet
-        title={timeTarget.stopId === 'start' ? 'Departure' : `${timeStop ? candidateOf(view, timeStop.candidateId)?.label ?? 'Stop' : 'Stop'} · ${timeTarget.which === 'start' ? 'start' : 'end'}`}
-        value={timeTarget.stopId === 'start' ? draft.departAt : timeStop ? timeStop[timeTarget.which] : draft.departAt}
-        min={timeStop && timeTarget.which === 'end' ? shiftTime(timeStop.start, 15) : undefined}
-        onChange={(value) => setTime(timeTarget, value)} onClose={() => setTimeTarget(null)} />}
-      {draft && picker && <PlacePicker title={picker.replace ? 'Replace place' : 'Add stop'} candidates={pickable} onClose={() => setPicker(null)}
-        onPick={(candidate) => {
-          setDraft((current) => {
-            if (!current || !day) return current
-            if (picker.replace) return { ...current, stops: current.stops.map((stop) => stop.id === picker.replace ? { ...stop, candidateId: candidate.id } : stop) }
-            return { ...current, stops: [...current.stops, { id: `new-${Date.now()}`, candidateId: candidate.id, ...nextSlot(day, current), added: true }] }
-          })
-          setPicker(null)
-        }} />}
+      {askBar}
+      {sheets}
     </View>
   </View>
 }
+
+/** A card floating over the bottom-left of the wide map: all four borders and corners, at most 420px wide. */
+const floatingCard = {
+  position: 'absolute', left: 16, right: 16, bottom: 16, maxWidth: 420, zIndex: 30, borderWidth: stroke, borderTopWidth: stroke, borderBottomWidth: stroke,
+  borderRadius: 18, borderBottomLeftRadius: 18, borderBottomRightRadius: 18, boxShadow: shadow(10, 30, 0.22),
+} as const
 
 function EditToggle({ editing, disabled, onPress }: { editing: boolean; disabled?: boolean; onPress(): void }) {
   const fg = editing ? p.onaccent : p.ink
@@ -321,7 +375,7 @@ function ConfirmBar({ view, actor, busy, onConfirm }: { view: TripView; actor: s
 }
 
 /** Transit card (#3): from → to, time, cost and mode chips; tapping opens Transport. */
-function TransitCard({ view, day, leg, onOpen, onClose }: { view: TripView; day: Day; leg: Leg; onOpen?(): void; onClose(): void }) {
+function TransitCard({ view, day, leg, floating = false, onOpen, onClose }: { view: TripView; day: Day; leg: Leg; /** Wide map: a card over the bottom-left corner, not a bottom sheet. */ floating?: boolean; onOpen?(): void; onClose(): void }) {
   const stops = allStops(day)
   const from = stops.find((stop) => stop.id === leg.fromStopId)
   const to = stops.find((stop) => stop.id === leg.toStopId)
@@ -329,13 +383,13 @@ function TransitCard({ view, day, leg, onOpen, onClose }: { view: TripView; day:
   const b = to ? stopName(view, to) : leg.toStopId
   const minutes = legMinutes(leg)
   const cost = fareText(leg.route?.fare) ?? (legMode(leg) === 'walk' ? 'Free' : null)
-  return <SlideIn style={{
+  return <SlideIn style={[{
     position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 30, paddingHorizontal: 14, paddingBottom: 14, backgroundColor: p.card,
     borderTopWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18, boxShadow: shadow(-8, 24, 0.14),
-  }}>
+  }, floating ? floatingCard : null]}>
     <Pressable accessibilityRole="button" disabled={!onOpen} accessibilityLabel={`${a} to ${b}, ${durationText(minutes)}${cost ? `, ${cost}` : ''}${onOpen ? '. Show transport' : ''}`}
       onPress={onOpen} style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}>
-      <View style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}><View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p.line2 }} /></View>
+      {floating ? <View style={{ height: 14 }} /> : <View style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}><View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p.line2 }} /></View>}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 40, flexWrap: 'wrap' }}>
         <Text style={[font('body', 700), { fontSize: 16, lineHeight: 21, color: p.ink }]}>{a}</Text>
         <Icon name="arrowRight" size={16} strokeWidth={2.4} />
@@ -370,8 +424,12 @@ export function ProposalScreen({ proposal, view, busy, onApply, onReject, onEdit
   const unchanged = proposal.preview.days.length - changed.length
   const waiting = proposal.status === 'pending'
   const from = proposal.base.planVersion
-  return <Page>
-    <Panel style={{ gap: 10, backgroundColor: waiting ? p.card : p.card2 }}>
+  const isWide = useWide()
+  const panelWide = isWide ? { flex: 1, minWidth: 0 } as const : null
+  // Wide: the status panel and the list of changes sit side by side, the days flow in two columns.
+  return <ProposalShell>
+    <View style={isWide ? { flexDirection: 'row', alignItems: 'flex-start', gap: 14 } : { gap: 14 }}>
+    <Panel style={[{ gap: 10, backgroundColor: waiting ? p.card : p.card2 }, panelWide]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <VersionChips from={from} to={from + 1} pending={waiting} faded={proposal.status === 'stale' || proposal.status === 'rejected'} />
         <Mono size={11.5} color={p.soft} letterSpacing={0.6}>{statusText[proposal.status].toUpperCase()}</Mono>
@@ -383,23 +441,26 @@ export function ProposalScreen({ proposal, view, busy, onApply, onReject, onEdit
       {waiting && <ButtonPair disabled={busy} primary={{ label: 'Apply', onPress: onApply }} secondary={{ label: 'Keep original', onPress: onReject }} />}
       {waiting && onEdit && <Button kind="quiet" icon="spark" label="Change it with AI" disabled={busy} onPress={onEdit} style={{ alignSelf: 'flex-start' }} />}
     </Panel>
-    <Panel>
+    <Panel style={panelWide}>
       <Heading>What changes</Heading>
       {proposal.differences.length === 0 && <Copy muted>No recorded differences.</Copy>}
       {proposal.differences.map((difference, index) => <Copy key={index}>• {difference}</Copy>)}
       {proposal.warnings.map((warning, index) => <ErrorText key={index} message={warning.message} />)}
     </Panel>
+    </View>
     {waiting && unchanged > 0 && <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
       <Meta style={{ flex: 1 }}>{unchanged} {unchanged === 1 ? 'day stays' : 'days stay'} unchanged</Meta>
       <Button label={showAll ? 'Show changed days' : 'Show all days'} kind="quiet" onPress={() => setShowAll(!showAll)} />
     </View>}
-    {preview.map((day) => <View key={day.date} style={{ gap: 6 }}>
+    <View style={isWide ? { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 20 } : { gap: 14 }}>
+    {preview.map((day) => <View key={day.date} style={[{ gap: 6 }, isWide ? { flexBasis: 400, flexGrow: 1, maxWidth: 440, minWidth: 0 } as const : null]}>
       <View>
         <Title size={20}>{dayTitle(dates, day.date)}</Title>
         {!!dayCities(view, day) && <Meta color={p.muted}>{dayCities(view, day)}</Meta>}
       </View>
       <ItineraryList view={view} day={day} baseline={view.accepted ? inOriginal(day) ?? null : null} onPlace={onPlace} />
     </View>)}
+    </View>
     {proposal.sourceIds.length > 0 && <Panel>
       <Heading>Sources for this proposal</Heading>
       {proposal.sourceIds.map((id) => {
@@ -407,5 +468,12 @@ export function ProposalScreen({ proposal, view, busy, onApply, onReject, onEdit
         return <Copy key={id}>{source ? source.text : id}</Copy>
       })}
     </Panel>}
-  </Page>
+  </ProposalShell>
+}
+
+/** Phone: the standard Page. Wide: the same column at the content width, scrolling the whole main area. */
+function ProposalShell({ children }: { children: ReactNode }) {
+  if (!useWide()) return <Page>{children}</Page>
+  return <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }}
+    contentContainerStyle={{ width: '100%', maxWidth: wide.content + 32, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 40, gap: 16 }}>{children}</ScrollView>
 }

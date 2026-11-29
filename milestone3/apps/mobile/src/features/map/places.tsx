@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Animated, BackHandler, Image, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Animated, BackHandler, Image, Modal, Platform, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native'
 import type { Candidate, MemoryEdit, Place, Reaction, Source, TripView } from '@waymark/contracts'
 import {
   Button, Chip, CategoryChip, Copy, ErrorText, Heading, Icon, IconButton, Input, Meta, Mono, Panel, SearchPill, TextLink, Title,
@@ -10,6 +10,8 @@ import { candidatePins, MapCanvas } from '../../ui/MapCanvas'
 import { PlaceCard, placeCardProps, PlaceThumbnail, ReactionCounts, ReactionGlyph, StripeTile } from '../../ui/PlaceCard'
 import { AskBar } from '../../ui/nav'
 import { FadeIn, SlideIn, useSheetMotion } from '../../ui/motion'
+import { useWide, wide as wideSize } from '../../ui/layout'
+import type { PressState } from '../../ui/hover'
 import Svg, { Path } from 'react-native-svg'
 
 const popoverShadow = shadow(8, 22, 0.18)
@@ -74,6 +76,13 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
   const setSelection = onSelection ?? setOwnSelection
   const setLevel = (next: MapSelection['level']) => setSelection({ id: selectedId, level: next })
   const [listOpen, setListOpen] = useState(false)
+  // Wide layout only: the row under the pointer lights its pin; the map area's width decides what fits beside the place card.
+  const wide = useWide()
+  const [hoverId, setHoverId] = useState<string | null>(null)
+  const [mapWidth, setMapWidth] = useState(0)
+  const listScroll = useRef<ScrollView>(null)
+  const rowTops = useRef(new Map<string, number>())
+  const pickedFromList = useRef(false)
 
   const active = view.memory.candidates.filter((entry) => entry.state !== 'excluded')
   const cities = [...new Set([...(view.trip.details?.cities ?? []), ...active.flatMap((entry) => entry.place?.city ? [entry.place.city] : [])])]
@@ -104,6 +113,91 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
     const listener = BackHandler.addEventListener('hardwareBackPress', () => { setLevel('mini'); return true })
     return () => listener.remove()
   }, [full])
+
+  // Wide: a pin picked on the map brings its row into view; Escape steps back from the details panel, then the card.
+  useEffect(() => {
+    if (!wide || !selectedId) return
+    if (pickedFromList.current) { pickedFromList.current = false; return }
+    const top = rowTops.current.get(selectedId)
+    if (top !== undefined) listScroll.current?.scrollTo({ y: Math.max(0, top - 96), animated: true })
+  }, [wide, selectedId])
+  useEffect(() => {
+    if (!wide || !selectedId || typeof document === 'undefined') return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || (event.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(event.target.tagName))) return
+      if (full) setLevel('mini'); else select(null)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [wide, selectedId, full]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (wide) {
+    const lit = hoverId && filtered.some((entry) => entry.id === hoverId) ? hoverId : selected?.id
+    const detailsWidth = Math.min(440, mapWidth || 440)
+    // The card (420) and the Ask button/bar fit side by side only on a roomy map; otherwise Ask steps aside while a card is open.
+    const askBeside = mapWidth >= 760
+    const cardLeft = 16 + 420 + 12
+    return <View style={{ flex: 1, width: '100%', flexDirection: 'row', backgroundColor: p.bg, borderTopWidth: 1, borderColor: p.line }}>
+      <View style={{ width: wideSize.panel, flexShrink: 0, backgroundColor: p.card, borderRightWidth: stroke, borderColor: p.ink }}>
+        <View style={{ paddingTop: 18, paddingHorizontal: 16, paddingBottom: 12, gap: 12, borderBottomWidth: 1, borderColor: p.line }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+            <Title size={22}>Saved places</Title>
+            <Mono size={13} color={p.soft}>{filtered.length} {filtered.length === 1 ? 'place' : 'places'}</Mono>
+          </View>
+          <SearchPill accessibilityLabel="Search places" value={query} onChangeText={setQuery} placeholder="Search places" />
+          {cities.length > 1 && <FilterRow label="City">
+            <FilterChip label="All" on={!city} onPress={() => { setCity(''); select(null) }} />
+            {cities.map((name) => <FilterChip key={name} label={name} on={city === name} onPress={() => { setCity(city === name ? '' : name); select(null) }} />)}
+          </FilterRow>}
+          {kinds.length > 0 && <FilterRow label="Show">
+            {kinds.map((kind) => {
+              const on = !hidden.includes(kind.key)
+              return <FilterChip key={kind.key} label={kind.label} dot={kind.dot} on={on} checkbox
+                onPress={() => setHidden(on ? [...hidden, kind.key] : hidden.filter((key) => key !== kind.key))} />
+            })}
+          </FilterRow>}
+        </View>
+        <ScrollView ref={listScroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
+          {filtered.length === 0 && <Copy muted style={{ paddingHorizontal: 16, paddingVertical: 16 }}>No places match these filters.</Copy>}
+          {filtered.map((entry) => <PlaceRow key={entry.id} entry={entry} view={view} selected={entry.id === selected?.id} hovered={entry.id === hoverId}
+            onLayout={(event) => { rowTops.current.set(entry.id, event.nativeEvent.layout.y) }}
+            onHover={(on) => setHoverId((old) => on ? entry.id : old === entry.id ? null : old)}
+            onPress={() => { pickedFromList.current = true; select(selected?.id === entry.id && level === 'mini' ? null : entry.id) }}
+            onOpen={() => expand(entry.id)} />)}
+        </ScrollView>
+      </View>
+
+      <View style={{ flex: 1, minWidth: 0, overflow: 'hidden' }} onLayout={(event) => {
+        const next = Math.round(event.nativeEvent.layout.width)
+        if (next !== mapWidth) setMapWidth(next)
+      }}>
+        <MapCanvas pins={pins} selectedId={lit} minPinDistance={38} accessibilityLabel="Map of saved places"
+          insets={{ bottom: 130, right: full ? Math.max(0, Math.min(detailsWidth, mapWidth - 260)) : 0 }}
+          onPin={(id) => select(selectedId === id ? null : id)} onBackground={() => select(null)}>
+          {pins.length === 0 && <View style={{ position: 'absolute', left: 24, right: 24, top: 40, alignItems: 'center', pointerEvents: 'none' }}>
+            <Panel><Copy muted>{filtered.length ? 'These places have no map location yet.' : 'No places match these filters.'}</Copy></Panel>
+          </View>}
+        </MapCanvas>
+
+        {onAsk && <AskBar hidden={(!!selected && !askBeside) || full} disabled={busy} placeholder="Ask AI, e.g. “Recommend Kyoto cafés”" onSubmit={onAsk}
+          style={{ left: 'auto', width: selected && askBeside ? Math.min(520, mapWidth - cardLeft) : 520, maxWidth: '100%', paddingHorizontal: 16 }} />}
+
+        {selected && level === 'mini' && <View style={{ position: 'absolute', left: 16, right: 16, bottom: 16, maxWidth: 420, zIndex: 30 }}>
+          <PlaceCard {...placeCardProps(selected, view)} area={placeArea(selected).join(' · ') || (selected.state === 'unresolved' ? 'Needs details' : null)}
+            onOpen={() => expand(selected.id)} onClose={() => select(null)}
+            actions={onRemove && selected.state === 'resolved' ? <IconButton icon="trash" variant="danger" size={40} iconSize={18}
+              accessibilityLabel={`Remove ${selected.label} from the trip`} onPress={() => onRemove(selected.id)} /> : undefined} />
+        </View>}
+
+        {full && selected && <FadeIn key={selected.id} x={28} duration={200} style={{
+          position: 'absolute', top: 0, right: 0, bottom: 0, width: detailsWidth, zIndex: 50, backgroundColor: p.bg,
+          borderLeftWidth: stroke, borderColor: p.ink, boxShadow: shadow(0, 24, 0.18),
+        }}>
+          {renderDetails!(selected.id, { onCollapse: () => setLevel('mini'), onClose: () => select(null) })}
+        </FadeIn>}
+      </View>
+    </View>
+  }
 
   return <View style={{ flex: 1, width: '100%', backgroundColor: p.bg }}>
     <View style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -189,6 +283,62 @@ const popover = {
   backgroundColor: p.card, boxShadow: popoverShadow,
 }
 
+/** Wide list panel: a labelled, wrapping row of filter chips. */
+function FilterRow({ label, children }: { label: string; children: ReactNode }) {
+  return <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+    <Text style={[font('body', 400), { width: 38, paddingTop: 6, fontSize: 12.5, color: p.muted }]}>{label}</Text>
+    <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{children}</View>
+  </View>
+}
+
+/** Pill toggle for the wide list panel: city picker (filled when chosen) or category switch (coloured dot, muted when hidden). */
+function FilterChip({ label, on, dot, checkbox = false, onPress }: { label: string; on: boolean; dot?: string; checkbox?: boolean; onPress(): void }) {
+  const filled = on && !checkbox
+  return <Pressable accessibilityRole={checkbox ? 'checkbox' : 'button'} accessibilityLabel={label} accessibilityState={checkbox ? { checked: on } : { selected: on }} onPress={onPress}
+    style={({ pressed, hovered }: PressState) => ({
+      minHeight: 30, paddingHorizontal: 11, borderRadius: 15, flexDirection: 'row', alignItems: 'center', gap: 6,
+      borderWidth: filled || (checkbox && on) ? stroke : 1, borderColor: filled || (checkbox && on) ? p.ink : p.line2,
+      backgroundColor: filled ? p.accent : hovered ? p.hl : checkbox && !on ? p.card2 : p.card, opacity: pressed ? 0.75 : 1,
+    })}>
+    {!!dot && <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: on ? dot : p.line2 }} />}
+    <Text style={[font('body', filled || on ? 700 : 500), { fontSize: 13, color: filled ? p.onaccent : on ? p.ink : p.muted }]}>{label}</Text>
+  </Pressable>
+}
+
+/** One saved place in the wide list panel. Hover lights the pin; the row selects it; the chevron opens the details panel. */
+function PlaceRow({ entry, view, selected, hovered, onPress, onOpen, onHover, onLayout }: {
+  entry: Candidate; view: TripView; selected: boolean; hovered: boolean
+  onPress(): void; onOpen(): void; onHover(on: boolean): void; onLayout(event: LayoutChangeEvent): void
+}) {
+  const card = placeCardProps(entry, view)
+  const cat = categoryOf(entry.tags)
+  const area = placeArea(entry).join(' · ') || card.area
+  return <View onLayout={onLayout} style={{
+    flexDirection: 'row', alignItems: 'stretch', borderTopWidth: 1, borderColor: p.line, backgroundColor: selected ? p.hl : hovered ? p.bg : p.card,
+  }}>
+    <View style={{ width: 4, backgroundColor: selected ? p.accent : 'transparent' }} />
+    <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`Show ${entry.label} on the map`} onPress={onPress}
+      onHoverIn={() => onHover(true)} onHoverOut={() => onHover(false)}
+      style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 76, paddingLeft: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.8 : 1 })}>
+      <PlaceThumbnail uri={card.thumbnailUrl} category={cat} size={52} radius={8} />
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Text numberOfLines={1} style={[font('body', 700), { fontSize: 15, color: p.ink }]}>{entry.label}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <CategoryChip category={cat} />
+          {entry.state === 'unresolved' && <Chip label="Needs details" bg={p.warnBg} fg={p.warnInk} />}
+          {!!area && entry.state !== 'unresolved' && <Meta numberOfLines={1}>{area}</Meta>}
+        </View>
+        {entry.votes.length > 0 && <ReactionCounts votes={entry.votes} />}
+      </View>
+    </Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Open details for ${entry.label}`} onPress={onOpen}
+      onHoverIn={() => onHover(true)} onHoverOut={() => onHover(false)}
+      style={({ pressed, hovered: over }: PressState) => ({ width: 40, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1, backgroundColor: over ? p.hl : 'transparent' })}>
+      <Icon name="chevronRight" size={18} color={p.muted} />
+    </Pressable>
+  </View>
+}
+
 /** Saved places as a bottom sheet over the map: thumbnail, name, category, area and reaction counts. */
 function PlaceList({ view, places, onPick, onClose }: { view: TripView; places: Candidate[]; onPick(id: string): void; onClose(): void }) {
   useEffect(() => {
@@ -262,6 +412,7 @@ export function PlaceScreen({
   /** Remove (exclude) a resolved place from the trip. Omit when the server cannot do it. */ onRemove?(): void
   /** Show a scheduled day in Trip. */ onOpenDay?(date: string): void
 }) {
+  const wide = useWide()
   const ownNote = candidate.notes?.find((note) => note.memberId === actor)?.text ?? ''
   const [note, setNote] = useState(ownNote)
   const [editingNote, setEditingNote] = useState(false)
@@ -312,35 +463,21 @@ export function PlaceScreen({
 
   const remove = canRemove ? () => { setVotesOpen(false); onRemove!() } : undefined
 
-  return <View style={[{ flex: 1, backgroundColor: p.bg }, sheet ? {
-    borderTopWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18, overflow: 'hidden',
-  } : null]}>
-    {sheet && <View style={{ height: 48, paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-      {onCollapse ? <IconButton icon="chevronDown" variant="ghost" iconSize={24} strokeWidth={2.2} accessibilityLabel="Collapse" onPress={onCollapse} /> : <View />}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-        {remove && <IconButton icon="trash" variant="danger" size={40} iconSize={18} accessibilityLabel={`Remove ${candidate.label} from the trip`} onPress={remove} disabled={busy} />}
-        {onClose && <IconButton icon="close" variant="ghost" iconSize={20} strokeWidth={2.2} accessibilityLabel="Close" onPress={onClose} />}
+  const photo = <PhotoGrid category={cat.key} uri={thumbnail} row={wide && !sheet ? 118 : 76} />
+  const titleBlock = <View style={{ gap: 8 }}>
+      {area.length > 0 && <Meta>{area.join(' › ')}</Meta>}
+      <Title size={28} style={{ lineHeight: 32 }}>{candidate.label}</Title>
+      <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+        <CategoryChip category={cat} size="lg" />
+        {extraTags.map((tag) => <Chip key={tag} label={tag} bg={p.card2} fg={p.soft} size="sm" />)}
+        {candidate.state === 'unresolved' && <Chip label="Needs details" bg={p.warnBg} fg={p.warnInk} size="lg" />}
       </View>
-    </View>}
-
-    <ScrollView style={common.screen} keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: sheet ? 0 : 4, paddingBottom: 20, gap: 14 }}>
-      <PhotoGrid category={cat.key} uri={thumbnail} />
-
-      <View style={{ gap: 8 }}>
-        {area.length > 0 && <Meta>{area.join(' › ')}</Meta>}
-        <Title size={28} style={{ lineHeight: 32 }}>{candidate.label}</Title>
-        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-          <CategoryChip category={cat} size="lg" />
-          {extraTags.map((tag) => <Chip key={tag} label={tag} bg={p.card2} fg={p.soft} size="sm" />)}
-          {candidate.state === 'unresolved' && <Chip label="Needs details" bg={p.warnBg} fg={p.warnInk} size="lg" />}
-        </View>
-      </View>
-
+    </View>
+  const votesBlock = <>
       <Pressable accessibilityRole="button" accessibilityLabel={`Show votes. ${reactionOrder.map((reaction) => `${reactionStyles[reaction].label} ${reactionCounts(candidate.votes)[reaction]}`).join(', ')}`}
         onPress={() => setVotesOpen(true)}
-        style={({ pressed }) => ({ minHeight: 52, paddingHorizontal: 14, borderRadius: 14, borderWidth: stroke, borderColor: p.ink,
-          backgroundColor: p.card, justifyContent: 'center', opacity: pressed ? 0.75 : 1 })}>
+        style={({ pressed, hovered }: PressState) => ({ minHeight: 52, paddingHorizontal: 14, borderRadius: 14, borderWidth: stroke, borderColor: p.ink,
+          backgroundColor: wide && hovered ? p.hl : p.card, justifyContent: 'center', opacity: pressed ? 0.75 : 1 })}>
         <ReactionCounts votes={candidate.votes} size="md" style={{ justifyContent: 'space-between' }} />
       </Pressable>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: -6 }}>
@@ -351,19 +488,19 @@ export function PlaceScreen({
             accessibilityState={{ selected: on, disabled: busy }} disabled={busy}
             onPress={() => onEdit({ kind: 'vote', candidateId: candidate.id, value: on ? null : reaction })}
             style={({ pressed }) => ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.45 : pressed ? 0.7 : 1 })}>
-            <View style={{ padding: 2, borderRadius: 20, borderWidth: 2, borderColor: on ? p.ink : 'transparent' }}>
+            {({ hovered }: PressState) => <View style={{ padding: 2, borderRadius: 20, borderWidth: 2, borderColor: on ? p.ink : wide && hovered && !busy ? p.line2 : 'transparent' }}>
               <View style={{ opacity: ownVote && !on ? 0.5 : 1 }}><ReactionGlyph reaction={reaction} size={30} /></View>
-            </View>
+            </View>}
           </Pressable>
         })}
       </View>
-
-      {!!candidate.description && <View style={{ paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: p.hl, borderWidth: stroke,
-        borderColor: p.ink, flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
-        <Icon name="spark" size={16} style={{ marginTop: 3 }} />
-        <Copy style={{ flex: 1, lineHeight: 24 }}>{candidate.description}</Copy>
-      </View>}
-
+    </>
+  const descBlock = !!candidate.description && <View style={{ paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: p.hl, borderWidth: stroke,
+      borderColor: p.ink, flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
+      <Icon name="spark" size={16} style={{ marginTop: 3 }} />
+      <Copy style={{ flex: 1, lineHeight: 24 }}>{candidate.description}</Copy>
+    </View>
+  const matchBlock = <>
       {candidate.state === 'unresolved' && !resolveAvailable && <Panel>
         <Copy muted>Place lookup is not turned on for this server, so this place cannot be matched here.</Copy>
         <Button label="Not this time" disabled={busy} onPress={() => onEdit({ kind: 'exclude', candidateId: candidate.id })} style={{ alignSelf: 'flex-start' }} />
@@ -382,28 +519,28 @@ export function PlaceScreen({
           <Button grow label="Save match" kind="primary" disabled={busy || !choice} onPress={() => onEdit({ kind: 'resolve', candidateId: candidate.id, placeId: choice })} />
         </View>
       </Panel>}
-
-      <View style={{ borderWidth: stroke, borderColor: p.ink, borderRadius: 14, backgroundColor: p.card, overflow: 'hidden' }}>
-        {sources.length === 0 && <View style={{ paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: p.line }}>
-          <Meta>No source is attached to this place.</Meta>
-        </View>}
-        {sources.map(({ id, source }) => source
-          ? <SourceRow key={id} source={source} view={view} onExternal={onExternal} showPostLink={!!source.sharedPost?.url && source !== original} />
-          : <View key={id} style={{ paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: p.line }}><Meta>Source {id}</Meta></View>)}
-        <View style={{ paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', gap: 8, alignItems: 'flex-start', borderBottomWidth: venue || original ? 1 : 0, borderColor: p.line }}>
-          <Icon name="pin" size={16} color={p.soft} style={{ marginTop: 2 }} />
-          <Copy size={14} muted={!venue?.address} style={{ flex: 1, lineHeight: 21 }}>
-            {venue?.address || (venue ? 'Address not provided.' : 'Needs a confirmed location.')}
-          </Copy>
-        </View>
-        {(venue || original) && <View style={{ flexDirection: 'row' }}>
-          {venue && <TextLink label="Google Maps" style={{ flex: 1, minHeight: 48 }} onPress={() => onExternal(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([venue.name, venue.address, venue.city].filter(Boolean).join(' '))}`)} />}
-          {venue && original && <View style={{ width: 1, backgroundColor: p.line }} />}
-          {original?.sharedPost && <TextLink label="Original post" accessibilityLabel={`Original ${original.sharedPost.platform} post`} style={{ flex: 1, minHeight: 48 }}
-            onPress={() => onExternal(original.sharedPost!.url)} />}
-        </View>}
+    </>
+  const sourcesBlock = <View style={{ borderWidth: stroke, borderColor: p.ink, borderRadius: 14, backgroundColor: p.card, overflow: 'hidden' }}>
+      {sources.length === 0 && <View style={{ paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: p.line }}>
+        <Meta>No source is attached to this place.</Meta>
+      </View>}
+      {sources.map(({ id, source }) => source
+        ? <SourceRow key={id} source={source} view={view} onExternal={onExternal} showPostLink={!!source.sharedPost?.url && source !== original} />
+        : <View key={id} style={{ paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: p.line }}><Meta>Source {id}</Meta></View>)}
+      <View style={{ paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', gap: 8, alignItems: 'flex-start', borderBottomWidth: venue || original ? 1 : 0, borderColor: p.line }}>
+        <Icon name="pin" size={16} color={p.soft} style={{ marginTop: 2 }} />
+        <Copy size={14} muted={!venue?.address} style={{ flex: 1, lineHeight: 21 }}>
+          {venue?.address || (venue ? 'Address not provided.' : 'Needs a confirmed location.')}
+        </Copy>
       </View>
-
+      {(venue || original) && <View style={{ flexDirection: 'row' }}>
+        {venue && <TextLink label="Google Maps" style={{ flex: 1, minHeight: 48 }} onPress={() => onExternal(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([venue.name, venue.address, venue.city].filter(Boolean).join(' '))}`)} />}
+        {venue && original && <View style={{ width: 1, backgroundColor: p.line }} />}
+        {original?.sharedPost && <TextLink label="Original post" accessibilityLabel={`Original ${original.sharedPost.platform} post`} style={{ flex: 1, minHeight: 48 }}
+          onPress={() => onExternal(original.sharedPost!.url)} />}
+      </View>}
+    </View>
+  const noteBlock = <>
       {editingNote ? <View style={{ gap: 8 }}>
         <Input accessibilityLabel="Your note" placeholder="Something the group should know" value={note} onChangeText={setNote} multiline autoFocus />
         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -423,44 +560,63 @@ export function PlaceScreen({
         <Copy size={13.5} weight={700}>{memberName(entry.memberId)}</Copy>
         <Copy size={13.5} color={p.soft} style={common.grow}>{entry.text}</Copy>
       </View>)}
-
-      {(candidate.state === 'resolved' || visits.length > 0) && <View style={{ gap: 8 }}>
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          {days.map((value, index) => {
-            const scheduled = booked.has(value)
-            const picked = !scheduled && date === value
-            return <Pressable key={value} accessibilityRole="button"
-              accessibilityLabel={`Day ${index + 1}, ${formatDate(value)}${scheduled ? ', scheduled' : ''}`}
-              accessibilityHint={scheduled ? (onOpenDay ? 'Opens this day in Trip' : undefined) : 'Choose a time to add this place'}
-              accessibilityState={{ selected: scheduled || picked, disabled: busy || (!scheduled && candidate.state !== 'resolved') }}
-              disabled={busy || (scheduled ? !onOpenDay : candidate.state !== 'resolved')}
-              onPress={() => scheduled ? onOpenDay?.(value) : setDate(picked ? '' : value)}
-              style={({ pressed }) => ({ flex: 1, minHeight: 44, borderRadius: 22, borderWidth: picked ? 2 : stroke, borderColor: p.ink,
-                backgroundColor: scheduled ? p.accent : picked ? p.hl : p.card, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.75 : 1 })}>
-              <Text style={[font('body', 700), { fontSize: 14, color: scheduled ? p.onaccent : p.ink }]}>Day {index + 1}</Text>
-            </Pressable>
-          })}
+    </>
+  const scheduleBlock = (candidate.state === 'resolved' || visits.length > 0) && <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row', gap: 6 }}>
+        {days.map((value, index) => {
+          const scheduled = booked.has(value)
+          const picked = !scheduled && date === value
+          return <Pressable key={value} accessibilityRole="button"
+            accessibilityLabel={`Day ${index + 1}, ${formatDate(value)}${scheduled ? ', scheduled' : ''}`}
+            accessibilityHint={scheduled ? (onOpenDay ? 'Opens this day in Trip' : undefined) : 'Choose a time to add this place'}
+            accessibilityState={{ selected: scheduled || picked, disabled: busy || (!scheduled && candidate.state !== 'resolved') }}
+            disabled={busy || (scheduled ? !onOpenDay : candidate.state !== 'resolved')}
+            onPress={() => scheduled ? onOpenDay?.(value) : setDate(picked ? '' : value)}
+            style={({ pressed }) => ({ flex: 1, minHeight: 44, borderRadius: 22, borderWidth: picked ? 2 : stroke, borderColor: p.ink,
+              backgroundColor: scheduled ? p.accent : picked ? p.hl : p.card, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.75 : 1 })}>
+            <Text style={[font('body', 700), { fontSize: 14, color: scheduled ? p.onaccent : p.ink }]}>Day {index + 1}</Text>
+          </Pressable>
+        })}
+      </View>
+      {visits.map((visit) => <Meta key={`${visit.date}${visit.start}`}>
+        Scheduled · Day {days.indexOf(visit.date) + 1} · <Mono size={12.5} color={p.soft}>{formatTime(visit.start)}–{formatTime(visit.end)}</Mono>
+      </Meta>)}
+      {!!date && candidate.state === 'resolved' && <View style={{ gap: 8 }}>
+        <Copy muted size={13.5}>Add to Day {days.indexOf(date) + 1} · {formatDate(date)}. The accepted itinerary stays as it is until someone applies the proposal.</Copy>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={common.grow}><Meta>Start (HH:MM)</Meta><Input accessibilityLabel="Start time" value={start} onChangeText={setStart} placeholder="14:00" /></View>
+          <View style={common.grow}><Meta>End (HH:MM)</Meta><Input accessibilityLabel="End time" value={end} onChangeText={setEnd} placeholder="14:45" /></View>
         </View>
-        {visits.map((visit) => <Meta key={`${visit.date}${visit.start}`}>
-          Scheduled · Day {days.indexOf(visit.date) + 1} · <Mono size={12.5} color={p.soft}>{formatTime(visit.start)}–{formatTime(visit.end)}</Mono>
-        </Meta>)}
-        {!!date && candidate.state === 'resolved' && <View style={{ gap: 8 }}>
-          <Copy muted size={13.5}>Add to Day {days.indexOf(date) + 1} · {formatDate(date)}. The accepted itinerary stays as it is until someone applies the proposal.</Copy>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={common.grow}><Meta>Start (HH:MM)</Meta><Input accessibilityLabel="Start time" value={start} onChangeText={setStart} placeholder="14:00" /></View>
-            <View style={common.grow}><Meta>End (HH:MM)</Meta><Input accessibilityLabel="End time" value={end} onChangeText={setEnd} placeholder="14:45" /></View>
-          </View>
-          <Button label="Preview addition" kind="primary" disabled={busy || !isTime(start) || !isTime(end) || start >= end} onPress={() => onPlan({
-            date, start: localTripTime(date, start, view.trip.timezone), end: localTripTime(date, end, view.trip.timezone),
-          })} />
-        </View>}
+        <Button label="Preview addition" kind="primary" disabled={busy || !isTime(start) || !isTime(end) || start >= end} onPress={() => onPlan({
+          date, start: localTripTime(date, start, view.trip.timezone), end: localTripTime(date, end, view.trip.timezone),
+        })} />
       </View>}
+    </View>
+  const removeBlock = !sheet && remove && <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${candidate.label} from the trip`} onPress={remove} disabled={busy}
+      style={({ pressed }) => ({ minHeight: 48, borderRadius: 24, borderWidth: stroke, borderColor: p.warn, backgroundColor: p.card,
+        alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.45 : pressed ? 0.7 : 1 })}>
+      <Icon name="trash" size={20} color={p.warn} />
+    </Pressable>
+  // Wide page (not the map's side panel): media and sources on the left, details, votes, notes and actions on the right.
+  const twoColumns = wide && !sheet
 
-      {!sheet && remove && <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${candidate.label} from the trip`} onPress={remove} disabled={busy}
-        style={({ pressed }) => ({ minHeight: 48, borderRadius: 24, borderWidth: stroke, borderColor: p.warn, backgroundColor: p.card,
-          alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.45 : pressed ? 0.7 : 1 })}>
-        <Icon name="trash" size={20} color={p.warn} />
-      </Pressable>}
+  return <View style={[{ flex: 1, backgroundColor: p.bg }, sheet && !wide ? {
+    borderTopWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18, overflow: 'hidden',
+  } : null]}>
+    {sheet && <View style={{ height: 48, paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      {onCollapse ? <IconButton icon={wide ? 'chevronRight' : 'chevronDown'} variant="ghost" iconSize={24} strokeWidth={2.2} accessibilityLabel="Collapse" onPress={onCollapse} /> : <View />}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        {remove && <IconButton icon="trash" variant="danger" size={40} iconSize={18} accessibilityLabel={`Remove ${candidate.label} from the trip`} onPress={remove} disabled={busy} />}
+        {onClose && <IconButton icon="close" variant="ghost" iconSize={20} strokeWidth={2.2} accessibilityLabel="Close" onPress={onClose} />}
+      </View>
+    </View>}
+
+    <ScrollView style={twoColumns ? { flex: 1, width: '100%' } : common.screen} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ paddingHorizontal: twoColumns ? 28 : 16, paddingTop: twoColumns ? 20 : sheet ? 0 : 4, paddingBottom: 20, gap: 14 }}>
+      {twoColumns ? <View style={{ width: '100%', maxWidth: wideSize.content + 16, alignSelf: 'center', flexDirection: 'row', alignItems: 'flex-start', gap: 28 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 14 }}>{photo}{sourcesBlock}{matchBlock}</View>
+        <View style={{ flex: 1, minWidth: 0, gap: 14 }}>{titleBlock}{votesBlock}{descBlock}{noteBlock}{scheduleBlock}{removeBlock}</View>
+      </View> : <>{photo}{titleBlock}{votesBlock}{descBlock}{matchBlock}{sourcesBlock}{noteBlock}{scheduleBlock}{removeBlock}</>}
     </ScrollView>
 
     {votesOpen && <VotesSheet view={view} candidate={candidate} onClose={() => setVotesOpen(false)} />}
@@ -484,7 +640,7 @@ function SourceRow({ source, view, onExternal, showPostLink }: { source: Source;
 }
 
 /** Photo grid: a large tile and two small ones. The shared post's thumbnail fills the large tile when there is one. */
-function PhotoGrid({ category, uri }: { category: CategoryKey; uri: string | null }) {
+function PhotoGrid({ category, uri, row = 76 }: { category: CategoryKey; uri: string | null; row?: number }) {
   const [width, setWidth] = useState(0)
   const [failed, setFailed] = useState(false)
   const onLayout = (event: LayoutChangeEvent) => {
@@ -495,16 +651,16 @@ function PhotoGrid({ category, uri }: { category: CategoryKey; uri: string | nul
   const column = Math.max(0, (width - gap * 2) / 3)
   const bigWidth = column * 2 + gap
   const tile = { borderRadius: 12, borderWidth: 1, borderColor: p.line2, overflow: 'hidden' as const, backgroundColor: p.card2 }
-  return <View onLayout={onLayout} accessible={false} style={{ height: 76 * 2 + gap, flexDirection: 'row', gap }}>
+  return <View onLayout={onLayout} accessible={false} style={{ height: row * 2 + gap, flexDirection: 'row', gap }}>
     {width > 0 && <>
-      <View style={[tile, { width: bigWidth, height: 76 * 2 + gap }]}>
+      <View style={[tile, { width: bigWidth, height: row * 2 + gap }]}>
         {uri && !failed
           ? <Image source={{ uri }} accessibilityIgnoresInvertColors resizeMode="cover" style={{ width: '100%', height: '100%' }} onError={() => setFailed(true)} />
-          : <StripeTile category={category} width={bigWidth} height={76 * 2 + gap} stripe={8} />}
+          : <StripeTile category={category} width={bigWidth} height={row * 2 + gap} stripe={8} />}
       </View>
       <View style={{ width: column, gap }}>
-        <View style={[tile, { height: 76 }]}><StripeTile category={category} width={column} height={76} stripe={8} direction="down" /></View>
-        <View style={[tile, { height: 76 }]}><StripeTile category={category} width={column} height={76} stripe={8} reverse /></View>
+        <View style={[tile, { height: row }]}><StripeTile category={category} width={column} height={row} stripe={8} direction="down" /></View>
+        <View style={[tile, { height: row }]}><StripeTile category={category} width={column} height={row} stripe={8} reverse /></View>
       </View>
     </>}
   </View>
@@ -523,6 +679,41 @@ function VotesSheet({ view, candidate, onClose }: { view: TripView; candidate: C
       .map((member) => ({ id: member.id, name: member.name, color: pendingMemberColor })) },
   ]
   const { scrim, panel, onLayout, close } = useSheetMotion(onClose)
+  const wide = useWide()
+  // Wide: a centred dialog over the whole window (names beside the avatars) instead of a bottom sheet.
+  if (wide) return <Modal transparent animationType="fade" visible onRequestClose={onClose}>
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Hide votes" onPress={onClose}
+        style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: p.scrim }} />
+      <FadeIn y={10} accessibilityViewIsModal style={{ width: '100%', maxWidth: 600, borderWidth: stroke, borderColor: p.ink, borderRadius: 18, backgroundColor: p.card,
+        paddingTop: 16, paddingBottom: 20, paddingHorizontal: 18, gap: 16, boxShadow: popoverShadow }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Heading size={20}>Votes · {candidate.label}</Heading>
+          <IconButton icon="close" variant="ghost" size={36} iconSize={18} strokeWidth={2.2} accessibilityLabel="Hide votes" onPress={onClose} />
+        </View>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          {columns.map((column) => <View key={column.key} accessible accessibilityLabel={`${column.label}: ${column.members.length ? column.members.map((member) => member.name).join(', ') : 'nobody'}`}
+            style={{ flex: 1, minWidth: 0, gap: 10, padding: 8, borderRadius: 12, backgroundColor: p.bg }}>
+            <View style={{ alignItems: 'center', gap: 4 }}>
+              {column.key === 'none'
+                ? <View style={{ width: 30, height: 30, borderRadius: 15, borderWidth: stroke, borderStyle: 'dashed', borderColor: reactionPending.ring, alignItems: 'center', justifyContent: 'center' }}>
+                  <Svg width={15} height={15} viewBox="0 0 24 24"><Path d={reactionPending.d} stroke={reactionPending.ring} strokeWidth={reactionPending.strokeWidth} strokeLinecap="round" /></Svg>
+                </View>
+                : <ReactionGlyph reaction={column.key} size={30} />}
+              <Mono size={14}>{column.members.length}</Mono>
+              <Meta>{column.label}</Meta>
+            </View>
+            {column.members.map((member) => <View key={member.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: member.color, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={[font('body', 700), { color: p.onaccent, fontSize: 12 }]}>{member.name.trim()[0]?.toUpperCase() ?? '?'}</Text>
+              </View>
+              <Text numberOfLines={1} style={[font('body', 500), { flex: 1, minWidth: 0, fontSize: 13, color: p.ink }]}>{member.name}</Text>
+            </View>)}
+          </View>)}
+        </View>
+      </FadeIn>
+    </View>
+  </Modal>
   return <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 60 }}>
     <Animated.View style={[{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }, scrim]}>
       <Pressable accessibilityRole="button" accessibilityLabel="Hide votes" onPress={close}

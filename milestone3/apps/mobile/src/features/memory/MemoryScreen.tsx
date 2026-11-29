@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { Candidate, Place, SavedSummary, Source, TripView } from '@waymark/contracts'
-import { SlideIn } from '../../ui/motion'
+import { FadeIn, SlideIn } from '../../ui/motion'
+import { useWide } from '../../ui/layout'
+import type { PressState } from '../../ui/hover'
 import { PlaceThumbnail } from '../../ui/PlaceCard'
-import { Button, CategoryChip, ErrorText, Icon, IconButton, Mono, TextLink, Title, categoryOf, font, p, stroke, type IconName } from '../../ui/primitives'
+import { Button, CategoryChip, ErrorText, Heading, Icon, IconButton, Mono, TextLink, Title, categoryOf, font, p, shadow, stroke, type IconName } from '../../ui/primitives'
 
 /** "11/18 20:14" in the trip's time zone. */
 function stamp(iso: string, timeZone: string, withDate = true) {
@@ -33,6 +35,7 @@ type Props = {
 
 /** Trip memory (#8): Import log and Summaries behind a segmented control. */
 export function MemoryScreen({ view, busy, onPlace, onRetry, onExternal, onResolve, onSearch, onEditNote }: Props) {
+  const wide = useWide()
   const [section, setSection] = useState<'imports' | 'summaries'>('imports')
   const [adding, setAdding] = useState<{ candidate: Candidate; source: Source } | null>(null)
   const [fixed, setFixed] = useState<string[]>([])
@@ -67,6 +70,25 @@ export function MemoryScreen({ view, busy, onPlace, onRetry, onExternal, onResol
   const log = [...cards, ...failed, ...needs]
   const summaries = [...view.memory.summaries].sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt))
 
+  const importsView = log.length ? log : <Empty title="No imports yet" text="Posts analyzed from the linked Discord channel appear here." />
+  const summariesView = summaries.length ? summaries.map((summary) => <SummaryCard key={summary.id} summary={summary} view={view} busy={busy} onEditNote={onEditNote} />)
+    : <Empty title="No saved summaries" text="Summaries saved from Discord appear here." />
+  const addSheet = !!adding && onResolve && <AddPlaceSheet candidate={adding.candidate} source={adding.source} busy={busy} onSearch={onSearch}
+    onClose={() => setAdding(null)} onConfirm={(placeId) => {
+      setFixed((old) => [...old, adding.candidate.id])
+      onResolve(adding.candidate.id, placeId)
+      setAdding(null)
+    }} />
+
+  // Wide: the import log and the summaries side by side (each scrolls on its own) in one centred 1100px block.
+  if (wide) return <View style={{ flex: 1, width: '100%', borderTopWidth: 1, borderColor: p.line }}>
+    <View style={{ flex: 1, width: '100%', maxWidth: 1100, alignSelf: 'center', flexDirection: 'row', gap: 28, paddingHorizontal: 28, paddingTop: 20 }}>
+      <MemoryColumn icon="link" title="Import log" count={log.length} grow={1.15}>{importsView}</MemoryColumn>
+      <MemoryColumn icon="chat" title="Summaries" count={summaries.length} grow={1}>{summariesView}</MemoryColumn>
+    </View>
+    {addSheet}
+  </View>
+
   return <View style={{ flex: 1, width: '100%', maxWidth: 660, alignSelf: 'center' }}>
     <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
       <View accessibilityRole="tablist" style={{ flexDirection: 'row', padding: 4, borderWidth: stroke, borderColor: p.ink, borderRadius: 24, backgroundColor: p.card }}>
@@ -76,17 +98,21 @@ export function MemoryScreen({ view, busy, onPlace, onRetry, onExternal, onResol
     </View>
     <ScrollView style={{ flex: 1, borderTopWidth: 1, borderColor: p.line }} keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ paddingTop: 12, paddingHorizontal: 16, paddingBottom: 18, gap: 10 }}>
-      {section === 'imports'
-        ? log.length ? log : <Empty title="No imports yet" text="Posts analyzed from the linked Discord channel appear here." />
-        : summaries.length ? summaries.map((summary) => <SummaryCard key={summary.id} summary={summary} view={view} busy={busy} onEditNote={onEditNote} />)
-          : <Empty title="No saved summaries" text="Summaries saved from Discord appear here." />}
+      {section === 'imports' ? importsView : summariesView}
     </ScrollView>
-    {!!adding && onResolve && <AddPlaceSheet candidate={adding.candidate} source={adding.source} busy={busy} onSearch={onSearch}
-      onClose={() => setAdding(null)} onConfirm={(placeId) => {
-        setFixed((old) => [...old, adding.candidate.id])
-        onResolve(adding.candidate.id, placeId)
-        setAdding(null)
-      }} />}
+    {addSheet}
+  </View>
+}
+
+/** Wide layout: one titled, independently scrolling column of Trip memory. */
+function MemoryColumn({ icon, title, count, grow, children }: { icon: IconName; title: string; count: number; grow: number; children: ReactNode }) {
+  return <View accessibilityRole="none" style={{ flex: grow, flexBasis: 0, minWidth: 0 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 12 }}>
+      <Icon name={icon} size={18} />
+      <Heading size={18}>{title}</Heading>
+      <Mono size={13} color={p.soft}>{count}</Mono>
+    </View>
+    <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10, paddingBottom: 28 }}>{children}</ScrollView>
   </View>
 }
 
@@ -116,9 +142,10 @@ const cardBox = { padding: 10, borderRadius: 14, flexDirection: 'row', alignItem
 
 /** C14: an imported place: thumbnail, name + category, "@handle · platform" (or the message), sharer · time, chevron. */
 function ImportCard({ source, candidate, byLine, onPlace }: { source: Source; candidate: Candidate; byLine: string; onPlace(id: string): void }) {
+  const wide = useWide()
   const handle = handleOf(source)
   return <Pressable accessibilityRole="button" accessibilityLabel={`${candidate.label}, ${handle ?? 'Discord message'}, ${byLine}`} onPress={() => onPlace(candidate.id)}
-    style={({ pressed }) => [cardBox, { borderWidth: 1, borderColor: p.line, backgroundColor: p.card, opacity: pressed ? 0.75 : 1 }]}>
+    style={({ pressed, hovered }: PressState) => [cardBox, { borderWidth: 1, borderColor: wide && hovered ? p.ink : p.line, backgroundColor: wide && hovered ? p.bg : p.card, opacity: pressed ? 0.75 : 1 }]}>
     <PlaceThumbnail uri={source.sharedPost?.thumbnailUrl} category={categoryOf(candidate.tags)} size={56} />
     <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -206,6 +233,8 @@ function NeedsCard({ source, candidate, byLine, fixed, busy, onPlace, onAdd, onE
 function AddPlaceSheet({ candidate, source, busy, onSearch, onClose, onConfirm }: {
   candidate: Candidate; source: Source; busy: boolean; onSearch?(query: string): Promise<Place[]>; onClose(): void; onConfirm(placeId: string): void;
 }) {
+  const wide = useWide()
+  const Panel = wide ? FadeIn : SlideIn // Wide: a centred dialog that fades in instead of a bottom sheet.
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Place[] | null>(null)
   const [choice, setChoice] = useState(candidate.choices.length === 1 ? candidate.choices[0].id : '')
@@ -221,13 +250,16 @@ function AddPlaceSheet({ candidate, source, busy, onSearch, onClose, onConfirm }
   }
   const options = results ?? candidate.choices
   return <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-    <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+    <View style={{ flex: 1, justifyContent: wide ? 'center' : 'flex-end', padding: wide ? 24 : 0 }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: p.scrim }} />
-      <SlideIn accessibilityViewIsModal style={{
+      <Panel accessibilityViewIsModal style={wide ? {
+        width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 22, backgroundColor: p.card,
+        borderWidth: stroke, borderColor: p.ink, borderRadius: 18, maxHeight: '85%', boxShadow: shadow(8, 22, 0.18),
+      } : {
         width: '100%', maxWidth: 660, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 24, backgroundColor: p.card,
         borderTopWidth: stroke, borderLeftWidth: stroke, borderRightWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18, maxHeight: '85%',
       }}>
-        <View style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}><View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p.line2 }} /></View>
+        {!wide && <View style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}><View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p.line2 }} /></View>}
         <Title size={22} style={{ marginBottom: 12 }}>Add place</Title>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 }}>
           <PlaceThumbnail category="other" size={48} />
@@ -267,7 +299,7 @@ function AddPlaceSheet({ candidate, source, busy, onSearch, onClose, onConfirm }
           <Button grow height={48} label="Not this time" onPress={onClose} />
           <Button grow height={48} kind="primary" label="Confirm" disabled={busy || !choice} onPress={() => onConfirm(choice)} />
         </View>
-      </SlideIn>
+      </Panel>
     </View>
   </Modal>
 }

@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Pressable, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native'
+import { Platform, Pressable, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font } from './fonts'
 import { Icon, type IconName } from './icons'
-import { IconButton, Title, stroke } from './primitives'
+import { IconButton, StatusDot, Title, stroke } from './primitives'
+import { wide } from './layout'
 import { p, shadow } from './tokens'
 
 export type TabItem<T extends string> = { id: T; label: string; icon: IconName }
@@ -25,6 +26,71 @@ export function TabBar<T extends string>({ tabs, active, onSelect }: {
           <Text style={[font('body', on ? 700 : 500), { color: p.ink, fontSize: 11, letterSpacing: 0.3, lineHeight: 15 }]}>{label}</Text>
         </Pressable>
       })}
+    </View>
+  </View>
+}
+
+/** react-native-web adds `hovered` and `focused` to the Pressable state; the native types do not know them. */
+export type WebPressState = { pressed: boolean; hovered?: boolean; focused?: boolean }
+
+/** Keyboard focus ring for the desktop layout: only for keyboard focus, never after a mouse click. Installed once. */
+let focusRing = false
+export function useFocusRing() {
+  useEffect(() => {
+    if (Platform.OS !== 'web' || focusRing || typeof document === 'undefined') return
+    focusRing = true
+    const style = document.createElement('style')
+    style.textContent = `[tabindex]:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid ${p.accent}; outline-offset: 2px; }`
+    document.head.appendChild(style)
+  }, [])
+}
+
+/**
+ * Wide-screen navigation (web, 1024px and up): a card sidebar with the wordmark, the open trip with "Switch trip", the four tabs as 44px rows
+ * (hl2 pill behind the active one) and the connection state with the sign-out control at the bottom.
+ */
+export function Sidebar<T extends string>({ tabs, active, onSelect, tripName, tripDates, onSwitchTrip, connection, offline, exitLabel, onExit }: {
+  tabs: readonly TabItem<T>[]; active: T; onSelect(id: T): void
+  tripName: string; tripDates: string; onSwitchTrip?(): void
+  connection: string; offline: boolean; exitLabel?: string; onExit?(): void
+}) {
+  useFocusRing()
+  return <View style={{ width: wide.sidebar, flexShrink: 0, backgroundColor: p.card, borderRightWidth: stroke, borderColor: p.ink, paddingTop: 22, paddingBottom: 16, paddingHorizontal: 14 }}>
+    <View style={{ paddingHorizontal: 8, paddingBottom: 18 }}><Title size={26}>Waymark</Title></View>
+    <View accessible accessibilityLabel={`Open trip: ${tripName}, ${tripDates}`} style={{ marginHorizontal: 4, marginBottom: 18, padding: 12, borderRadius: 12, backgroundColor: p.bg, borderWidth: 1, borderColor: p.line, gap: 2 }}>
+      <Text numberOfLines={2} style={[font('body', 700), { fontSize: 14.5, lineHeight: 19, color: p.ink }]}>{tripName}</Text>
+      <Text numberOfLines={1} style={[font('body', 400), { fontSize: 12.5, color: p.muted }]}>{tripDates}</Text>
+      {!!onSwitchTrip && <Pressable accessibilityRole="button" accessibilityLabel="Switch trip" onPress={onSwitchTrip}
+        style={(state: WebPressState) => ({ alignSelf: 'flex-start', minHeight: 28, marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 4, cursor: 'pointer' as never, opacity: state.pressed ? 0.6 : 1 })}>
+        {(state: WebPressState) => <>
+          <Icon name="refresh" size={13} color={p.link} />
+          <Text style={[font('body', 700), { fontSize: 12.5, color: p.link, textDecorationLine: state.hovered ? 'underline' : 'none' }]}>Switch trip</Text>
+        </>}
+      </Pressable>}
+    </View>
+    <View accessibilityRole="tablist" style={{ gap: 4 }}>
+      {tabs.map(({ id, label, icon }) => {
+        const on = id === active
+        return <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }} onPress={() => onSelect(id)}
+          style={(state: WebPressState) => ({
+            height: 44, borderRadius: 22, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12, cursor: 'pointer' as never,
+            backgroundColor: on ? p.hl2 : state.hovered ? p.bg : 'transparent', opacity: state.pressed ? 0.7 : 1,
+          })}>
+          <Icon name={icon} size={20} color={p.ink} strokeWidth={2} />
+          <Text style={[font('body', on ? 700 : 500), { color: p.ink, fontSize: 14.5 }]}>{label}</Text>
+        </Pressable>
+      })}
+    </View>
+    <View style={{ flex: 1 }} />
+    <View style={{ gap: 8, paddingHorizontal: 8, borderTopWidth: 1, borderColor: p.line, paddingTop: 14 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <StatusDot color={offline ? p.muted : p.teal} />
+        <Text style={[font('body', 500), { fontSize: 12.5, color: p.soft }]}>{connection}</Text>
+      </View>
+      {!!onExit && <Pressable accessibilityRole="button" onPress={onExit}
+        style={(state: WebPressState) => ({ alignSelf: 'flex-start', minHeight: 28, justifyContent: 'center', cursor: 'pointer' as never, opacity: state.pressed ? 0.6 : 1 })}>
+        {(state: WebPressState) => <Text style={[font('body', 700), { fontSize: 12.5, color: p.link, textDecorationLine: state.hovered ? 'underline' : 'none' }]}>{exitLabel ?? 'Disconnect test session'}</Text>}
+      </Pressable>}
     </View>
   </View>
 }
