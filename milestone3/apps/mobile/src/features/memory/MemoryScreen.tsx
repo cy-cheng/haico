@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { personLabel } from '../trip/people'
 import type { Candidate, MemoryEdit, Place, SavedSummary, Source, TripView } from '@waymark/contracts'
 import { FadeIn, SlideIn } from '../../ui/motion'
 import { useWide } from '../../ui/layout'
@@ -51,7 +52,7 @@ export function MemoryScreen({ view, busy, onPlace, onRetry, onExternal, onResol
   const [adding, setAdding] = useState<{ candidate: Candidate; source: Source } | null>(null)
   const [fixed, setFixed] = useState<string[]>([])
   const zone = view.trip.timezone
-  const author = (source: Source) => view.members.find((member) => member.id === source.authorId)?.name ?? source.authorId
+  const author = (source: Source) => personLabel(view, source.authorId)
   const byLine = (source: Source) => `${author(source)} · ${stamp(source.at, zone)}`
   const sources = view.memory.sources.filter((source) => source.importState).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
   const placesOf = (source: Source) => view.memory.candidates.filter((entry) => entry.sourceIds.includes(source.id) && entry.state !== 'excluded')

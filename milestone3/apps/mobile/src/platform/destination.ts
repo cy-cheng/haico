@@ -15,6 +15,26 @@ function trusts(trusted: string | readonly (string | null | undefined)[] | undef
   return false
 }
 
+/** The secret half of an invite link (the server's `invite=`): 16 to 64 URL-safe characters. */
+export const inviteTokenPattern = /^[A-Za-z0-9_-]{16,64}$/
+export const isInviteToken = (value: unknown): value is string => typeof value === 'string' && inviteTokenPattern.test(value)
+
+/**
+ * The query of a trip link: `join=1` joins the trip, `invite={token}` is the trip's current invite token (a join link without one cannot
+ * join, and the server says so), `web=1` only says the page is the web app (the server's "continue in your browser" link adds it).
+ * Each may appear once, in any order; anything else makes the link invalid. A token of the wrong shape is dropped, never passed on.
+ */
+function readTripQuery(url: URL): { join: boolean; invite?: string } | null {
+  const names = [...url.searchParams.keys()]
+  if (names.length !== new Set(names).size || names.some((name) => name !== 'join' && name !== 'invite' && name !== 'web')) return null
+  if (url.searchParams.has('join') && url.searchParams.get('join') !== '1') return null
+  if (url.searchParams.has('web') && url.searchParams.get('web') !== '1') return null
+  const join = url.searchParams.has('join')
+  if (url.searchParams.has('invite') && !join) return null
+  const invite = url.searchParams.get('invite')
+  return { join, ...(isInviteToken(invite) && { invite }) }
+}
+
 // ?guild={g}&channel={c}: the channel is required and nothing else is accepted, so a link cannot carry anything else into the form.
 // `web=1` is also allowed: the server's "continue in your browser" link adds it, and it changes nothing here.
 function readNewTrip(url: URL): NewTripDestination | null {
@@ -29,7 +49,7 @@ function readNewTrip(url: URL): NewTripDestination | null {
 }
 
 // Links carry trip identifiers. The session and API address come from the app.
-// Valid: waymark://trips/{t}[/proposals/{p}][?join=1] or waymark://trips/new?[guild={g}&]channel={c}, and the same paths on an https
+// Valid: waymark://trips/{t}[/proposals/{p}][?join=1[&invite={token}]] or waymark://trips/new?[guild={g}&]channel={c}, and the same paths on an https
 // origin the app trusts.
 export function readDestination(link: string | null, trustedOrigin?: string | readonly (string | null | undefined)[]): Destination | null {
   if (!link) return null
@@ -46,14 +66,13 @@ export function readDestination(link: string | null, trustedOrigin?: string | re
     }
     // "new" is the create-trip page, not a trip: it is read here and nowhere below, so it can never become a trip ID.
     if (/^\/trips\/new\/?$/.test(path)) return readNewTrip(url)
-    // ?join=1 joins the trip; the server's "continue in your browser" link adds web=1, which only says the page is the web app.
-    const query = url.search === '?web=1' ? '' : url.search === '?join=1&web=1' ? '?join=1' : url.search
-    if (query && query !== '?join=1') return null
+    const query = readTripQuery(url)
+    if (!query) return null
     const match = /^\/trips\/([^/]+)(?:\/proposals\/([^/]+))?\/?$/.exec(path)
     if (!match) return null
     const ids = match.slice(1).filter(Boolean).map(decodeURIComponent)
     if (ids.some(id => id === '.' || id === '..' || id === 'new' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id))) return null
-    return { tripId: ids[0], ...(ids[1] && { proposalId: ids[1] }), ...(query && { join: true }) }
+    return { tripId: ids[0], ...(ids[1] && { proposalId: ids[1] }), ...(query.join && { join: true }), ...(query.join && query.invite && { invite: query.invite }) }
   } catch {
     return null
   }
@@ -65,4 +84,13 @@ export function readLink(link: string | null, trustedOrigin?: string | readonly 
   if (callback) return { kind: 'auth', callback }
   const destination = readDestination(link, trustedOrigin)
   return destination ? { kind: 'destination', destination } : null
+}
+
+/**
+ * The link that invites someone to a trip: `{server}/trips/{t}?join=1&invite={token}`. The server's page turns it into the app link.
+ * Null without a token (the server sends it to members only) or with one of the wrong shape.
+ */
+export function inviteLink(base: string, tripId: string, token: string | undefined): string | null {
+  if (!isInviteToken(token)) return null
+  return `${base.replace(/\/+$/, '')}/trips/${encodeURIComponent(tripId)}?join=1&invite=${token}`
 }

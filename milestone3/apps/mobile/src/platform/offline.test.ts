@@ -207,3 +207,40 @@ test('re-saving an unchanged trip only moves the time it was confirmed', async (
   assert.equal(writes.filter((name) => name.startsWith('trip-')).length, 1)
   assert.equal((await cache.loadView(fixture.trip.id))!.view.epoch, fixture.epoch + 1)
 })
+
+test('a trip\'s chat is kept with its copy, and forgetting the trip forgets both and its place in the list', async () => {
+  const storage = memoryCacheStorage()
+  const cache = createOfflineCache(storage, 's', (() => { let at = 0; return () => ++at })())
+  const other = trip('lisbon')
+  await cache.saveList(alex, [fixture.trip, other.trip])
+  await cache.saveView(fixture)
+  await cache.saveView(other)
+  const page = { entries: [{ id: '3', at: '2026-11-20T10:00:00.000Z', kind: 'message' as const, memberId: 'alex', jobId: 'j1', text: 'Plan day 2' }], hasMore: true, revision: 3 }
+  await cache.saveChat(fixture.trip.id, page)
+  await cache.saveChat(other.trip.id, { ...page, revision: 9 })
+  assert.deepEqual(await cache.loadChat(fixture.trip.id), page)
+  await cache.forget(fixture.trip.id)
+  assert.equal(await cache.loadChat(fixture.trip.id), null)
+  assert.equal(await cache.loadView(fixture.trip.id), null)
+  const rest = await cache.load()
+  assert.deepEqual(rest?.trips.map((entry) => entry.id), ['lisbon'])
+  assert.equal(rest?.view?.trip.id, 'lisbon')
+  assert.equal((await cache.loadChat('lisbon') as { revision: number }).revision, 9)
+  assert.equal(storage.names().some((name) => name.includes('taipei')), false)
+})
+
+test('a chat is only kept for a trip that is itself saved, and goes when the trip is trimmed away', async () => {
+  const storage = memoryCacheStorage()
+  const cache = createOfflineCache(storage, 's', (() => { let at = 0; return () => ++at })())
+  const page = { entries: [], hasMore: false, revision: 0 }
+  await cache.saveList(alex, [])
+  await cache.saveChat('never-saved', page)
+  assert.equal(await cache.loadChat('never-saved'), null)
+  for (let index = 0; index <= maxCachedTrips; index += 1) {
+    const saved = trip(`t${index}`)
+    await cache.saveView(saved)
+    await cache.saveChat(saved.trip.id, page)
+  }
+  assert.equal(await cache.loadChat('t0'), null, 'the oldest trip was trimmed with its chat')
+  assert.deepEqual(await cache.loadChat(`t${maxCachedTrips}`), page)
+})

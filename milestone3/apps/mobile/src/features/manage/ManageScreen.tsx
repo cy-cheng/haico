@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import type { ReadScope, TripPatch, TripView } from '@waymark/contracts'
 import {
-  Avatar, Button, Copy, ErrorText, Heading, Icon, Meta, Mono, Panel, Title, common, dateRange, font, memberColor, p, stroke, useRefresh,
+  Button, Copy, ErrorText, Heading, Icon, Meta, Mono, Panel, Title, common, dateRange, font, p, stroke, useRefresh,
 } from '../../ui/primitives'
 import { useWide } from '../../ui/layout'
 import { useConfirm } from '../../ui/confirm'
@@ -10,7 +10,8 @@ import type { PressState } from '../../ui/hover'
 import { collectionSummary, readsNotice, scopeChoices } from './collection'
 import { buildTripPatch, dateChange, dateChangeHint, formFromTrip, impactMessage, planImpact, updateErrorMessage } from './trip-edit'
 import type { TripForm } from './create-trip'
-import { card, Row } from './rows'
+import { card, Pill, Row } from './rows'
+import { DangerZone, DeleteSheet, MembersCard, OrganizerCard, TransferSheet, type AccessActions } from './AccessCards'
 import { TripFields, useTripPickers, zoneText } from './TripFields'
 
 export { card, Row } from './rows'
@@ -20,8 +21,18 @@ type PreviewScenario = 'standard' | 'no-summary' | 'empty'
 const monthDay = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
 
 /** Manage tab (#7, Manage.dc.html): trip basics, members, the Discord bot, Trip memory and export. */
-export function ManageScreen({ view, actor, busy, preview, connection, onMemory, onShare, onExport, onPause, onResume, onCollect, onUpdateTrip, onRefresh, onConnect, onSignIn, onExit, exitLabel = 'Disconnect test session', onResetDemo, onSwitchTrip }: {
-  view: TripView; actor: string; busy: boolean; preview: boolean; onMemory(): void; onShare?: () => void; onExport(): void;
+export function ManageScreen({ view, actor, busy, adminBusy = busy, writesOff, access, preview, connection, onMemory, onShare, onExport, onPause, onResume, onCollect, onUpdateTrip, onRefresh, onConnect, onSignIn, onExit, exitLabel = 'Disconnect test session', onResetDemo, onSwitchTrip }: {
+  view: TripView; actor: string; busy: boolean
+  /** Nothing can be sent right now (a request is running or the trip is a saved copy). Unlike `busy` it stays false on an archived trip, so Unarchive, Delete and Leave still work there. */
+  adminBusy?: boolean
+  /** Why changes are off (offline copy or archived trip): the controls that change the trip are disabled with it. */
+  writesOff?: string
+  /** Roles, invites, leaving, archiving and deleting. Left out where they do not exist (the offline demo). */
+  access?: AccessActions
+  preview: boolean; onMemory(): void
+  /** Builds and shares the invite link (copied on the web, the share sheet on a phone). Resolves with the link so the screen can show it, or null. */
+  onShare?: () => Promise<{ link: string; copied: boolean } | null>
+  onExport(): void;
   onPause(): void
   /** Starts or resumes collection from now on. Used for "Start collecting" when `onCollect` is not given. */ onResume?(): void
   /** Starts or resumes collection with the chosen scope (`collect`). Offers the "include earlier messages" choice when given. */ onCollect?(scope: ReadScope): void
@@ -37,6 +48,9 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
   const confirm = useConfirm()
   const refresh = useRefresh(onRefresh)
   const [finish, setFinish] = useState(false)
+  const [sheet, setSheet] = useState<'transfer' | 'delete' | null>(null)
+  const [invited, setInvited] = useState<{ link: string; copied: boolean } | null>(null)
+  
   const [scope, setScope] = useState<ReadScope>({ mode: 'from_now' })
   // Editing the trip's settings: the form, the trip as it was when the form opened (so only what the person changed is sent), and the result.
   const [form, setForm] = useState<TripForm | null>(null)
@@ -116,25 +130,34 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
       </View>
     </View>
   )
-  const membersCard = (
-      <View style={card}>
-        {view.members.map((member, index) => <View key={member.id} style={{
-          minHeight: 56, paddingVertical: 8, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12,
-          borderBottomWidth: index < view.members.length - 1 || onShare ? 1 : 0, borderColor: p.line,
-        }}>
-          <Avatar name={member.name} color={memberColor(view.members, member.id)} size={36} />
-          <Text style={[font('body', 700), { flex: 1, fontSize: 15, color: p.ink }]}>
-            {member.name}{member.id === actor && <Text style={[font('body', 400), { color: p.muted }]}> · you</Text>}
-          </Text>
-          <Pill label={member.id === trip.creatorId ? 'Creator' : 'Member'} border={p.line2} color={p.soft} size={12} />
-        </View>)}
-        {onShare && <Pressable accessibilityRole="button" accessibilityLabel="Invite members" onPress={onShare} disabled={busy}
-          style={({ pressed }) => ({ minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: busy ? 0.45 : pressed ? 0.7 : 1 })}>
-          <Icon name="plus" size={18} strokeWidth={2.2} />
-          <Text style={[font('body', 700), { fontSize: 14.5, color: p.ink }]}>Invite</Text>
-        </Pressable>}
-      </View>
-  )
+  // The link shown is only good while it is the trip's current one: removing a member or changing the link retires it.
+  const shownInvite = invited && trip.inviteToken && invited.link.endsWith(`invite=${trip.inviteToken}`) ? invited : null
+  const inviteRow = onShare && <View>
+    <Pressable accessibilityRole="button" accessibilityLabel="Invite members" accessibilityHint={writesOff} onPress={() => void onShare().then(setInvited)} disabled={busy}
+      style={({ pressed }) => ({ minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: busy ? 0.45 : pressed ? 0.7 : 1 })}>
+      <Icon name="plus" size={18} strokeWidth={2.2} />
+      <Text style={[font('body', 700), { fontSize: 14.5, color: p.ink }]}>Invite</Text>
+    </Pressable>
+    {!!shownInvite && <View accessibilityLiveRegion="polite" style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 2 }}>
+      <Meta weight={700} color={p.tealInk}>{shownInvite.copied ? 'Invite link copied' : 'Invite link ready to share'}</Meta>
+      <Text selectable style={[font('mono', 400), { fontSize: 11.5, lineHeight: 16, color: p.soft }]}>{shownInvite.link}</Text>
+      <Meta>Anyone with this link who can see #{trip.channelName || trip.channelId} can join. Change the link if it spreads too far.</Meta>
+    </View>}
+  </View>
+  const membersCard = <MembersCard view={view} actor={actor} sending={busy} writesOff={writesOff} footer={inviteRow || undefined} {...access} />
+  const organizerCard = !!access && <OrganizerCard view={view} actor={actor} sending={adminBusy} writesOff={writesOff} {...access} onOpenTransfer={() => setSheet('transfer')} />
+  const dangerZone = !!access && <DangerZone view={view} actor={actor} sending={adminBusy} {...access} onOpenTransfer={() => setSheet('transfer')} onOpenDelete={() => setSheet('delete')} />
+  const accessSheets = <>
+    {sheet === 'transfer' && <TransferSheet view={view} actor={actor} onClose={() => setSheet(null)} onPick={(member) => void (async () => {
+      const ok = await confirm({
+        title: `Make ${member.name} the organizer?`,
+        message: `${member.name} will be able to remove members, change the invite link, set who can apply changes, and archive or delete the trip. You become an ordinary member and can leave the trip.`,
+        confirmLabel: 'Transfer', destructive: true,
+      })
+      if (ok) access?.onTransfer?.(member.id)
+    })()} />}
+    {sheet === 'delete' && access?.onDelete && <DeleteSheet tripName={trip.name} onClose={() => setSheet(null)} onDelete={access.onDelete} />}
+  </>
   const botCard = (
       <View style={[card, { paddingVertical: 12, paddingHorizontal: 14, gap: 12 }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -248,26 +271,22 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
         <View style={{ flex: 1, minWidth: 0, gap: 14 }}>
           <Heading size={16}>Trip details</Heading>{body}
           <Heading size={16} style={{ marginTop: 6 }}>Members</Heading>{membersCard}
+          {!!organizerCard && <><Heading size={16} style={{ marginTop: 6 }}>Organizer</Heading>{organizerCard}</>}
         </View>
         <View style={{ flex: 1, minWidth: 0, gap: 14 }}>
           <Heading size={16}>Discord</Heading>{botCard}
           <Heading size={16} style={{ marginTop: 6 }}>Memory and export</Heading>{memoryLink}{exportRow}
           {!!(previewPanel || connectionRows) && <Heading size={16} style={{ marginTop: 6 }}>Session</Heading>}{previewPanel}{connectionRows}
+          {!!dangerZone && <><Heading size={16} style={{ marginTop: 6, color: p.warn }}>Danger zone</Heading>{dangerZone}</>}
         </View>
-      </View> : <>{body}{membersCard}{botCard}{memoryLink}{exportRow}{previewPanel}{connectionRows}</>}
+      </View> : <>{body}{membersCard}{organizerCard}{botCard}{memoryLink}{exportRow}{previewPanel}{connectionRows}
+        {!!dangerZone && <><Heading size={16} style={{ color: p.warn }}>Danger zone</Heading>{dangerZone}</>}</>}
     </ScrollView>
     {pickers.sheets}
+    {accessSheets}
   </View>
 }
 
 function Missing() {
   return <Copy size={15} muted style={common.grow}>Not provided</Copy>
-}
-
-function Pill({ label, bg, border, color = p.ink, weight = 400, size = 13 }: {
-  label: string; bg?: string; border?: string; color?: string; weight?: 400 | 700; size?: number;
-}) {
-  return <View style={{ paddingVertical: 2, paddingHorizontal: 10, borderRadius: 12, backgroundColor: bg, borderWidth: border ? 1 : 0, borderColor: border }}>
-    <Text style={[font('body', weight), { fontSize: size, color, lineHeight: Math.round(size * 1.45) }]}>{label}</Text>
-  </View>
 }

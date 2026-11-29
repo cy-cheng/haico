@@ -60,7 +60,7 @@ export function SplitSheet({ view, day, draft, plan, onChange, onAddStop, onPick
       </Section>
 
       {([0, 1] as const).map((lane) => <Section key={lane} title={`${lane + 3} · ${groupNames[lane]}`} color={groupColors[lane]}
-        note={memberNames(view.members, plan.groups[lane]) || 'Nobody yet'}>
+        note={memberNames(view, plan.groups[lane]) || 'Nobody yet'}>
         {plan.stops[lane].length === 0 && <Meta>No stops yet. A group can also just have free time.</Meta>}
         {plan.stops[lane].map((stop) => <View key={stop.key} style={{ gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>

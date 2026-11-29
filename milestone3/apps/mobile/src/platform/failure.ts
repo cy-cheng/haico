@@ -1,4 +1,6 @@
 import { NetworkError, RequestError } from './api'
+import { leaveFailure, unarchiveFailure } from '../features/manage/exit'
+import { archivedReason } from '../features/trip/people'
 
 /** What the person sees when a request fails: the message, what to do next, and whether trying again can help. */
 export type FailureText = { message: string; hint?: string; retryable: boolean }
@@ -14,6 +16,18 @@ export function describeFailure(err: unknown): FailureText {
     return { message: err instanceof Error && err.message ? sentence(err.message) : 'Something went wrong. Try again.', retryable: true }
   }
   const message = sentence(err.message)
+  // Wave 3: the roles, invites and archive have their own words and next steps.
+  switch (err.detail.code) {
+    case 'ORGANIZER_ONLY': return { message: 'Only the organizer can do this.', hint: 'Ask the organizer, or ask them to make you the organizer.', retryable: false }
+    case 'TRIP_ARCHIVED': return { message: archivedReason, retryable: false }
+    case 'INVITE_INVALID': return { message: 'This invite link is no longer valid. Ask the organizer for a new one.', retryable: false }
+    case 'ORGANIZER_MUST_TRANSFER': case 'LAST_MEMBER': {
+      const next = leaveFailure(err)
+      if (next) return { ...next, retryable: false }
+      break
+    }
+    case 'CHANNEL_ALREADY_BOUND': return { message: unarchiveFailure(err) ?? message, hint: 'Archive or delete the other trip that uses this Discord channel, then unarchive this one.', retryable: false }
+  }
   if (err.status === 409) return { message, hint: 'The trip was reloaded with the latest version. Review it, then make the change again.', retryable: false }
   if (err.status === 422) return { message, hint: 'Change what you asked for and try again. Sending it again as it is will get the same answer.', retryable: false }
   if (err.status === 429) return { message, hint: 'Too many requests. Wait a moment, then try again.', retryable: true }

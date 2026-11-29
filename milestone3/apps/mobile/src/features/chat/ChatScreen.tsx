@@ -7,6 +7,7 @@ import {
 import { FadeIn } from '../../ui/motion'
 import { useWide } from '../../ui/layout'
 import type { PressState } from '../../ui/hover'
+import { personLabel } from '../trip/people'
 import { clarifyItems, diffDays, draftLines, monthDay, shortLabel } from './diff'
 import { quickPrompts, type QuickPrompt } from './prompts'
 
@@ -22,13 +23,17 @@ export type ChoiceOrigin = { kind: 'clarify'; jobId: string } | { kind: 'poll'; 
 /** The trip has several days and the chat does not know which one a saved-poll pick is for: the person is asked. */
 export type DayPickPending = { summaryId: string; pollId: string; optionId: string }
 export type ChatEntry =
-  | { kind?: undefined; role: 'you' | 'waymark'; text: string }
+  /** A message. `role` 'you' is the viewer; 'member' is another member of a shared chat (`author` names them). Without `author` (the offline demo) no name is shown. */
+  | { kind?: undefined; role: 'you' | 'waymark' | 'member'; text: string; author?: string; /** The author left the trip: drawn muted. */ former?: boolean; key?: string }
   | { kind: 'proposal'; id: string; card: ProposalCard }
-  /** A/B/C question from the AI (clarify) or a saved Discord poll; the pick and its proposal stay attached to it. */
+  /** A/B/C question from the AI (clarify) or a saved Discord poll; the pick and its proposal stay attached to it. `jobIds` are the shared-chat jobs this entry
+   * already shows (so the thread does not show them a second time); `pickedBy` names the member who picked when it was not the viewer (`mine` when it was, in a shared chat); `running` is a pick's job still working. */
   | { kind: 'choice'; id: string; question: string; note?: string; options: ChoiceOption[]; origin: ChoiceOrigin
-    context?: PlanContext; picked?: string; card?: ProposalCard }
+    context?: PlanContext; picked?: string; card?: ProposalCard; jobIds?: string[]; pickedBy?: string; mine?: boolean; running?: ChatWorking }
   /** "Which day is this for?" before a saved-poll option is planned. `options` are the trip's days (id = date). */
   | { kind: 'dayPick'; id: string; question: string; note?: string; options: ChoiceOption[]; pending: DayPickPending }
+  /** A request another member (or this one, on another device) started that is still running, from the shared chat. */
+  | { kind: 'running'; id: string; working: ChatWorking }
 /** A planning job in progress: the step list shown in the AI turn (inside `entryId` when it answers a choice). */
 export type ChatWorking = { steps: string[]; entryId?: string; startedAt: number }
 
@@ -54,13 +59,19 @@ export function ChatHeader({ channel, note, live = true, onMemory }: { channel: 
 }
 
 export function ChatScreen({
-  view, context, busy, conversation, clarify, working, statuses = {}, draft = '', onDraftTaken, planning = true, offline = false, readOnly,
+  view, context, busy, conversation, clarify, working, statuses = {}, draft = '', onDraftTaken, planning = true, offline = false, readOnly, readOnlyPlaceholder = 'Offline', decideNote, history,
   date, refreshing = false, onRefresh, onQuick, onDayPick, onSend, onPick, onPoll, onDecide, onReview, onResetContext, onMemory,
 }: {
   view: TripView; context: ChatContext | null; busy: boolean; conversation: ChatEntry[]; clarify: Clarification | null
   working: ChatWorking | null; planning?: boolean; offline?: boolean
   /** Why nothing can be sent right now (the trip is a saved copy): the composer is disabled and says so. */
   readOnly?: string
+  /** The composer's placeholder while `readOnly` is set. */
+  readOnlyPlaceholder?: string
+  /** Set when the apply policy keeps Apply and Keep original from this person: the cards show it instead of the buttons. */
+  decideNote?: string
+  /** The shared chat read from the server: still loading, why it could not be read, and the older entries not yet loaded. Left out for the offline demo. */
+  history?: { loading: boolean; error?: string; onRetry(): void; earlier: boolean; loadingEarlier: boolean; onEarlier(): void }
   /** The day selected on Trip: the quick buttons are about it. */
   date: string
   /** Pull to refresh re-reads the trip. */
@@ -87,6 +98,10 @@ export function ChatScreen({
     onDraftTaken?.()
   }, [draft]) // eslint-disable-line react-hooks/exhaustive-deps
   const scroller = useRef<ScrollView>(null)
+  // Loading older entries grows the thread at the top: the view stays where it is instead of jumping to the newest message.
+  const hold = useRef(0)
+  const loadingEarlier = !!history?.loadingEarlier
+  useEffect(() => { if (!loadingEarlier) hold.current = Math.min(hold.current, Date.now() + 600) }, [loadingEarlier])
   const summary = view.memory.summaries.findLast((entry) => !!entry.poll)
   const poll = summary?.poll
   const days = dateRange(view.trip.firstDate, view.trip.lastDate)
@@ -98,7 +113,7 @@ export function ChatScreen({
     || (entry.kind === 'dayPick' && entry.pending.summaryId === summary?.id))
   const statusOf = (card: ProposalCard): Proposal['status'] | 'applied' | 'kept' => card.outcome?.kind
     ?? (view.pending.some((proposal) => proposal.id === card.proposal.id) ? 'pending' : statuses[card.proposal.id] ?? 'stale')
-  const cardProps = { view, busy, statusOf, onDecide, onReview, onMemory }
+  const cardProps = { view, busy, statusOf, onDecide, onReview, onMemory, decideNote }
 
   // Thread items that were not there on an earlier commit fade in; the ones already shown (or shown when the tab opened) stay still.
   const seen = useRef<Set<string> | null>(null)
@@ -119,10 +134,19 @@ export function ChatScreen({
   // Wide: the scroll area spans the main area (so its scrollbar sits at the edge) while the thread and composer share one 760px column.
   const column: ViewStyle = { width: '100%', maxWidth: 760, alignSelf: 'center' }
   return <KeyboardAvoidingView style={wide ? { flex: 1, width: '100%' } : { flex: 1, width: '100%', maxWidth: 660, alignSelf: 'center' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <ScrollView ref={scroller} onContentSizeChange={() => { if (!refreshing) scroller.current?.scrollToEnd({ animated: true }) }} keyboardShouldPersistTaps="handled"
+    <ScrollView ref={scroller} onContentSizeChange={() => { if (!refreshing && Date.now() > hold.current) scroller.current?.scrollToEnd({ animated: true }) }} keyboardShouldPersistTaps="handled"
       refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={p.accent} colors={[p.accent]} /> : undefined}
       style={{ flex: 1, borderTopWidth: 1, borderColor: p.line }}
       contentContainerStyle={wide ? { ...column, paddingTop: 20, paddingHorizontal: 20, paddingBottom: 18, gap: 16 } : { paddingTop: 8, paddingHorizontal: 16, paddingBottom: 14, gap: 14 }}>
+      {!!history?.earlier && <Button label={history.loadingEarlier ? 'Loading earlier messages…' : 'Load earlier'} kind="quiet" height={36} icon="history"
+        accessibilityLabel="Load earlier messages" disabled={history.loadingEarlier} style={{ alignSelf: 'center' }}
+        onPress={() => { hold.current = Number.MAX_SAFE_INTEGER; history.onEarlier() }} />}
+      {!!history?.loading && <Text accessibilityLiveRegion="polite" style={[font('body', 400), { fontSize: 13, color: p.soft, textAlign: 'center' }]}>Loading the conversation…</Text>}
+      {!!history?.error && <View style={{ alignItems: 'center', gap: 6 }}>
+        <Text accessibilityRole="alert" style={[font('body', 400), { fontSize: 13, color: p.warnInk, textAlign: 'center' }]}>{history.error}</Text>
+        <Button label="Try again" kind="quiet" height={36} onPress={history.onRetry} />
+      </View>}
+
       {!planning && <AiTurn><AiBubble>
         <Text style={[font('body', 700), bubbleText]}>Chat is not connected here</Text>
         <Text style={[font('body', 400), bubbleText, { color: p.soft }]}>This server has no AI planner turned on. Itinerary review and manual changes still work.</Text>
@@ -133,7 +157,7 @@ export function ChatScreen({
         {waiting.map((proposal) => arrive(`waiting:${proposal.id}`, <ProposalView {...cardProps} card={{ proposal, before: view.accepted?.itinerary ?? null, draft: false }} />))}
       </AiTurn>}
 
-      {planning && !conversation.length && <AiTurn>
+      {planning && !conversation.length && !history?.loading && <AiTurn>
         <AiBubble>
           <Text style={[font('body', 700), bubbleText]}>{view.accepted ? 'What should we plan next?' : 'Draft the first itinerary'}</Text>
           <Text style={[font('body', 400), bubbleText]}>{view.accepted
@@ -154,6 +178,7 @@ export function ChatScreen({
       </AiTurn>}
 
       {conversation.map((entry, index) => {
+        if (entry.kind === 'running') return arrive(entry.id, <AiTurn><WorkingCard working={entry.working} /></AiTurn>)
         if (entry.kind === 'proposal') return arrive(entry.id, <AiTurn>
           {working?.entryId === entry.id ? <WorkingCard working={working} /> : <ProposalView {...cardProps} card={entry.card} />}
         </AiTurn>)
@@ -168,8 +193,11 @@ export function ChatScreen({
               <Options>{entry.options.map((option, at) => <OptionCard key={option.id} index={at} option={option} selected={option.id === entry.picked}
                 disabled={busy || !planning || !!settled} onPress={() => onPick(entry.id, option.id)} />)}</Options>
             </AiTurn>
-            {picked >= 0 && arrive(`${entry.id}:pick`, <UserBubble text={`${letter(picked)} · ${shortLabel(entry.options[picked].label)}`} />)}
+            {picked >= 0 && arrive(`${entry.id}:pick`, entry.pickedBy
+              ? <MemberBubble author={entry.pickedBy} text={`${letter(picked)} · ${shortLabel(entry.options[picked].label)}`} />
+              : <UserBubble text={`${letter(picked)} · ${shortLabel(entry.options[picked].label)}`} author={entry.mine ? 'You' : undefined} />)}
             {working?.entryId === entry.id ? arrive(`${entry.id}:working`, <AiTurn><WorkingCard working={working} /></AiTurn>)
+              : entry.running ? arrive(`${entry.id}:working`, <AiTurn><WorkingCard working={entry.running} /></AiTurn>)
               : entry.card ? arrive(`${entry.id}:card`, <AiTurn><ProposalView {...cardProps} card={entry.card} /></AiTurn>) : null}
           </>, { gap: 14 })
         }
@@ -179,8 +207,10 @@ export function ChatScreen({
           <Options>{entry.options.map((option, at) => <OptionCard key={option.id} index={at} option={option} selected={false}
             disabled={busy || !planning} onPress={() => onDayPick(entry.id, option.id)} />)}</Options>
         </AiTurn>, { gap: 14 })
-        return entry.role === 'you' ? arrive(`msg:${index}`, <UserBubble text={entry.text} />)
-          : arrive(`msg:${index}`, <AiTurn><AiBubble><Text style={[font('body', 400), bubbleText]}>{entry.text}</Text></AiBubble></AiTurn>)
+        const key = entry.key ?? `msg:${index}`
+        if (entry.role === 'member') return arrive(key, <MemberBubble author={entry.author} text={entry.text} former={entry.former} />)
+        return entry.role === 'you' ? arrive(key, <UserBubble text={entry.text} author={entry.author} />)
+          : arrive(key, <AiTurn><AiBubble><Text style={[font('body', 400), bubbleText]}>{entry.text}</Text></AiBubble></AiTurn>)
       })}
 
       {!!working && !working.entryId && arrive('working', <AiTurn><WorkingCard working={working} /></AiTurn>)}
@@ -198,12 +228,12 @@ export function ChatScreen({
     {planning && (wide
       ? <View style={{ borderTopWidth: 1, borderColor: p.line, backgroundColor: p.bg }}>
         {!!readOnly && <Text accessibilityRole="alert" style={[font('body', 500), { ...column, paddingHorizontal: 20, paddingTop: 10, fontSize: 13, color: p.soft }]}>{readOnly}</Text>}
-        <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder={readOnly ? 'Offline' : clarify ? 'Reply to AI' : 'Message AI'} style={{ ...column, borderTopWidth: 0, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 20 }}
+        <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder={readOnly ? readOnlyPlaceholder : clarify ? 'Reply to AI' : 'Message AI'} style={{ ...column, borderTopWidth: 0, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 20 }}
           accessibilityLabel={clarify ? 'Reply to AI' : 'Message AI'} disabled={!!readOnly} sendDisabled={busy || !!readOnly || !message.trim()} />
       </View>
       : <>
         {!!readOnly && <Text accessibilityRole="alert" style={[font('body', 500), { paddingHorizontal: 16, paddingTop: 8, fontSize: 13, color: p.soft, backgroundColor: p.bg }]}>{readOnly}</Text>}
-        <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder={readOnly ? 'Offline' : clarify ? 'Reply to AI' : 'Message AI'}
+        <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder={readOnly ? readOnlyPlaceholder : clarify ? 'Reply to AI' : 'Message AI'}
           accessibilityLabel={clarify ? 'Reply to AI' : 'Message AI'} disabled={!!readOnly} sendDisabled={busy || !!readOnly || !message.trim()} />
       </>)}
   </KeyboardAvoidingView>
@@ -211,7 +241,7 @@ export function ChatScreen({
 
 export function votesLine(voterIds: readonly string[], view: TripView) {
   if (!voterIds.length) return 'No votes yet'
-  const names = voterIds.map((id) => view.members.find((member) => member.id === id)?.name ?? id)
+  const names = voterIds.map((id) => personLabel(view, id))
   return `${voterIds.length} ${voterIds.length === 1 ? 'vote' : 'votes'} · ${names.join(', ')}`
 }
 
@@ -241,12 +271,28 @@ function AiBubble({ children }: { children: ReactNode }) {
   }}>{children}</View>
 }
 
-function UserBubble({ text }: { text: string }) {
+/** A message of the viewer, right-aligned; in a shared chat with a small "You" above it (`author`). */
+function UserBubble({ text, author }: { text: string; author?: string }) {
   const wide = useWide()
-  return <View style={{
-    alignSelf: 'flex-end', maxWidth: wide ? 520 : 280, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: p.accent,
-    borderTopLeftRadius: 16, borderTopRightRadius: 16, borderBottomRightRadius: 4, borderBottomLeftRadius: 16,
-  }}><Text style={[font('body', 400), { fontSize: 14.5, lineHeight: 22, color: p.onaccent }]}>{text}</Text></View>
+  return <View style={{ alignSelf: 'flex-end', maxWidth: wide ? 520 : 280, gap: 3, alignItems: 'flex-end' }}>
+    {!!author && <Text style={[font('body', 500), { fontSize: 11.5, color: p.soft, marginRight: 4 }]}>{author}</Text>}
+    <View accessible accessibilityLabel={author ? `${author}: ${text}` : undefined} style={{
+      paddingVertical: 10, paddingHorizontal: 14, backgroundColor: p.accent,
+      borderTopLeftRadius: 16, borderTopRightRadius: 16, borderBottomRightRadius: 4, borderBottomLeftRadius: 16,
+    }}><Text style={[font('body', 400), { fontSize: 14.5, lineHeight: 22, color: p.onaccent }]}>{text}</Text></View>
+  </View>
+}
+
+/** Another member's message in a shared chat: left-aligned with their name above it (muted when they left). */
+function MemberBubble({ author = 'Member', text, former = false }: { author?: string; text: string; former?: boolean }) {
+  const wide = useWide()
+  return <View style={{ alignSelf: 'flex-start', maxWidth: wide ? 520 : 280, gap: 3 }}>
+    <Text style={[font('body', 500), { fontSize: 11.5, color: former ? p.muted : p.soft, marginLeft: 4 }]}>{author}</Text>
+    <View accessible accessibilityLabel={`${author}: ${text}`} style={{
+      paddingVertical: 10, paddingHorizontal: 14, backgroundColor: former ? p.card2 : p.hl, borderWidth: 1, borderColor: p.line2,
+      borderTopLeftRadius: 16, borderTopRightRadius: 16, borderBottomRightRadius: 16, borderBottomLeftRadius: 4,
+    }}><Text style={[font('body', 400), { fontSize: 14.5, lineHeight: 22, color: former ? p.soft : p.ink }]}>{text}</Text></View>
+  </View>
 }
 
 /** A/B/C choices: stacked on a phone; a row of cards that wraps when it gets narrow on a wide screen. */
@@ -326,6 +372,7 @@ type CardProps = {
   onDecide(card: ProposalCard, action: 'apply' | 'reject'): void
   onReview(proposalId: string): void
   onMemory(): void
+  decideNote?: string
 }
 
 const cardFrame: StyleProp<ViewStyle> = { borderWidth: stroke, borderColor: p.ink, borderRadius: 12, backgroundColor: p.card, overflow: 'hidden' }
@@ -346,8 +393,12 @@ function Band({ label, onReview }: { label: string; onReview?(): void }) {
   </View>
 }
 
-function Footer({ card, busy, statusOf, onDecide }: CardProps) {
+function Footer({ card, busy, statusOf, onDecide, decideNote }: CardProps) {
   const status = statusOf(card)
+  if (status === 'pending' && decideNote) return <View accessible accessibilityLabel={decideNote} style={{ minHeight: 44, paddingHorizontal: 12, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+    <Icon name="blocked" size={16} color={p.soft} />
+    <Text style={[font('body', 500), { flex: 1, fontSize: 13, lineHeight: 18, color: p.soft }]}>{decideNote}</Text>
+  </View>
   if (status === 'pending') return <ButtonPair height={42} disabled={busy} style={{ paddingHorizontal: 12, paddingBottom: 10 }}
     primary={{ label: 'Apply', onPress: () => onDecide(card, 'apply') }} secondary={{ label: 'Keep original', onPress: () => onDecide(card, 'reject') }} />
   const base = card.proposal.base.planVersion

@@ -18,11 +18,13 @@ export function todayIn(timeZone: string, now: number): string {
 export const isPastTrip = (trip: Pick<TripInfo, 'lastDate' | 'timezone'>, now: number) => trip.lastDate < todayIn(trip.timezone, now)
 
 /**
- * Upcoming and current trips first (earliest start first), then finished ones (latest end first). The server sends this order already;
+ * Upcoming and current trips first (earliest start first), then finished ones (latest end first), then archived ones. The server sends this order already;
  * the app applies it again because trips it adds itself (a new one, a link to one not yet listed) are appended.
  */
 export function orderTrips(trips: readonly TripInfo[], now: number): TripInfo[] {
   const order = (a: TripInfo, b: TripInfo) => {
+    // Archived trips go last, however their dates fall.
+    if (!!a.archived !== !!b.archived) return a.archived ? 1 : -1
     const pastA = isPastTrip(a, now)
     const pastB = isPastTrip(b, now)
     if (pastA !== pastB) return pastA ? 1 : -1

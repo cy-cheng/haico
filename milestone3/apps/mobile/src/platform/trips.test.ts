@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TripView } from '@waymark/contracts'
 import data from '../../../../fixtures/trip-view.json'
-import { initialDay, reviewCues, timeZoneNote } from './trips'
+import { initialDay, orderTrips, reviewCues, timeZoneNote } from './trips'
 
 const taipei = { firstDate: '2026-11-20', lastDate: '2026-11-22', timezone: 'Asia/Taipei' }
 const at = (iso: string) => Date.parse(iso)
@@ -65,4 +65,11 @@ test('there is nothing to confirm without a plan, for a non-member, or once the 
   assert.equal(reviewCues({ ...view, accepted }, 'stranger', now).confirm, false)
   assert.equal(reviewCues({ ...view, accepted }, members[0]!.id, at('2027-01-01T00:00:00Z')).confirm, false)
   assert.equal(reviewCues({ ...view, accepted: { ...accepted, itinerary: { days: [] } } }, members[0]!.id, now).confirm, false)
+})
+
+test('archived trips are listed last, whatever their dates, in the same order among themselves', () => {
+  const info = (id: string, firstDate: string, archived = false) => ({ id, name: id, channelId: id, timezone: 'UTC', firstDate, lastDate: firstDate, ...(archived && { archived }) })
+  const now = at('2026-11-10T00:00:00Z')
+  const ordered = orderTrips([info('shelved-soon', '2026-11-12', true), info('past', '2026-01-01'), info('soon', '2026-11-12'), info('shelved-old', '2026-01-01', true)], now)
+  assert.deepEqual(ordered.map((entry) => entry.id), ['soon', 'past', 'shelved-soon', 'shelved-old'])
 })

@@ -14,3 +14,12 @@ export function Row({ label, last = false, top = false, children }: { label: str
     {children}
   </View>
 }
+
+/** A small rounded label: a role, a city, a pace word. */
+export function Pill({ label, bg, border, color = p.ink, weight = 400, size = 13 }: {
+  label: string; bg?: string; border?: string; color?: string; weight?: 400 | 700; size?: number;
+}) {
+  return <View style={{ paddingVertical: 2, paddingHorizontal: 10, borderRadius: 12, backgroundColor: bg, borderWidth: border ? 1 : 0, borderColor: border }}>
+    <Text style={[font('body', weight), { fontSize: size, color, lineHeight: Math.round(size * 1.45) }]}>{label}</Text>
+  </View>
+}

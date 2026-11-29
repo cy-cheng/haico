@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readAuthCallback } from './auth'
-import { readDestination, readLink } from './destination'
+import { inviteLink, readDestination, readLink } from './destination'
 
 test('an app link opens the same trip and proposal as its corresponding web link', () => {
   const result = { tripId: 'taipei', proposalId: 'p7' }
@@ -70,4 +70,47 @@ test('a create-trip link needs a clean channel, and "new" is never read as a tri
   ]) assert.equal(readDestination(link, 'https://waymark.example'), null, link)
   // The real trip links are unchanged, including a trip whose ID only starts with "new".
   assert.deepEqual(readDestination('waymark://trips/newark'), { tripId: 'newark' })
+})
+
+const token = 'AbCdEf0123456789_-xyz1'
+
+test('an invite link carries its token through every form of the join link', () => {
+  const joined = { tripId: 'taipei', join: true, invite: token }
+  assert.deepEqual(readDestination(`waymark://trips/taipei?join=1&invite=${token}`), joined)
+  assert.deepEqual(readDestination(`https://waymark.example/trips/taipei?join=1&invite=${token}`, 'https://waymark.example'), joined)
+  // The server's "continue in your browser" link adds web=1, in any position.
+  assert.deepEqual(readDestination(`https://waymark.example/trips/taipei?join=1&invite=${token}&web=1`, 'https://waymark.example'), joined)
+  assert.deepEqual(readDestination(`https://waymark.example/trips/taipei?web=1&invite=${token}&join=1`, 'https://waymark.example'), joined)
+  assert.deepEqual(readDestination(`waymark://trips/taipei/proposals/p7?join=1&invite=${token}`), { ...joined, proposalId: 'p7' })
+})
+
+test('a join link without a token still joins (the server answers INVITE_INVALID); a token of the wrong shape is dropped', () => {
+  assert.deepEqual(readDestination('waymark://trips/taipei?join=1'), { tripId: 'taipei', join: true })
+  assert.deepEqual(readDestination('waymark://trips/taipei?join=1&web=1'), { tripId: 'taipei', join: true })
+  for (const bad of ['short', 'a'.repeat(65), 'has space-and-more-chars', 'semi;colon;semi;colon', '']) {
+    assert.deepEqual(readDestination(`waymark://trips/taipei?join=1&invite=${encodeURIComponent(bad)}`), { tripId: 'taipei', join: true }, bad)
+  }
+  assert.deepEqual(readDestination(`waymark://trips/taipei?join=1&invite=${'a'.repeat(16)}`), { tripId: 'taipei', join: true, invite: 'a'.repeat(16) })
+  assert.deepEqual(readDestination(`waymark://trips/taipei?join=1&invite=${'a'.repeat(64)}`), { tripId: 'taipei', join: true, invite: 'a'.repeat(64) })
+})
+
+test('a token without join, a repeated field or any other field makes the link invalid', () => {
+  for (const query of [`invite=${token}`, `join=1&invite=${token}&invite=${token}`, `join=1&join=1`, `join=1&invite=${token}&token=x`, `join=2&invite=${token}`, `join=1&web=0`, `join=1&invite=${token}&guild=1`]) {
+    assert.equal(readDestination(`waymark://trips/taipei?${query}`), null, query)
+  }
+  assert.equal(readDestination(`https://elsewhere.example/trips/taipei?join=1&invite=${token}`, 'https://waymark.example'), null)
+})
+
+test('the pending link kept across a sign-in keeps its token when it is read again', () => {
+  const link = `https://waymark.example/trips/taipei?join=1&invite=${token}&web=1`
+  assert.deepEqual(readLink(link, 'https://waymark.example'), { kind: 'destination', destination: { tripId: 'taipei', join: true, invite: token } })
+})
+
+test('an invite link is built from the trip token, and from nothing else', () => {
+  assert.equal(inviteLink('https://waymark.example', 'taipei', token), `https://waymark.example/trips/taipei?join=1&invite=${token}`)
+  assert.equal(inviteLink('https://waymark.example/', 'a/b', token), `https://waymark.example/trips/a%2Fb?join=1&invite=${token}`)
+  assert.equal(inviteLink('https://waymark.example', 'taipei', undefined), null)
+  assert.equal(inviteLink('https://waymark.example', 'taipei', 'short'), null)
+  // What is built is read back as the same destination.
+  assert.deepEqual(readDestination(inviteLink('https://waymark.example', 'taipei', token), 'https://waymark.example'), { tripId: 'taipei', join: true, invite: token })
 })

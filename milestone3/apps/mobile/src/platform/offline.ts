@@ -1,4 +1,4 @@
-import type { Member, TripInfo, TripView } from '@waymark/contracts'
+import type { ChatPage, Member, TripInfo, TripView } from '@waymark/contracts'
 import { browserStorages, type WebStorages } from './webstore'
 
 // The offline copy: the last trip list and the last TripView of each trip read from the server, kept on the device so a trip stays readable
@@ -31,6 +31,12 @@ export type OfflineCache = {
   load(tripId?: string): Promise<CachedState | null>
   /** One saved trip, with when it was saved. */
   loadView(tripId: string): Promise<{ view: TripView; savedAt: number } | null>
+  /** Remembers the newest page of a trip's shared AI chat, so the conversation can be read without a connection too. */
+  saveChat(tripId: string, page: ChatPage): Promise<void>
+  /** The saved chat page of a trip, as saved (the caller checks its shape). */
+  loadChat(tripId: string): Promise<unknown>
+  /** Forgets one trip (left, removed, deleted): its copy, its chat and its place in the saved list. */
+  forget(tripId: string): Promise<void>
   /** Forgets everything (sign-out). */
   clear(): Promise<void>
 }
@@ -40,7 +46,9 @@ type Index = { v: 1; scope: string; member: Member; trips: TripInfo[]; savedAt: 
 const indexName = 'index'
 /** Trips kept at once. The oldest go first, so the copy cannot grow without bound (web storage allows about 5 MB). */
 export const maxCachedTrips = 6
-const tripName = (id: string) => `trip-${id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 96)}`
+const safeId = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 96)
+const tripName = (id: string) => `trip-${safeId(id)}`
+const chatName = (id: string) => `chat-${safeId(id)}`
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
@@ -95,7 +103,7 @@ export function createOfflineCache(storage: CacheStorage, scope: string, now: ()
     const dropped = order.slice(keep)
     if (!dropped.length) return current
     const views = Object.fromEntries(order.slice(0, keep))
-    for (const [id] of dropped) await storage.remove(tripName(id)).catch(() => undefined)
+    for (const [id] of dropped) { await storage.remove(tripName(id)).catch(() => undefined); await storage.remove(chatName(id)).catch(() => undefined) }
     return { ...current, views }
   }
 
@@ -160,6 +168,31 @@ export function createOfflineCache(storage: CacheStorage, scope: string, now: ()
         return looksLikeTripView(parsed) && parsed.trip.id === tripId ? { view: parsed, savedAt } : null
       } catch { return null }
     }).catch(() => null),
+
+    saveChat: (tripId, page) => enqueue(() => safely(async () => {
+      const current = await index()
+      // Only a trip that is itself saved has a chat kept (so trimming and forgetting find it).
+      if (!current || current.views[tripId] == null) return
+      const body = JSON.stringify(page)
+      if (written.get(chatName(tripId)) === body) return
+      await storage.write(chatName(tripId), body)
+      written.set(chatName(tripId), body)
+    })),
+
+    loadChat: (tripId) => enqueue(async () => {
+      try { return JSON.parse(await storage.read(chatName(tripId)) ?? 'null') as unknown } catch { return null }
+    }).catch(() => null),
+
+    forget: (tripId) => enqueue(() => safely(async () => {
+      written.delete(tripName(tripId))
+      written.delete(chatName(tripId))
+      await storage.remove(tripName(tripId)).catch(() => undefined)
+      await storage.remove(chatName(tripId)).catch(() => undefined)
+      const current = await index()
+      if (!current) return
+      const { [tripId]: _gone, ...views } = current.views
+      await writeIndex({ ...current, trips: current.trips.filter((trip) => trip.id !== tripId), views })
+    })),
 
     clear: () => enqueue(() => safely(async () => { written.clear(); await storage.clear() })),
   }

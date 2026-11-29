@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Proposal } from '@waymark/contracts'
-import { allCapabilities, createApiClient, noCapabilities, publicServerUrl, RequestError, serverOrigin } from './api'
+import { allCapabilities, createApiClient, inviteBase, noCapabilities, publicServerUrl, RequestError, serverOrigin } from './api'
 import { featuresFor } from './capabilities'
 import { createDemoClient } from './demo'
 
@@ -155,4 +155,46 @@ test('the Invite button needs a public https server and a member of the trip', (
   }
   const caps = allCapabilities
   assert.equal(featuresFor({ capabilities: caps, offline: false, publicUrl: publicServerUrl('https://waymark.example'), member: false }).invite, false)
+})
+
+test('joining with an invite token sends it in the body; without one nothing is sent', async () => {
+  const { seen, http } = recorder({})
+  const client = createApiClient('https://waymark.example', { accessToken: () => 'session-1' }, http)
+  await client.join('taipei', 'join-key-2', 'AbCdEf0123456789_-xyz1')
+  assert.deepEqual(JSON.parse(String(seen[0].init?.body)), { invite: 'AbCdEf0123456789_-xyz1' })
+  assert.equal(new Headers(seen[0].init?.headers).get('Content-Type'), 'application/json')
+  assert.equal(new Headers(seen[0].init?.headers).get('Idempotency-Key'), 'join-key-2')
+})
+
+test('an invalid invite is a 403 INVITE_INVALID the app can recognise', async () => {
+  const client = createApiClient('https://waymark.example', { accessToken: () => 's' },
+    async () => new Response(JSON.stringify({ error: { code: 'INVITE_INVALID', message: 'This invite link is not valid.' } }), { status: 403 }))
+  await assert.rejects(() => client.join('taipei', 'k'), (err: unknown) => err instanceof RequestError && err.status === 403 && err.detail.code === 'INVITE_INVALID')
+})
+
+test('the shared chat is read from the newest page or from before an entry', async () => {
+  const { seen, http } = recorder({ entries: [], hasMore: false, revision: 0 })
+  const client = createApiClient('https://waymark.example', { accessToken: () => 's' }, http)
+  await client.chat('taipei')
+  await client.chat('taipei', { before: '41', limit: 20 })
+  assert.equal(seen[0].url, 'https://waymark.example/api/v1/trips/taipei/chat')
+  assert.equal(seen[1].url, 'https://waymark.example/api/v1/trips/taipei/chat?before=41&limit=20')
+  assert.equal(seen[0].init?.method, 'GET')
+})
+
+test('leaving and deleting are ordinary commands that answer with a TripExit', async () => {
+  const { seen, http } = recorder({ tripId: 'taipei', exit: 'left' })
+  const client = createApiClient('https://waymark.example', { accessToken: () => 's' }, http)
+  const exit = await client.command('taipei', { kind: 'leave_trip' }, 'leave-1')
+  assert.deepEqual(exit, { tripId: 'taipei', exit: 'left' })
+  await client.command('taipei', { kind: 'delete_trip', confirmName: 'Taipei Fall Trip' }, 'delete-1')
+  assert.deepEqual(JSON.parse(String(seen[1].init?.body)), { kind: 'delete_trip', confirmName: 'Taipei Fall Trip' })
+  assert.equal(new Headers(seen[1].init?.headers).get('Idempotency-Key'), 'delete-1')
+})
+
+test('invite links are offered on a public address, and on a test connection\'s own address', () => {
+  assert.equal(inviteBase('https://waymark.example', false), 'https://waymark.example')
+  assert.equal(inviteBase('http://127.0.0.1:3009', false), null)
+  assert.equal(inviteBase('http://127.0.0.1:3009', true), 'http://127.0.0.1:3009')
+  assert.equal(inviteBase(undefined, true), null)
 })

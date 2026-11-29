@@ -20,6 +20,32 @@ export function TripPicker({ trips, currentId, now, refreshing, error, busy, onO
   newTripHelp: boolean
   onCancel(): void
 }) {
+  // Archived trips are read only: they come last, under their own heading.
+  const live = trips.filter((trip) => !trip.archived)
+  const archived = trips.filter((trip) => trip.archived)
+  const card = (trip: TripInfo) => {
+    const past = isPastTrip(trip, now)
+    const current = trip.id === currentId
+    const meta = tripMeta(trip)
+    const dates = trip.firstDate === trip.lastDate ? formatDate(trip.firstDate) : `${formatDate(trip.firstDate)} – ${formatDate(trip.lastDate)}`
+    return <Pressable key={trip.id} accessibilityRole="button" accessibilityState={{ selected: current, disabled: busy }} disabled={busy}
+      accessibilityLabel={`${trip.name}, ${dates}${meta ? `, ${meta}` : ''}${trip.archived ? ', archived, read only' : past ? ', past trip' : ''}${current ? ', open now' : ''}`}
+      onPress={() => onOpen(trip.id)}
+      style={({ pressed, hovered }: PressState) => ({
+        minHeight: 64, paddingVertical: 12, paddingHorizontal: current ? 13.5 : 14, borderRadius: 14, gap: 3,
+        borderWidth: current ? 2 : stroke, borderColor: current || hovered ? p.ink : p.line2, backgroundColor: current ? p.hl : hovered ? p.bg : p.card,
+        opacity: busy ? 0.6 : pressed ? 0.75 : past && !current ? 0.88 : 1,
+      })}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Text numberOfLines={2} style={[font('body', 700), { flex: 1, fontSize: 15.5, lineHeight: 21, color: p.ink }]}>{trip.name}</Text>
+        {!!trip.archived && <Chip label="Archived" size="sm" bg={p.card2} />}
+        {past && !trip.archived && <Chip label="Past" size="sm" />}
+        {current && <Chip label="Open now" size="sm" bg={p.hl2} />}
+      </View>
+      <Text style={[font('body', 400), { fontSize: 13, lineHeight: 18, color: p.soft }]}>{dates}</Text>
+      {!!meta && <Text numberOfLines={1} style={[font('body', 400), { fontSize: 12.5, lineHeight: 17, color: p.muted }]}>{meta}</Text>}
+    </Pressable>
+  }
   return <Page>
     <Heading>Your trips</Heading>
     {refreshing && <Meta>Updating your trips…</Meta>}
@@ -28,28 +54,9 @@ export function TripPicker({ trips, currentId, now, refreshing, error, busy, onO
       <Heading size={16}>No trips yet</Heading>
       <Copy muted>Open an invitation to join a trip from your Discord channel, or start one by mentioning @Waymark in the channel you plan in.</Copy>
     </Panel>}
-    {trips.map((trip) => {
-      const past = isPastTrip(trip, now)
-      const current = trip.id === currentId
-      const meta = tripMeta(trip)
-      const dates = trip.firstDate === trip.lastDate ? formatDate(trip.firstDate) : `${formatDate(trip.firstDate)} – ${formatDate(trip.lastDate)}`
-      return <Pressable key={trip.id} accessibilityRole="button" accessibilityState={{ selected: current, disabled: busy }} disabled={busy}
-        accessibilityLabel={`${trip.name}, ${dates}${meta ? `, ${meta}` : ''}${past ? ', past trip' : ''}${current ? ', open now' : ''}`}
-        onPress={() => onOpen(trip.id)}
-        style={({ pressed, hovered }: PressState) => ({
-          minHeight: 64, paddingVertical: 12, paddingHorizontal: current ? 13.5 : 14, borderRadius: 14, gap: 3,
-          borderWidth: current ? 2 : stroke, borderColor: current || hovered ? p.ink : p.line2, backgroundColor: current ? p.hl : hovered ? p.bg : p.card,
-          opacity: busy ? 0.6 : pressed ? 0.75 : past && !current ? 0.88 : 1,
-        })}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text numberOfLines={2} style={[font('body', 700), { flex: 1, fontSize: 15.5, lineHeight: 21, color: p.ink }]}>{trip.name}</Text>
-          {past && <Chip label="Past" size="sm" />}
-          {current && <Chip label="Open now" size="sm" bg={p.hl2} />}
-        </View>
-        <Text style={[font('body', 400), { fontSize: 13, lineHeight: 18, color: p.soft }]}>{dates}</Text>
-        {!!meta && <Text numberOfLines={1} style={[font('body', 400), { fontSize: 12.5, lineHeight: 17, color: p.muted }]}>{meta}</Text>}
-      </Pressable>
-    })}
+    {live.map(card)}
+    {archived.length > 0 && <Heading size={16} style={{ marginTop: 6 }}>Archived</Heading>}
+    {archived.map(card)}
     {onNew && <Button label="New trip…" icon="plus" onPress={onNew} disabled={busy} />}
     {newTripHelp && <Panel>
       <Heading size={16}>Start a trip from Discord</Heading>

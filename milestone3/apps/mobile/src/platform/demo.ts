@@ -1,6 +1,6 @@
 import type {
-  AcceptedPlan, AsyncCommand, Candidate, Command, Day, Itinerary, Job, JobRef, ManualChange,
-  Member, Outcome, Place, PlanContext, Proposal, RouteOption, Source, Stop, StopIssue, SyncCommand, TripView, VersionSummary,
+  AcceptedPlan, AsyncCommand, Candidate, Command, Day, ExitCommand, Itinerary, Job, JobRef, ManualChange,
+  Member, Outcome, Place, PlanContext, Proposal, RouteOption, Source, Stop, StopIssue, SyncCommand, TripExit, TripView, VersionSummary,
 } from '@waymark/contracts'
 import data from '../../../../fixtures/trip-view.json'
 import day3Patch from '../../../../fixtures/day3-patch.json'
@@ -392,8 +392,9 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
   }
 
   function command(id: string, action: SyncCommand, key: string): Promise<TripView>
+  function command(id: string, action: ExitCommand, key: string): Promise<TripExit>
   function command(id: string, action: AsyncCommand, key: string): Promise<JobRef>
-  async function command(id: string, action: Command, key: string) {
+  async function command(id: string, action: Command, key: string): Promise<TripView | TripExit | JobRef> {
     checkTrip(id)
     const previously = seen.get(key)
     const serialized = JSON.stringify(action)
@@ -414,6 +415,8 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
     trips: async () => [{ ...copy(state.trip), memberCount: state.members.length }],
     create: async () => fail(422, 'INVALID_INPUT', 'The preview has one trip.'),
     join: async (id) => { checkTrip(id); return snapshot() },
+    // The preview keeps its conversation on the device (App.tsx); there is no shared thread to read.
+    chat: async (id) => { checkTrip(id); return { entries: [], hasMore: false, revision: 0 } },
     view: async (id) => { checkTrip(id); return snapshot() },
     proposal: async (id, p) => { checkTrip(id); return copy(proposal(p)) },
     job: async (id, j) => { checkTrip(id); return copy(job(j)) },

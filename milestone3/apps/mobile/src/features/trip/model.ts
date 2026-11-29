@@ -1,6 +1,7 @@
 // Pure itinerary helpers for the Trip screens (no React Native imports, so they are unit tested).
 import type { Branch, Candidate, Day, Leg, ManualChange, Member, Mode, RouteOption, Stop, StopIssue, TripView } from '@waymark/contracts'
 import { categoryOf, groupColors } from '../../ui/tokens'
+import { personLabels, type People } from './people'
 
 /** A tappable leg between two stops (opens the transit card, then the Transport screen). */
 export type Segment = {
@@ -29,8 +30,8 @@ export function allLegs(day: Day) { return [...day.legs, ...(day.split?.branches
 
 export const candidateOf = (view: TripView, id: string): Candidate | undefined => view.memory.candidates.find((entry) => entry.id === id)
 export const stopName = (view: TripView, stop: Pick<Stop, 'candidateId'>) => candidateOf(view, stop.candidateId)?.label ?? stop.candidateId
-export const memberNames = (members: readonly Member[], ids: readonly string[]) =>
-  ids.map((id) => members.find((member) => member.id === id)?.name ?? id).join(' · ')
+/** Names joined with " · ": a member who left reads "Ben (left)", an id nobody knows "Former member" (see people.ts). */
+export const memberNames = (people: People, ids: readonly string[]) => personLabels(people, ids)
 
 /** "Day 2 · Sat 11/21" */
 export function dayTitle(dates: readonly string[], date: string) {
@@ -148,7 +149,7 @@ export function buildItems(view: TripView, day: Day, baseline?: Day | null): Ite
       items.push({
         kind: 'branch', key: `split-${stop.id}`, time: stop.end, end: meet?.start ?? stop.end,
         lanes: split.branches.map((branch, index) => ({
-          key: `lane-${index}`, who: memberNames(view.members, branch.memberIds) || `Group ${index + 1}`, color: groupColors[index % groupColors.length],
+          key: `lane-${index}`, who: memberNames(view, branch.memberIds) || `Group ${index + 1}`, color: groupColors[index % groupColors.length],
           memberIds: branch.memberIds,
           stops: branch.stops.map((entry) => ({ stop: entry, label: stopName(view, entry), tags: candidateOf(view, entry.candidateId)?.tags })),
         })),

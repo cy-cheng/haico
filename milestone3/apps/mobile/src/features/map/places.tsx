@@ -15,6 +15,7 @@ import { useConfirm } from '../../ui/confirm'
 import type { PressState } from '../../ui/hover'
 import Svg, { Path } from 'react-native-svg'
 import { draftOf, hhmm, nextSlot } from '../trip/model'
+import { personLabel, resolvePerson } from '../trip/people'
 import { appleMapsUrl, googleDirectionsUrl, googleMapsUrl, isAppleMapsUrl } from '../../platform/navigate'
 import { AddPlaceSheet } from './AddPlaceSheet'
 import { ExcludedList } from './ExcludedList'
@@ -434,7 +435,7 @@ function PlaceList({ view, places, empty, excluded, busy, onRestore, onPick, onC
 
 /** Source row in Trip memory (author, date, text and links). */
 export function SourceLink({ source, view, onExternal }: { source: Source; view: TripView; onExternal(url: string): void }) {
-  const author = view.members.find((member) => member.id === source.authorId)?.name ?? source.authorId
+  const author = personLabel(view, source.authorId)
   return <View style={common.column}>
     <Meta>{author} · {formatSourceDate(source.at, view.trip.timezone)} · {source.origin === 'app' ? 'App' : 'Discord'}</Meta>
     <Copy>{source.text}</Copy>
@@ -498,7 +499,7 @@ export function PlaceScreen({
   const isTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
   const sheet = !!onCollapse || !!onClose
   const canRemove = !!onRemove && candidate.state === 'resolved'
-  const memberName = (id: string) => view.members.find((member) => member.id === id)?.name ?? id
+  const memberName = (id: string) => personLabel(view, id)
 
   useEffect(() => {
     if (!votesOpen) return
@@ -634,7 +635,7 @@ export function PlaceScreen({
           <Copy color={p.soft} style={{ flex: 1, lineHeight: 23 }}>{ownNote || 'Add note'}</Copy>
         </Pressable>}
       {candidate.notes?.filter((entry) => entry.memberId !== actor).map((entry) => <View key={entry.memberId} style={{ flexDirection: 'row', gap: 8, marginTop: -6 }}>
-        <Copy size={13.5} weight={700}>{memberName(entry.memberId)}</Copy>
+        <Copy size={13.5} weight={700} color={resolvePerson(view, entry.memberId).former ? p.muted : undefined}>{memberName(entry.memberId)}</Copy>
         <Copy size={13.5} color={p.soft} style={common.grow}>{entry.text}</Copy>
       </View>)}
     </>
@@ -702,7 +703,7 @@ export function PlaceScreen({
 
 /** One imported source: "@handle" over "Instagram Reel · Mia · 11/18", the original message and its Discord link. */
 function SourceRow({ source, view, onExternal, showPostLink }: { source: Source; view: TripView; onExternal(url: string): void; showPostLink: boolean }) {
-  const author = view.members.find((member) => member.id === source.authorId)?.name ?? source.authorId
+  const author = personLabel(view, source.authorId)
   const post = source.sharedPost
   const platform = post?.platform ?? (source.origin === 'app' ? 'App' : 'Discord')
   return <View style={{ paddingVertical: 12, paddingHorizontal: 14, gap: 3, borderBottomWidth: 1, borderColor: p.line }}>
@@ -746,11 +747,14 @@ function PhotoGrid({ category, uri, row = 76 }: { category: CategoryKey; uri: st
 /** Members by reaction, with a "not yet" column (PlaceSheet.dc.html votes overlay). */
 function VotesSheet({ view, candidate, onClose }: { view: TripView; candidate: Candidate; onClose(): void }) {
   const valueOf = (memberId: string) => candidate.votes.find((vote) => vote.memberId === memberId)?.value ?? null
-  const columns: { key: Reaction | 'none'; label: string; members: { id: string; name: string; color: string }[] }[] = [
+  // Votes of people who left stay counted: they show greyed out as "Name (left)".
+  const former = (reaction: Reaction) => candidate.votes.filter((vote) => vote.value === reaction && !view.members.some((member) => member.id === vote.memberId))
+    .map((vote) => ({ id: vote.memberId, name: personLabel(view, vote.memberId), color: pendingMemberColor, former: true }))
+  const columns: { key: Reaction | 'none'; label: string; members: { id: string; name: string; color: string; former?: boolean }[] }[] = [
     ...reactionOrder.map((reaction) => ({
       key: reaction, label: reactionStyles[reaction].label,
-      members: view.members.filter((member) => valueOf(member.id) === reaction)
-        .map((member) => ({ id: member.id, name: member.name, color: memberColor(view.members, member.id) })),
+      members: [...view.members.filter((member) => valueOf(member.id) === reaction)
+        .map((member) => ({ id: member.id, name: member.name, color: memberColor(view.members, member.id) })), ...former(reaction)],
     })),
     { key: 'none', label: reactionPending.label, members: view.members.filter((member) => !valueOf(member.id))
       .map((member) => ({ id: member.id, name: member.name, color: pendingMemberColor })) },
@@ -780,7 +784,7 @@ function VotesSheet({ view, candidate, onClose }: { view: TripView; candidate: C
               <Mono size={14}>{column.members.length}</Mono>
               <Meta>{column.label}</Meta>
             </View>
-            {column.members.map((member) => <View key={member.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {column.members.map((member) => <View key={member.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, opacity: member.former ? 0.6 : 1 }}>
               <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: member.color, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={[font('body', 700), { color: p.onaccent, fontSize: 12 }]}>{member.name.trim()[0]?.toUpperCase() ?? '?'}</Text>
               </View>
@@ -808,7 +812,7 @@ function VotesSheet({ view, candidate, onClose }: { view: TripView; candidate: C
             : <ReactionGlyph reaction={column.key} size={30} />}
           <Mono size={14}>{column.members.length}</Mono>
         </View>
-        {column.members.map((member) => <View key={member.id} style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: member.color, alignItems: 'center', justifyContent: 'center' }}>
+        {column.members.map((member) => <View key={member.id} accessible accessibilityLabel={member.name} style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: member.color, alignItems: 'center', justifyContent: 'center', opacity: member.former ? 0.6 : 1 }}>
           <Text style={[font('body', 700), { color: p.onaccent, fontSize: 14 }]}>{member.name.trim()[0]?.toUpperCase() ?? '?'}</Text>
         </View>)}
       </View>)}

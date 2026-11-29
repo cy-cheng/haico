@@ -57,7 +57,7 @@ export function SplitControls({ view, day, draft, reason, onSplit, onEditSplit, 
   if (live) {
     return <View style={box}>
       <Text style={[font('body', 700), { fontSize: 14.5, color: p.ink }]}>This day is split into two groups</Text>
-      <Meta>{live.branches.map((branch, lane) => `${memberNames(view.members, branch.memberIds)}`).join('  |  ')}</Meta>
+      <Meta>{live.branches.map((branch, lane) => `${memberNames(view, branch.memberIds)}`).join('  |  ')}</Meta>
       <Button icon="members" label="Merge groups" accessibilityLabel="Merge the two groups back into one" disabled={!!reason} onPress={onMerge} style={{ alignSelf: 'flex-start' }} />
       {!!reason && <Meta color={p.muted}>{reason}</Meta>}
     </View>
@@ -68,7 +68,7 @@ export function SplitControls({ view, day, draft, reason, onSplit, onEditSplit, 
       <Text style={[font('body', 700), { fontSize: 14.5, color: p.ink }]}>The group will split{after ? ` after ${stopName(view, after)}` : ''}</Text>
       {plan.groups.map((ids, lane) => <View key={lane} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
         <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: groupColors[lane] }} />
-        <Meta style={{ flex: 1, minWidth: 0 }}>{`${groupNames[lane]}: ${memberNames(view.members, ids)} · ${plan.stops[lane].length} ${plan.stops[lane].length === 1 ? 'stop' : 'stops'}`}</Meta>
+        <Meta style={{ flex: 1, minWidth: 0 }}>{`${groupNames[lane]}: ${memberNames(view, ids)} · ${plan.stops[lane].length} ${plan.stops[lane].length === 1 ? 'stop' : 'stops'}`}</Meta>
       </View>)}
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
         <Button icon="edit" size="sm" label="Edit split" onPress={onEditSplit} />

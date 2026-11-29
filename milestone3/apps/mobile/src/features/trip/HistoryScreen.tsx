@@ -5,6 +5,7 @@ import { Button, Chip, Copy, Heading, Icon, Meta, Mono, Notice, Panel, Title, fo
 import { useWide } from '../../ui/layout'
 import { ItineraryList } from './ItineraryList'
 import { dayCities, dayTitle, memberNames } from './model'
+import { resolvePerson } from './people'
 import { ProposalShell, VersionChips } from './TripScreen'
 
 type Loaded<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error'; message: string }
@@ -27,7 +28,8 @@ function useLoaded<T>(load: () => Promise<T>, key: unknown) {
 
 /** "Sat, Nov 21, 14:05" in the trip's own time zone. Empty when the version has no recorded time (stored before history was kept). */
 export function acceptedText(summary: Pick<VersionSummary, 'acceptedAt' | 'acceptedBy'>, view: TripView) {
-  const who = summary.acceptedBy ? view.members.find((member) => member.id === summary.acceptedBy)?.name ?? 'a former member' : ''
+  const person = summary.acceptedBy ? resolvePerson(view, summary.acceptedBy) : null
+  const who = person ? person.known ? person.label : 'a former member' : ''
   let when = ''
   if (summary.acceptedAt) {
     try {
@@ -66,7 +68,7 @@ export function HistoryScreen({ view, load, onOpen }: { view: TripView; load(): 
 }
 
 function VersionRow({ entry, view, onOpen }: { entry: VersionSummary; view: TripView; onOpen(): void }) {
-  const names = memberNames(view.members, entry.confirmedBy.filter((id) => view.members.some((member) => member.id === id))).replaceAll(' · ', ', ')
+  const names = memberNames(view, entry.confirmedBy).replaceAll(' · ', ', ')
   const shown = entry.differences.slice(0, 3)
   const meta = acceptedText(entry, view)
   const label = [`Version ${entry.version}${entry.current ? ', current' : ''}`, meta, shown.join('. '), names ? `Confirmed by ${names}` : 'Nobody has confirmed it'].filter(Boolean).join('. ')

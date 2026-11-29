@@ -22,6 +22,7 @@ import { useWide, wide } from '../../ui/layout'
 import { TimelineRail } from './Rail'
 import { PlacePicker, TimeSheet } from './Sheet'
 import { ConfirmSheet } from './ConfirmSheet'
+import { decideAccess, personLabels } from './people'
 import { IssueSummary, MovedTray, SplitControls } from './EditPanels'
 import { LateSheet } from './LateSheet'
 import { MoveSheet, type MoveOption } from './MoveSheet'
@@ -131,7 +132,7 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
   const scheduled = new Set(accepted?.itinerary.days.flatMap((entry) => allStops(entry).map((stop) => stop.candidateId)) ?? [])
   const drafts = view.memory.candidates.filter((entry) => entry.state !== 'excluded' && !scheduled.has(entry.id))
   const legend = day?.split?.branches.map((branch, lane) => ({
-    who: branch.memberIds.map((id) => view.members.find((member) => member.id === id)?.name ?? id).join(' · '), color: groupColors[lane % groupColors.length],
+    who: personLabels(view, branch.memberIds), color: groupColors[lane % groupColors.length],
   })) ?? []
 
   const editing = !!draft
@@ -254,7 +255,8 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
     onDecide(proposal.id, action)
   }
   const lateText = day ? `${String(Math.floor(nowMinutes / 60)).padStart(2, '0')}:${String(nowMinutes % 60).padStart(2, '0')}` : ''
-  const pendingBars = view.pending.map((proposal) => <PendingBar key={proposal.id} proposal={proposal} busy={busy}
+  const decideNote = (() => { const access = decideAccess(view, actor); return access.allowed ? undefined : access.note })()
+  const pendingBars = view.pending.map((proposal) => <PendingBar key={proposal.id} proposal={proposal} busy={busy} decideNote={decideNote}
     onApply={() => void decide(proposal, 'apply')} onKeep={() => void decide(proposal, 'reject')} onReview={() => onProposal(proposal.id)} />)
 
   const startAddStop = () => {
@@ -444,7 +446,7 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
       onChange={(value) => setSplitStopTime(splitTime, value)} onClose={() => setSplitTime(null)} />}
     {lateOpen && day && <LateSheet day={day} now={nowMinutes} nowText={lateText} onClose={() => setLateOpen(false)}
       onShift={(changes) => { if (onManual) void onManual(changes) }} />}
-    {peopleOpen && accepted && <ConfirmSheet members={view.members} confirmedBy={accepted.confirmedBy} version={accepted.version} actor={actor} onClose={() => setPeopleOpen(false)} />}
+    {peopleOpen && accepted && <ConfirmSheet members={view.members} formerMembers={view.formerMembers} confirmedBy={accepted.confirmedBy} version={accepted.version} actor={actor} onClose={() => setPeopleOpen(false)} />}
   </>
 
   // Wide screens with an itinerary: the list docked on the left, the map filling the rest, the cards floating over the map.
@@ -516,7 +518,7 @@ export function VersionChips({ from, to, pending = false, faded = false }: { fro
 const barStyle = { marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 10, paddingVertical: 4, borderWidth: stroke, borderColor: p.ink, borderRadius: 12, backgroundColor: p.card } as const
 
 /** Pending change (#6): v1 › v2 (dashed) with inline Apply / Keep original, and a line linking to the full proposal. */
-function PendingBar({ proposal, busy, onApply, onKeep, onReview }: { proposal: Proposal; busy: boolean; onApply(): void; onKeep(): void; onReview(): void }) {
+function PendingBar({ proposal, busy, decideNote, onApply, onKeep, onReview }: { proposal: Proposal; busy: boolean; /** The apply policy keeps Apply and Keep original from this person. */ decideNote?: string; onApply(): void; onKeep(): void; onReview(): void }) {
   const from = proposal.base.planVersion
   const more = proposal.differences.length > 1 ? ` · +${proposal.differences.length - 1} more` : ''
   return <View style={barStyle}>
@@ -526,9 +528,13 @@ function PendingBar({ proposal, busy, onApply, onKeep, onReview }: { proposal: P
         <VersionChips from={from} to={from + 1} pending />
       </Pressable>
       <View style={{ flex: 1 }} />
-      <Button kind="primary" size="sm" label="Apply" disabled={busy} onPress={onApply} accessibilityLabel="Apply this change" />
-      <Button size="sm" label="Keep original" disabled={busy} onPress={onKeep} />
+      {!decideNote && <Button kind="primary" size="sm" label="Apply" disabled={busy} onPress={onApply} accessibilityLabel="Apply this change" />}
+      {!decideNote && <Button size="sm" label="Keep original" disabled={busy} onPress={onKeep} />}
     </View>
+    {!!decideNote && <View accessible accessibilityLabel={decideNote} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 8 }}>
+      <Icon name="blocked" size={15} color={p.soft} />
+      <Text style={[font('body', 500), { flex: 1, fontSize: 12.5, lineHeight: 17, color: p.soft }]}>{decideNote}</Text>
+    </View>}
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderTopWidth: 1, borderColor: p.line }}>
       <Text numberOfLines={1} style={[font('body', 400), { flex: 1, minWidth: 0, fontSize: 12.5, color: p.soft }]}>{(proposal.differences[0] ?? 'Preview the proposed itinerary.') + more}</Text>
       <TextLink label="Details" icon="chevronRight" onPress={onReview} accessibilityLabel="Open the full proposal" />
@@ -615,8 +621,8 @@ function TransitCard({ view, day, leg, floating = false, onOpen, onClose }: { vi
 const statusText = { pending: 'Pending review', accepted: 'Applied', stale: 'Out of date', rejected: 'Kept original' } as const
 
 /** Full proposal (#6, still reachable from the Trip bar and the chat): status, Apply / Keep original, changes, days with the inline diff, sources. */
-export function ProposalScreen({ proposal, view, busy, onApply, onReject, onEdit, onPlace }: {
-  proposal: Proposal; view: TripView; busy: boolean; onApply(): void; onReject(): void; onEdit?(): void; onPlace(id: string): void;
+export function ProposalScreen({ proposal, view, busy, decideNote, onApply, onReject, onEdit, onPlace }: {
+  proposal: Proposal; view: TripView; busy: boolean; /** The apply policy keeps Apply and Keep original from this person. */ decideNote?: string; onApply(): void; onReject(): void; onEdit?(): void; onPlace(id: string): void;
 }) {
   const dates = dateRange(view.trip.firstDate, view.trip.lastDate)
   const inOriginal = (day: Day) => view.accepted?.itinerary.days.find((entry) => entry.date === day.date)
@@ -649,7 +655,8 @@ export function ProposalScreen({ proposal, view, busy, onApply, onReject, onEdit
       <Copy muted>{waiting ? 'This preview does not change the accepted itinerary until you apply it.'
         : proposal.status === 'stale' ? 'The trip changed after this proposal was made. Review the current itinerary before proposing a new change.'
           : `The current accepted version is v${view.accepted?.version ?? 0}.`}</Copy>
-      {waiting && <ButtonPair disabled={busy} primary={{ label: 'Apply', onPress: () => void apply() }} secondary={{ label: 'Keep original', onPress: () => void keep() }} />}
+      {waiting && !!decideNote && <Notice tone="info" icon="blocked" accessibilityLabel={decideNote}><Text style={[font('body', 500), { fontSize: 13, lineHeight: 18, color: p.ink }]}>{decideNote}</Text></Notice>}
+      {waiting && !decideNote && <ButtonPair disabled={busy} primary={{ label: 'Apply', onPress: () => void apply() }} secondary={{ label: 'Keep original', onPress: () => void keep() }} />}
       {waiting && onEdit && <Button kind="quiet" icon="spark" label="Change it with AI" disabled={busy} onPress={onEdit} style={{ alignSelf: 'flex-start' }} />}
     </Panel>
     <Panel style={panelWide}>

@@ -1,6 +1,6 @@
 import type {
-  AcceptedPlan, ApiError, AsyncCommand, ChannelInfo, Command, Id, Job, JobRef, Me, Member, Mode, NewTrip, Place,
-  Proposal, RouteOption, SyncCommand, TripInfo, TripView, VersionSummary,
+  AcceptedPlan, ApiError, AsyncCommand, ChannelInfo, ChatPage, Command, ExitCommand, Id, Job, JobRef, Me, Member, Mode, NewTrip, Place,
+  Proposal, RouteOption, SyncCommand, TripExit, TripInfo, TripView, VersionSummary,
 } from '@waymark/contracts'
 
 // What the server can do. The server builds this from the keys it has (GET /api/v1/capabilities); the app turns the matching
@@ -36,7 +36,8 @@ export interface WaymarkClient {
   me(): Promise<Member & { expiresAt?: string }>
   trips(): Promise<TripInfo[]>
   create(trip: NewTrip, key: string): Promise<TripInfo>
-  join(tripId: Id, key: string): Promise<TripView>
+  /** `invite` is the trip's current invite token; a member who is already in needs none. */
+  join(tripId: Id, key: string, invite?: string): Promise<TripView>
   view(tripId: Id): Promise<TripView>
   proposal(tripId: Id, proposalId: Id): Promise<Proposal>
   job(tripId: Id, jobId: Id): Promise<Job>
@@ -49,7 +50,11 @@ export interface WaymarkClient {
   versions(tripId: Id): Promise<VersionSummary[]>
   /** One accepted version as it was (GET /trips/{t}/versions/{n}). */
   version(tripId: Id, version: number): Promise<AcceptedPlan>
+  /** The shared AI chat: the newest `limit` entries, or the ones just before `before` (GET /trips/{t}/chat). */
+  chat(tripId: Id, options?: { before?: Id; limit?: number }): Promise<ChatPage>
   command(tripId: Id, command: SyncCommand, key: string): Promise<TripView>
+  /** Leaving or deleting the trip: the caller can no longer read it, so the answer is a TripExit. */
+  command(tripId: Id, command: ExitCommand, key: string): Promise<TripExit>
   command(tripId: Id, command: AsyncCommand, key: string): Promise<JobRef>
 }
 
@@ -79,7 +84,8 @@ export type SessionSource = {
 export const sessionExpiryHeader = 'X-Session-Expires-At'
 
 /** A trip or proposal to open, optionally joining the trip first. */
-export type TripDestination = { tripId: string; proposalId?: string; join?: boolean }
+/** `invite` is the trip's invite token from a join link. */
+export type TripDestination = { tripId: string; proposalId?: string; join?: boolean; invite?: string }
 /** The create-trip form for a Discord channel, from the link the bot posts where a channel has no trip yet. */
 export type NewTripTarget = { channelId: string; guildId?: string }
 export type NewTripDestination = { newTrip: NewTripTarget }
@@ -124,11 +130,23 @@ export function publicServerUrl(value: string | null | undefined): string | null
   }
 }
 
+/**
+ * The address invite links are built on: the public https address other people can open. A test connection (a developer's pasted token) also
+ * offers its own address, so the link's shape can be checked against a local server; such a link only opens on that machine.
+ */
+export function inviteBase(serverUrl: string | null | undefined, testConnection = false): string | null {
+  const open = publicServerUrl(serverUrl)
+  if (open || !testConnection || !serverUrl) return open
+  try { return serverOrigin(serverUrl) } catch { return null }
+}
+
 export function createApiClient(address: string, session: SessionSource, http: typeof fetch = fetch): WaymarkClient {
   const base = `${serverOrigin(address)}/api/v1`
   const tripPath = (id: Id) => `/trips/${encodeURIComponent(id)}`
-  const query = (path: string, values: Record<string, string | number>) => `${path}?${Object.entries(values)
-    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&')}`
+  const query = (path: string, values: Record<string, string | number>) => {
+    const pairs = Object.entries(values).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    return pairs.length ? `${path}?${pairs.join('&')}` : path
+  }
 
   async function request<T>(path: string, opts: { post?: boolean; data?: object; key?: string; text?: boolean; anonymous?: boolean } = {}): Promise<T> {
     const token = opts.anonymous ? null : await session.accessToken()
@@ -164,9 +182,10 @@ export function createApiClient(address: string, session: SessionSource, http: t
   }
 
   function command(id: Id, command: SyncCommand, key: string): Promise<TripView>
+  function command(id: Id, command: ExitCommand, key: string): Promise<TripExit>
   function command(id: Id, command: AsyncCommand, key: string): Promise<JobRef>
   function command(id: Id, command: Command, key: string) {
-    return request<TripView | JobRef>(`${tripPath(id)}/commands`, { post: true, data: command, key })
+    return request<TripView | TripExit | JobRef>(`${tripPath(id)}/commands`, { post: true, data: command, key })
   }
 
   return {
@@ -183,7 +202,10 @@ export function createApiClient(address: string, session: SessionSource, http: t
     },
     trips: () => request<TripInfo[]>('/trips'),
     create: (data, key) => request<TripInfo>('/trips', { post: true, data, key }),
-    join: (id, key) => request<TripView>(`${tripPath(id)}/join`, { post: true, key }),
+    join: (id, key, invite) => request<TripView>(`${tripPath(id)}/join`, { post: true, key, ...(invite && { data: { invite } }) }),
+    chat: (id, options = {}) => request<ChatPage>(query(`${tripPath(id)}/chat`, {
+      ...(options.before !== undefined && { before: options.before }), ...(options.limit !== undefined && { limit: options.limit }),
+    })),
     view: (id) => request<TripView>(tripPath(id)),
     proposal: (id, proposal) => request<Proposal>(`${tripPath(id)}/proposals/${encodeURIComponent(proposal)}`),
     job: (id, job) => request<Job>(`${tripPath(id)}/jobs/${encodeURIComponent(job)}`),
