@@ -26,9 +26,7 @@ export function Plot({ candidates, onPlace, stops }: {
   const route = (stops ?? []).filter((id) => pins.some((pin) => pin.id === id))
   const segments = route.slice(1).map((id, index) => ({ id: `${index}:${route[index]}>${id}`, from: route[index], to: id }))
   return <View style={{ height: 320, borderRadius: 14, borderWidth: 1.5, borderColor: p.ink, overflow: 'hidden' }}>
-    <MapCanvas pins={pins} onPin={onPlace} segments={segments} accessibilityLabel="Map of saved places">
-      <Meta style={{ position: 'absolute', right: 10, bottom: 6, pointerEvents: 'none' }}>Place positions · No street detail</Meta>
-    </MapCanvas>
+    <MapCanvas pins={pins} onPin={onPlace} segments={segments} accessibilityLabel="Map of saved places" />
   </View>
 }
 

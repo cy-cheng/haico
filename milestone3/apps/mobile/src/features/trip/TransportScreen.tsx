@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import Svg, { Path } from 'react-native-svg'
 import type { Mode, RouteOption } from '@waymark/contracts'
-import { MapBackdrop } from '../../ui/MapCanvas'
+import { MapCanvas, type MapPin, type MapSegment } from '../../ui/MapCanvas'
 import {
   Button, Copy, ErrorText, Icon, IconButton, Mono, Title, categoryOf, font, modeColors, modeIcon, openExternal, p, stroke,
 } from '../../ui/primitives'
@@ -152,7 +151,9 @@ export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExtern
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 24 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 12 }}>{results}</View>
         <View style={{ width: 380, gap: 12 }}>
-          <WideRouteMap route={route} fromLabel={fromLabel} toLabel={toLabel} fromTags={segment.fromTags} toTags={segment.toTags} />
+          <View style={{ height: 320, borderWidth: stroke, borderColor: p.ink, borderRadius: 16, overflow: 'hidden', backgroundColor: p.mapbg }}>
+            <RouteMap segment={segment} route={route} fromLabel={fromLabel} toLabel={toLabel} />
+          </View>
           <View style={{ flexDirection: 'row', gap: 8 }}>{actions}</View>
         </View>
       </View>
@@ -166,14 +167,8 @@ export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExtern
       {filterButton}
     </View>
 
-    <View accessible accessibilityLabel={`Route map from ${fromLabel} to ${toLabel}`} style={{ height: 180, borderTopWidth: stroke, borderBottomWidth: stroke, borderColor: p.ink, overflow: 'hidden', backgroundColor: p.mapbg }}>
-      <MapBackdrop variant="strip" />
-      <Svg width="100%" height="100%" viewBox="0 0 390 180" preserveAspectRatio="none" style={{ position: 'absolute', left: 0, top: 0 }} accessible={false}>
-        <Path d="M82 50 C 130 50, 140 112, 205 110 S 280 150, 306 142" fill="none" stroke={route ? modeColors[route] : p.draft} strokeWidth={4.5}
-          strokeLinecap="round" strokeLinejoin="round" strokeDasharray={route ? dashes[route] : undefined} />
-      </Svg>
-      <StripPin left="21%" top={51} color={categoryOf(segment.fromTags).pin} label={fromLabel} side="right" />
-      <StripPin left="78.5%" top={142} color={categoryOf(segment.toTags).pin} label={toLabel} side="left" />
+    <View style={{ height: 180, borderTopWidth: stroke, borderBottomWidth: stroke, borderColor: p.ink, overflow: 'hidden', backgroundColor: p.mapbg }}>
+      <RouteMap segment={segment} route={route} fromLabel={fromLabel} toLabel={toLabel} insets={{ top: -8, bottom: -16 }} />
     </View>
 
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12, gap: 12 }}>
@@ -189,29 +184,18 @@ export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExtern
   </View>
 }
 
-function StripPin({ left, top, color, label, side }: { left: `${number}%`; top: number; color: string; label: string; side: 'left' | 'right' }) {
-  return <View style={{ position: 'absolute', left, top: top - 11, marginLeft: -11, width: 22, height: 22, pointerEvents: 'none' }}>
-    <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: color, borderWidth: 2, borderColor: p.card, boxShadow: `0 0 0 1.5px ${p.ink}` }} />
-    <View style={[{ position: 'absolute', top: side === 'right' ? -1 : 17 }, side === 'right' ? { left: 26 } : { right: 4 }]}>
-      <Text numberOfLines={1} style={[font('body', 700), { backgroundColor: p.ink, color: p.bg, fontSize: 12, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, overflow: 'hidden' }]}>{label}</Text>
-    </View>
-  </View>
-}
-
-/** The route map of the wide layout: the strip map drawn into a 320px card, the line and pins scaled to the measured size so strokes stay even. */
-function WideRouteMap({ route, fromLabel, toLabel, fromTags, toTags }: { route: Mode | null; fromLabel: string; toLabel: string; fromTags?: readonly string[] | null; toTags?: readonly string[] | null }) {
-  const [size, setSize] = useState({ w: 380, h: 320 })
-  const x = (value: number) => Math.round(value / 390 * size.w * 10) / 10
-  const y = (value: number) => Math.round(value / 180 * size.h * 10) / 10
-  const path = `M${x(82)} ${y(50)} C ${x(130)} ${y(50)}, ${x(140)} ${y(112)}, ${x(205)} ${y(110)} S ${x(280)} ${y(150)}, ${x(306)} ${y(142)}`
-  return <View accessible accessibilityLabel={`Route map from ${fromLabel} to ${toLabel}`}
-    onLayout={(event) => setSize({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height })}
-    style={{ height: 320, borderWidth: stroke, borderColor: p.ink, borderRadius: 16, overflow: 'hidden', backgroundColor: p.mapbg }}>
-    <MapBackdrop variant="strip" />
-    <Svg width={size.w} height={size.h} style={{ position: 'absolute', left: 0, top: 0 }} accessible={false}>
-      <Path d={path} fill="none" stroke={route ? modeColors[route] : p.draft} strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={route ? dashes[route] : undefined} />
-    </Svg>
-    <StripPin left="21%" top={y(51)} color={categoryOf(fromTags).pin} label={fromLabel} side="right" />
-    <StripPin left="78.5%" top={y(142)} color={categoryOf(toTags).pin} label={toLabel} side="left" />
-  </View>
+/** The two ends of the leg as named pins on the real map, joined by a line in the chosen route's colour and dash pattern. */
+function RouteMap({ segment, route, fromLabel, toLabel, insets }: {
+  segment: Segment; route: Mode | null; fromLabel: string; toLabel: string; insets?: { top?: number; bottom?: number }
+}) {
+  const ends: MapPin[] = [
+    ...(segment.fromAt ? [{ id: 'from', label: fromLabel, ...segment.fromAt, category: categoryOf(segment.fromTags).key, named: true }] : []),
+    ...(segment.toAt ? [{ id: 'to', label: toLabel, ...segment.toAt, category: categoryOf(segment.toTags).key, named: true }] : []),
+  ]
+  const line: MapSegment[] = ends.length === 2 ? [{ id: 'leg', from: 'from', to: 'to', color: route ? modeColors[route] : p.draft, dash: route ? dashes[route] ?? null : null, width: 4.5 }] : []
+  return <MapCanvas pins={ends} segments={line} showArrows={false} insets={insets} accessibilityLabel={`Route map from ${fromLabel} to ${toLabel}`}>
+    {ends.length < 2 && <View style={{ position: 'absolute', left: 16, right: 16, bottom: 12, alignItems: 'center', pointerEvents: 'none' }}>
+      <Copy muted>The map needs a location for both stops.</Copy>
+    </View>}
+  </MapCanvas>
 }

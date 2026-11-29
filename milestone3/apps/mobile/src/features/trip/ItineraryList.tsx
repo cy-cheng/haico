@@ -286,6 +286,6 @@ export function segmentOf(view: TripView, from: string, to: string, fromCandidat
   const b = view.memory.candidates.find((entry) => entry.id === toCandidate)
   const fromLabel = a?.label ?? fromCandidate
   const toLabel = b?.label ?? toCandidate
-  return { from, to, title: `${fromLabel} → ${toLabel}`, fromLabel, toLabel, fromTags: a?.tags, toTags: b?.tags }
+  return { from, to, title: `${fromLabel} → ${toLabel}`, fromLabel, toLabel, fromTags: a?.tags, toTags: b?.tags, fromAt: a?.place?.coordinates ?? undefined, toAt: b?.place?.coordinates ?? undefined }
 }
 

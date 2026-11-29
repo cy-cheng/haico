@@ -7,6 +7,8 @@ export type Segment = {
   from: string; to: string; title: string
   fromLabel?: string; toLabel?: string
   fromTags?: string[]; toTags?: string[]
+  /** Coordinates of the two stops, for the route map. */
+  fromAt?: { lat: number; lng: number }; toAt?: { lat: number; lng: number }
 }
 
 export const hhmm = (iso: string) => iso.slice(11, 16)
