@@ -54,9 +54,9 @@ export function Sheet({ children, onClose, closeLabel = 'Close' }: { children: R
   </SheetClose.Provider>
 }
 
-/** Edit-mode time stepper: quarter-hour and hour steps, so it works the same on every platform. */
-export function TimeSheet({ title, value, min, max, onChange, onClose }: {
-  title: string; value: string; min?: string; max?: string; onChange(next: string): void; onClose(): void;
+/** Quarter-hour and hour steps for a time, so it works the same on every platform. `compact` is one line, for a sheet with several times. */
+export function TimeStepper({ label, value, min, max, onChange, compact = false }: {
+  label?: string; value: string; min?: string; max?: string; onChange(next: string): void; compact?: boolean;
 }) {
   const step = (delta: number) => {
     let next = shiftTime(value, delta)
@@ -65,19 +65,37 @@ export function TimeSheet({ title, value, min, max, onChange, onClose }: {
     onChange(next)
   }
   const steps: [string, number][] = [['−1 h', -60], ['−15', -15], ['+15', 15], ['+1 h', 60]]
-  return <Sheet onClose={onClose}>
-    <Heading>{title}</Heading>
+  const buttons = steps.map(([text, delta]) => <Button key={text} grow size={compact ? 'sm' : 'md'} label={text}
+    accessibilityLabel={`${label ? `${label}: ` : ''}${delta < 0 ? 'Earlier' : 'Later'} by ${Math.abs(delta)} minutes`} onPress={() => step(delta)} />)
+  if (compact) {
+    return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      <View accessibilityLiveRegion="polite" accessible accessibilityLabel={`${label ?? 'Time'} ${hhmm(value)}`} style={{ width: 84 }}>
+        {!!label && <Meta>{label}</Meta>}
+        <Mono size={18}>{hhmm(value)}</Mono>
+      </View>
+      {buttons}
+    </View>
+  }
+  return <>
     <View accessibilityLiveRegion="polite" style={{ alignItems: 'center', paddingVertical: 14 }}>
       <Mono size={34}>{hhmm(value)}</Mono>
     </View>
-    <View style={{ flexDirection: 'row', gap: 8 }}>
-      {steps.map(([label, delta]) => <Button key={label} grow label={label} accessibilityLabel={`${delta < 0 ? 'Earlier' : 'Later'} by ${Math.abs(delta)} minutes`} onPress={() => step(delta)} />)}
-    </View>
+    <View style={{ flexDirection: 'row', gap: 8 }}>{buttons}</View>
+  </>
+}
+
+/** Edit-mode time stepper in a sheet. */
+export function TimeSheet({ title, value, min, max, onChange, onClose }: {
+  title: string; value: string; min?: string; max?: string; onChange(next: string): void; onClose(): void;
+}) {
+  return <Sheet onClose={onClose}>
+    <Heading>{title}</Heading>
+    <TimeStepper value={value} min={min} max={max} onChange={onChange} />
     <SheetDone style={{ marginTop: 14 }} />
   </Sheet>
 }
 
-function SheetCloseButton() {
+export function SheetCloseButton() {
   return <IconButton icon="close" variant="ghost" size={36} accessibilityLabel="Close" onPress={useSheetClose()} />
 }
 

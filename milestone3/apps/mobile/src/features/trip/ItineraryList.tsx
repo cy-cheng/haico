@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg'
-import type { Candidate, Day, Mode, TripView } from '@waymark/contracts'
+import type { Candidate, Day, Mode, TripView, Warning } from '@waymark/contracts'
 import {
-  CategoryChip, Icon, IconButton, Mono, categoryOf, font, modeColors, modeIcon, p, stroke,
+  Button, CategoryChip, Icon, IconButton, Mono, Notice, categoryOf, font, modeColors, modeIcon, p, stroke,
 } from '../../ui/primitives'
-import { buildItems, clock, hhmm, type Item, type Segment } from './model'
+import { buildItems, clock, hhmm, type Item, type RowIssues, type Segment } from './model'
 import type { WebPressState } from '../../ui/nav'
 
 /** Pointer cursor on desktop browsers (ignored by native). */
@@ -22,10 +22,51 @@ export type EditHandlers = {
   onTime(target: { stopId: string | 'start'; which: 'start' | 'end' }): void
   onDelete(stopId: string): void
   onReplace(stopId: string): void
+  /** Move a stop one place earlier (-1) or later (1) in the day. */
+  onShift?(stopId: string, direction: -1 | 1): void
+  /** Whether the stop can move that way (the edge of the day, the split stops and a split being made cannot). */
+  canShift?(stopId: string, direction: -1 | 1): boolean
+  /** Opens the day picker to send the stop to another day. */
+  onSendToDay?(stopId: string): void
+  /** Why the server refused the last send, matched to the rows. */
+  issues?: RowIssues
 }
 
-export function ItineraryList({ view, day, baseline, edit, selectedStopId, onPlace, onMove, onAskGap, onPickFromMap }: {
+/** What an opening-hours warning on a stop is called (the server's codes; any other code shows as "Check this"). */
+export const warningLabel = (code: string) => code === 'PLACE_CLOSED' ? 'Closed' : code === 'OUTSIDE_HOURS' ? 'Outside opening hours' : code === 'HOURS_UNKNOWN' ? 'Hours not confirmed' : 'Check this'
+
+/** The warnings of a proposal that belong to one stop, grouped by stop. */
+export function warningsByStop(warnings: readonly Warning[] | undefined) {
+  const out = new Map<string, Warning[]>()
+  for (const warning of warnings ?? []) if (warning.stopId) out.set(warning.stopId, [...(out.get(warning.stopId) ?? []), warning])
+  return out
+}
+
+/** A small badge and the server's message under a stop of a proposal: closed, outside its hours or hours not known. */
+function WarningLine({ warnings }: { warnings?: readonly Warning[] }) {
+  if (!warnings?.length) return null
+  return <View style={{ gap: 3 }}>
+    {warnings.map((warning, index) => <View key={index} accessible accessibilityLabel={`${warningLabel(warning.code)}. ${warning.message}`} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+      <View style={{ paddingTop: 1 }}><Icon name="warning" size={13} color={p.amber} strokeWidth={2.4} /></View>
+      <Text style={[font('body', 500), { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: p.amber }]}><Text style={font('body', 700)}>{warningLabel(warning.code)}</Text>{warning.message ? ` · ${warning.message}` : ''}</Text>
+    </View>)}
+  </View>
+}
+
+/** The server's reasons under an edit row: warn-coloured, with the icon so colour is not the only cue. */
+function IssueLines({ messages }: { messages: readonly string[] }) {
+  if (!messages.length) return null
+  return <View style={{ gap: 3 }}>
+    {messages.map((message, index) => <View key={index} accessibilityRole="alert" style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+      <View style={{ paddingTop: 1 }}><Icon name="warning" size={13} color={p.warn} strokeWidth={2.4} /></View>
+      <Text style={[font('body', 500), { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, color: p.warnInk }]}>{message}</Text>
+    </View>)}
+  </View>
+}
+
+export function ItineraryList({ view, day, baseline, edit, selectedStopId, warnings, onPlace, onMove, onAskGap, onPickFromMap }: {
   view: TripView; day: Day
+  /** A proposal's warnings (closed, outside hours, hours unknown): a badge on the stop they name. Day-wide ones show above the list. */ warnings?: readonly Warning[]
   /** Wide layout: the stop open on the map beside the list, drawn with an ink border. */ selectedStopId?: string | null
   /** The accepted day, to show a proposal's changes inline. */ baseline?: Day | null
   edit?: EditHandlers
@@ -35,13 +76,18 @@ export function ItineraryList({ view, day, baseline, edit, selectedStopId, onPla
   onPickFromMap?(): void
 }) {
   const items = buildItems(view, day, baseline)
+  const byStop = warningsByStop(warnings)
+  const wholeDay = (warnings ?? []).filter((warning) => !warning.stopId && warning.date === day.date)
   return <View>
-    {items.map((item) => <Row key={item.key} item={item} view={view} edit={edit} selectedStopId={selectedStopId} onPlace={onPlace} onMove={onMove} onAskGap={onAskGap} onPickFromMap={onPickFromMap} />)}
+    {wholeDay.map((warning, index) => <Notice key={index} tone="amber" style={{ marginBottom: 8 }}>
+      <Text style={[font('body', 500), { fontSize: 12.5, lineHeight: 17, color: p.amber }]}><Text style={font('body', 700)}>{warningLabel(warning.code)}</Text>{warning.message ? ` · ${warning.message}` : ''}</Text>
+    </Notice>)}
+    {items.map((item) => <Row key={item.key} item={item} view={view} edit={edit} selectedStopId={selectedStopId} byStop={byStop} onPlace={onPlace} onMove={onMove} onAskGap={onAskGap} onPickFromMap={onPickFromMap} />)}
   </View>
 }
 
-function Row({ item, view, edit, selectedStopId, onPlace, onMove, onAskGap, onPickFromMap }: {
-  item: Item; view: TripView; edit?: EditHandlers; selectedStopId?: string | null; onPlace?(id: string): void; onMove?(segment: Segment): void
+function Row({ item, view, edit, selectedStopId, byStop, onPlace, onMove, onAskGap, onPickFromMap }: {
+  item: Item; view: TripView; edit?: EditHandlers; selectedStopId?: string | null; byStop: Map<string, Warning[]>; onPlace?(id: string): void; onMove?(segment: Segment): void
   onAskGap?(start: string, end: string): void; onPickFromMap?(): void
 }) {
   if (item.kind === 'anchor') {
@@ -62,6 +108,10 @@ function Row({ item, view, edit, selectedStopId, onPlace, onMove, onAskGap, onPi
             style={({ pressed }) => ({ minHeight: 24, opacity: pressed ? 0.6 : 1 })} hitSlop={10}>{label}</Pressable>
           : label}
         {changed && <Text style={[font('body', 500), { fontSize: 12, color: p.amber }]}>new start time</Text>}
+        {!!stop && <View style={{ width: '100%', gap: 3 }}>
+          <WarningLine warnings={byStop.get(stop.id)} />
+          <IssueLines messages={[...(edit?.issues?.rows.get(stop.id) ?? []), ...(edit?.issues?.related.get(stop.id) ?? [])]} />
+        </View>}
       </View>
     </Line>
   }
@@ -117,6 +167,7 @@ function Row({ item, view, edit, selectedStopId, onPlace, onMove, onAskGap, onPi
                 <CategoryChip tags={tags} size="sm" />
               </View>
               <Text style={[font('body', 700), { fontSize: 13.5, lineHeight: 18, color: p.ink }]}>{label}</Text>
+              <WarningLine warnings={byStop.get(stop.id)} />
             </>
             const box = { gap: 3, paddingHorizontal: 7, paddingVertical: 6, borderRadius: 7, backgroundColor: p.bg }
             return onPlace && !edit
@@ -137,8 +188,16 @@ function Row({ item, view, edit, selectedStopId, onPlace, onMove, onAskGap, onPi
   const area = [candidate?.place?.city, minutes > 0 ? `Stay ${minutes} min` : null].filter(Boolean).join(' · ')
   const dot = <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: removed ? p.warn : cat.pin, borderWidth: 2, borderColor: p.bg, boxShadow: `0 0 0 1.5px ${p.ink}`, marginTop: 14 }} />
   if (edit) {
+    const problems = edit.issues?.rows.get(stop.id) ?? []
+    const related = edit.issues?.related.get(stop.id) ?? []
+    const flagged = problems.length > 0 || related.length > 0
+    const canUp = !!edit.canShift?.(stop.id, -1)
+    const canDown = !!edit.canShift?.(stop.id, 1)
     return <Line time={<TimePair top={hhmm(stop.start)} bottom={hhmm(stop.end)} />} dot={dot}>
-      <View style={{ marginBottom: 10, paddingHorizontal: 12, paddingVertical: 10, borderWidth: stroke, borderStyle: 'dashed', borderColor: p.ink, borderRadius: 10, backgroundColor: p.card, gap: 8 }}>
+      <View accessibilityLabel={flagged ? `${item.label} has a problem` : undefined} style={{
+        marginBottom: 10, paddingHorizontal: 12, paddingVertical: 10, borderWidth: stroke, borderStyle: flagged ? 'solid' : 'dashed', borderColor: flagged ? p.warn : p.ink, borderRadius: 10,
+        backgroundColor: flagged ? p.warnBg : p.card, gap: 8,
+      }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <CategoryChip category={cat} size="sm" />
           <Text numberOfLines={2} style={[font('body', 700), { flex: 1, minWidth: 0, fontSize: 15, color: p.ink }]}>{item.label}</Text>
@@ -156,6 +215,17 @@ function Row({ item, view, edit, selectedStopId, onPlace, onMove, onAskGap, onPi
             </View>
           </Pressable>}
         </View>
+        {!item.fixed && !!(edit.onShift || edit.onSendToDay) && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: -4 }}>
+          {!!edit.onShift && <>
+            <IconButton icon="chevronUp" variant="outline" size={34} iconSize={17} strokeWidth={2.2} disabled={!canUp} accessibilityLabel={`Move ${item.label} earlier in the day`}
+              onPress={() => edit.onShift?.(stop.id, -1)} />
+            <IconButton icon="chevronDown" variant="outline" size={34} iconSize={17} strokeWidth={2.2} disabled={!canDown} accessibilityLabel={`Move ${item.label} later in the day`}
+              onPress={() => edit.onShift?.(stop.id, 1)} />
+          </>}
+          <View style={{ flex: 1 }} />
+          {!!edit.onSendToDay && <Button size="sm" icon="calendar" label="Move to…" accessibilityLabel={`Move ${item.label} to another day`} onPress={() => edit.onSendToDay?.(stop.id)} />}
+        </View>}
+        <IssueLines messages={[...problems, ...related]} />
       </View>
     </Line>
   }
@@ -168,14 +238,16 @@ function Row({ item, view, edit, selectedStopId, onPlace, onMove, onAskGap, onPi
     </View>
     <Text style={[font('body', 700), { fontSize: 16, lineHeight: 21, color: p.ink }, struck]}>{item.label}</Text>
     {!!area && <Text style={[font('body', 400), { fontSize: 12.5, color: p.muted }]}>{area}</Text>}
+    {!removed && <WarningLine warnings={byStop.get(stop.id)} />}
   </>
+  const heeds = !removed ? byStop.get(stop.id) : undefined
   const open = selectedStopId === stop.id
   const box = {
     flex: 1, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, backgroundColor: open ? p.hl : p.card, gap: 5,
     borderWidth: removed || status === 'added' || open ? stroke : 1, borderStyle: removed ? 'dashed' as const : 'solid' as const,
-    borderColor: removed ? p.warn : status === 'added' ? p.accent : open ? p.ink : p.line, opacity: removed ? 0.72 : 1,
+    borderColor: removed ? p.warn : status === 'added' ? p.accent : open ? p.ink : heeds?.length ? p.amber : p.line, opacity: removed ? 0.72 : 1,
   }
-  const a11y = `${removed ? 'Removed: ' : status === 'added' ? 'Added: ' : ''}${item.label}, ${cat.label}, ${hhmm(stop.start)} to ${hhmm(stop.end)}${changed ? `, was ${hhmm(item.oldStart!)}` : ''}`
+  const a11y = `${removed ? 'Removed: ' : status === 'added' ? 'Added: ' : ''}${item.label}, ${cat.label}, ${hhmm(stop.start)} to ${hhmm(stop.end)}${changed ? `, was ${hhmm(item.oldStart!)}` : ''}${heeds?.length ? `. Warning: ${heeds.map((warning) => `${warningLabel(warning.code)}. ${warning.message}`).join(' ')}` : ''}`
   return <Line
     time={<View style={{ paddingTop: 12, alignItems: 'flex-end' }}>
       {changed && <Mono weight={400} color={p.muted} style={{ textDecorationLine: 'line-through' }}>{hhmm(item.oldStart!)}</Mono>}

@@ -322,6 +322,20 @@ export function useRefresh(onRefresh?: () => Promise<unknown>) {
   return { control, error }
 }
 
+/** A short boxed note with an icon: a refusal (warn), something worth a look (amber) or plain information (info). */
+export function Notice({ tone = 'warn', icon, children, accessibilityLabel, style }: {
+  tone?: 'warn' | 'amber' | 'info'; icon?: IconName | null; children: ReactNode; accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
+}) {
+  const look = tone === 'warn' ? { bg: p.warnBg, border: p.warn, fg: p.warnInk } : tone === 'amber' ? { bg: categories.shop.bg, border: p.amber, fg: categories.shop.fg } : { bg: p.card2, border: p.line2, fg: p.ink }
+  const glyph = icon === undefined ? (tone === 'info' ? null : 'warning') : icon
+  return <View accessible={!!accessibilityLabel} accessibilityLabel={accessibilityLabel} accessibilityRole={tone === 'warn' ? 'alert' : undefined} style={[{
+    flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: look.border, backgroundColor: look.bg,
+  }, style]}>
+    {!!glyph && <View style={{ paddingTop: 1 }}><Icon name={glyph} size={16} color={look.fg} strokeWidth={2.2} /></View>}
+    <View style={{ flex: 1, minWidth: 0, gap: 3 }}>{children}</View>
+  </View>
+}
+
 export function ErrorText({ message }: { message: string }) {
   return <Text accessibilityRole="alert" style={common.error}>{message}</Text>
 }

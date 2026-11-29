@@ -1,4 +1,5 @@
-import type { Proposal, TripView } from '@waymark/contracts'
+import type { Member, Proposal, TripView } from '@waymark/contracts'
+import { RequestError } from '../../platform/api'
 
 // The questions asked before a proposal is applied or set aside, and before edits are thrown away. Pure so the wording is tested.
 
@@ -38,4 +39,32 @@ export function discardPrompt(changes: number): Prompt {
     message: `${plural(changes, 'change')} to this day will be lost.`,
     confirmLabel: 'Discard',
   }
+}
+
+/** Who has confirmed the accepted version and who has not, by name, in the order of the member list. */
+export function confirmationSummary(members: readonly Member[], confirmedBy: readonly string[]) {
+  const confirmed = members.filter((member) => confirmedBy.includes(member.id))
+  const waiting = members.filter((member) => !confirmedBy.includes(member.id))
+  const names = (list: readonly Member[], shown: number) => list.length <= shown ? list.map((member) => member.name).join(', ')
+    : `${list.slice(0, shown).map((member) => member.name).join(', ')} +${list.length - shown} more`
+  const line = members.length === 0 ? '' : waiting.length === 0 ? 'Everyone has confirmed'
+    : confirmed.length === 0 ? `Waiting for ${names(waiting, 3)}` : `${names(confirmed, 2)} confirmed · waiting for ${names(waiting, 2)}`
+  return { confirmed, waiting, line }
+}
+
+/** What to tell someone whose "Restore this version" was refused, and what to do next. */
+export function restoreFailure(err: unknown, version: number): { message: string; hint?: string } {
+  if (!(err instanceof RequestError)) return { message: err instanceof Error && err.message ? err.message : `Version ${version} could not be restored. Try again.` }
+  const code = err.detail.code
+  const issue = err.detail.details?.issues[0]?.code
+  if (err.status === 409 && code === 'TRIP_DATES_CHANGED') {
+    return { message: err.message, hint: 'The trip’s dates or time zone changed after this version was made, so its days no longer fit. Ask Waymark for a new plan, or edit the current days by hand.' }
+  }
+  if (err.status === 409) return { message: 'The trip changed while you were looking at this version.', hint: 'The latest version has been loaded. Open the history again, then restore the version you want.' }
+  if (err.status === 404) return { message: `Version ${version} is no longer available.`, hint: 'Go back to the history to see the versions that are there.' }
+  if (issue === 'NO_CHANGE') return { message: err.message, hint: 'There is nothing to restore: the trip already has this plan.' }
+  if (issue === 'UNRESOLVED_PLACE') {
+    return { message: err.message, hint: 'Bring the place back first (Map tab, or Trip memory), then restore this version.' }
+  }
+  return { message: err.message, hint: err.status === 422 ? 'This version cannot be restored as it is.' : undefined }
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AppState, BackHandler, Linking, Platform, Share, StatusBar, View } from 'react-native'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context'
-import type { AsyncCommand, Member, Mode, NewTrip, PlanContext, PlanRequest, Proposal, SyncCommand, TripInfo, TripView } from '@waymark/contracts'
+import type { AsyncCommand, Member, Mode, NewTrip, PlanContext, PlanRequest, Proposal, StopIssue, SyncCommand, TripInfo, TripView } from '@waymark/contracts'
 import { actionKey, createApiClient, publicServerUrl, RequestError, type Destination, type NewTripTarget, type WaymarkClient } from './src/platform/api'
 import {
   beginLogin, beginWebLogin, clearPendingLink, clearSession, finishLogin, loadPendingLink, loadSession, msUntilExpiry, revokeSession, saveSession,
@@ -34,13 +34,15 @@ import { FadeIn } from './src/ui/motion'
 import { ConnectPreview, SignIn } from './src/ui/session'
 import { OfflineBanner, TimeZoneStrip } from './src/ui/status'
 import { ProposalScreen, TransportScreen, TripScreen, type Segment } from './src/features/trip/TripScreen'
+import { HistoryScreen, VersionScreen } from './src/features/trip/HistoryScreen'
+import { restoreFailure } from './src/features/trip/decisions'
 
 type Tab = 'chat' | 'map' | 'trip' | 'manage'
 const tabs: readonly TabItem<Tab>[] = [
   { id: 'chat', label: 'AI Chat', icon: 'sparkle' }, { id: 'map', label: 'Map', icon: 'map' },
   { id: 'trip', label: 'Trip', icon: 'trip' }, { id: 'manage', label: 'Manage', icon: 'manage' },
 ]
-type Screen = { kind: 'memory' } | { kind: 'place'; id: string } | { kind: 'proposal'; id: string } | { kind: 'transport'; segment: Segment }
+type Screen = { kind: 'memory' } | { kind: 'place'; id: string } | { kind: 'proposal'; id: string } | { kind: 'transport'; segment: Segment } | { kind: 'history' } | { kind: 'version'; n: number }
 type PreviewScenario = Parameters<typeof createDemoClient>[1]
 /** A problem shown above the screen: what happened, what to do about it, and how to try again when trying again can help. */
 type Failure = { message: string; hint?: string; retry?: () => void }
@@ -144,6 +146,10 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   // Trip's map/list view lives here so it survives pushing a proposal / place screen and popping back.
   const [tripMode, setTripMode] = useState<'map' | 'list'>('map')
   const [failure, setFailure] = useState<Failure | null>(null)
+  /** Why the server refused the last manual change (INFEASIBLE), stop by stop: the Trip tab marks the rows of the edit draft with it. */
+  const [issues, setIssues] = useState<StopIssue[] | null>(null)
+  /** The error of the last failed task, for screens that word a refusal themselves (restoring a version). */
+  const lastError = useRef<unknown>(null)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [initial, setInitial] = useState(true)
@@ -223,6 +229,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     setCreating(null)
     setNewTripHelp(false)
     setProposal(null)
+    setIssues(null)
     setStatuses({})
     setChat([])
     setClarify(null)
@@ -407,10 +414,14 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     ++viewSequence.current
     setBusy(true)
     setFailure(null)
+    setIssues(null)
+    lastError.current = null
     setStatus(label)
     try { await operation(); return true }
     catch (err) {
       if (!active.current) return false
+      lastError.current = err
+      if (err instanceof RequestError && err.detail.details?.issues?.length) setIssues(err.detail.details.issues)
       if (err instanceof RequestError && (err.status === 401 || err.status === 403)) {
         // Switching to a trip that cannot be opened leaves the open one as it was.
         if (!keepView) setView(null)
@@ -760,6 +771,15 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     return client.routes(tripId, version, from, to, modes)
   }, [client, tripId, version, from, to])
 
+  /** "Restore this version": a manual plan that opens as a proposal. A refusal is explained in words that say what to do next. */
+  async function restoreVersion(version: number) {
+    const done = await plan({ kind: 'manual', changes: [{ kind: 'restore_version', version }] })
+    if (!done && lastError.current && !readOnly) {
+      const text = restoreFailure(lastError.current, version)
+      if (lastError.current instanceof RequestError) setFailure({ message: text.message, hint: text.hint })
+    }
+  }
+
   const showPlace = (id: string) => push({ kind: 'place', id })
   const showProposal = (id: string) => push({ kind: 'proposal', id })
   const secureExternal = (url: string) => void launchSafeLink(url, (message) => setFailure({ message }))
@@ -768,6 +788,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     if (screen?.kind === 'memory') return 'Trip memory'
     if (screen?.kind === 'proposal') return 'Review proposal'
     if (screen?.kind === 'transport') return 'Transport'
+    if (screen?.kind === 'history') return 'Version history'
+    if (screen?.kind === 'version') return `Version ${screen.n}`
     // Place.dc.html: the back chevron only; the name is shown once, in the page.
     if (screen?.kind === 'place') return ''
     if (tab === 'chat') return 'AI assistant'
@@ -798,6 +820,13 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       const entry = snapshot.memory.candidates.find((candidate) => candidate.id === screen.id)
       if (!entry) return <Page><Copy>This place is no longer in the trip memory.</Copy></Page>
       return placeDetails(entry)
+    }
+    if (screen?.kind === 'history') return <HistoryScreen view={snapshot} load={() => client.versions(tripId)} onOpen={(n) => push({ kind: 'version', n })} />
+    if (screen?.kind === 'version') {
+      const n = screen.n
+      return <VersionScreen key={n} view={snapshot} version={n} busy={locked} readOnlyReason={readOnly ? offlineNotice : undefined} onPlace={showPlace}
+        load={() => Promise.all([client.version(tripId, n), client.versions(tripId).then((list) => list.find((entry) => entry.version === n), () => undefined)]).then(([plan, summary]) => ({ plan, summary }))}
+        onRestore={(version) => void restoreVersion(version)} />
     }
     if (screen?.kind === 'proposal') {
       if (!proposal || proposal.id !== screen.id) return <Page><Copy muted>{failure ? 'This proposal could not be loaded.' : 'Opening proposal…'}</Copy></Page>
@@ -837,6 +866,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         return entry ? placeDetails(entry, sheet) : null
       }} />
     if (tab === 'trip') return <TripScreen view={snapshot} date={date} onDate={(day) => { setDate(day); setDateChosen(true) }} mode={tripMode} onMode={setTripMode} actor={actor} busy={locked} onPlace={showPlace}
+      readOnlyReason={readOnly ? offlineNotice : undefined} issues={issues} onClearIssues={() => setIssues(null)} onHistory={() => push({ kind: 'history' })}
       onTransport={features.routes ? (value) => push({ kind: 'transport', segment: value }) : undefined} onAsk={features.planning ? (value, text, window) => askFrom(value, 'Trip', text, window) : undefined} onProposal={showProposal}
       onConfirm={() => { if (accepted) void command({ kind: accepted.confirmedBy.includes(actor) ? 'unconfirm' : 'confirm', planVersion: accepted.version }) }}
       // Inline Apply / Keep original on the Trip bar (#6): stay on Trip, on this day.
@@ -874,7 +904,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   // The content area replays a short transition whenever what it shows changes: a screen slides in from the right on push,
   // from the left on back, and rises slightly on a tab switch. The children stay mounted, only their paint is animated.
   const contentKey = creating ? 'create' : initial ? 'initial' : tripPicker ? 'picker'
-    : `${tab}:${stack.map((entry) => `${entry.kind}.${'id' in entry ? entry.id : entry.kind === 'transport' ? `${entry.segment.from}/${entry.segment.to}` : ''}`).join('/')}`
+    : `${tab}:${stack.map((entry) => `${entry.kind}.${'id' in entry ? entry.id : entry.kind === 'transport' ? `${entry.segment.from}/${entry.segment.to}` : entry.kind === 'version' ? entry.n : ''}`).join('/')}`
   const flow = useRef({ key: contentKey, depth: stack.length, move: 'tab' as 'tab' | 'push' | 'pop' })
   if (flow.current.key !== contentKey) {
     flow.current = { key: contentKey, depth: stack.length, move: stack.length > flow.current.depth ? 'push' : stack.length < flow.current.depth ? 'pop' : 'tab' }

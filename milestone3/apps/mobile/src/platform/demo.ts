@@ -1,11 +1,12 @@
 import type {
   AcceptedPlan, AsyncCommand, Candidate, Command, Day, Itinerary, Job, JobRef, ManualChange,
-  Member, Outcome, Place, PlanContext, Proposal, RouteOption, Source, Stop, SyncCommand, TripView,
+  Member, Outcome, Place, PlanContext, Proposal, RouteOption, Source, Stop, StopIssue, SyncCommand, TripView, VersionSummary,
 } from '@waymark/contracts'
 import data from '../../../../fixtures/trip-view.json'
 import day3Patch from '../../../../fixtures/day3-patch.json'
 import { allCapabilities, RequestError, type WaymarkClient } from './api'
 import { todayIn } from './trips'
+import { reorderTimes } from '../features/trip/model'
 
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
@@ -75,14 +76,18 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
   const jobs = new Map<string, Job>()
   const proposals = new Map<string, Proposal>()
   const versions = new Map<number, AcceptedPlan>()
+  /** What the history shows for each accepted version: when, by whom and what it changed. */
+  const history = new Map<number, { acceptedAt?: string; acceptedBy?: string; differences: string[] }>()
   const seen = new Map<string, { command: string; result: TripView | JobRef }>()
   let sequence = 0
   if (scenario === 'no-summary') state.memory.summaries = []
   if (scenario === 'empty') state.accepted = null
-  if (state.accepted) versions.set(state.accepted.version, copy(state.accepted))
+  if (state.accepted) { versions.set(state.accepted.version, copy(state.accepted)); history.set(state.accepted.version, { differences: [] }) }
 
   const current = () => ({ planVersion: state.accepted?.version ?? 0, memoryRevision: state.memory.revision })
   const snapshot = () => copy({ ...state, pending: Array.from(proposals.values()).filter((proposal) => proposal.status === 'pending') })
+  /** A manual change the server would refuse as INFEASIBLE, with the per-stop reasons (details.issues). */
+  const refuse = (issues: StopIssue[]): never => { throw new RequestError(422, { code: 'INFEASIBLE', message: issues.map((issue) => issue.message).join(' '), details: { issues } }) }
   const fail = (status: number, code: string, message: string): never => { throw new RequestError(status, { code, message, ...(status === 409 ? { current: current() } : {}) }) }
   const checkTrip = (id: string) => { if (id !== state.trip.id) fail(404, 'NOT_FOUND', 'This trip is not in the preview.') }
   const candidate = (id: string): Candidate => state.memory.candidates.find((entry) => entry.id === id) ?? fail(404, 'NOT_FOUND', 'This place does not exist.')
@@ -102,7 +107,47 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
 
   function manual(preview: Itinerary, changes: ManualChange[]) {
     const differences: string[] = []
+    const dayName = (date: string) => `Day ${preview.days.findIndex((entry) => entry.date === date) + 1}`
     for (const change of changes) {
+      if (change.kind === 'split' || change.kind === 'split_day') fail(422, 'UNSUPPORTED_COMMAND', 'Splitting or merging the group needs a connected server. The offline demo cannot do it.')
+      if (change.kind === 'restore_version') {
+        if (changes.length !== 1) refuse([{ code: 'NO_CHANGE', message: 'Restore a version on its own, not together with other changes.' }])
+        const plan = versions.get(change.version) ?? fail(404, 'NOT_FOUND', 'Accepted version not found.')
+        if (plan.version === current().planVersion) refuse([{ code: 'NO_CHANGE', message: `Version ${plan.version} is the one the trip has now.` }])
+        preview.days = copy(plan.itinerary.days)
+        differences.push(`Restore version ${plan.version}`)
+        continue
+      }
+      if (change.kind === 'reorder') {
+        const day = preview.days.find((entry) => entry.date === change.date) ?? fail(422, 'UNSUPPORTED_COMMAND', `${change.date} is not a day of this trip.`)
+        const ids = day.stops.map((entry) => entry.id)
+        if (change.stopIds.length !== ids.length || new Set(change.stopIds).size !== ids.length || !change.stopIds.every((id) => ids.includes(id))) refuse([{ code: 'UNKNOWN_STOP', message: 'List every whole-group stop of the day exactly once.', date: day.date }])
+        if (change.stopIds.every((id, index) => id === ids[index])) refuse([{ code: 'NO_CHANGE', message: 'The stops are already in that order.', date: day.date }])
+        const anchors = day.split ? [day.split.afterStopId, day.split.meetingStopId] : []
+        for (const anchor of anchors) if (change.stopIds.indexOf(anchor) !== ids.indexOf(anchor)) refuse([{ code: 'PROTECTED_STOP', message: 'Keep the split and meetup stops where they are.', stopId: anchor, date: day.date }])
+        const timed = reorderTimes(day.stops, change.stopIds, anchors)
+        const byId = new Map(day.stops.map((entry) => [entry.id, entry]))
+        for (const [id, time] of timed) Object.assign(byId.get(id)!, time)
+        day.stops = change.stopIds.map((id) => byId.get(id)!)
+        day.legs = day.stops.slice(1).map((to, index) => day.legs.find((leg) => leg.fromStopId === day.stops[index].id && leg.toStopId === to.id) ?? { fromStopId: day.stops[index].id, toStopId: to.id, mode: 'transit' as const, minutes: null })
+        differences.push(`${dayName(day.date)} · Reorder: ${day.stops.map((entry) => candidate(entry.candidateId).label).join(' → ')}`)
+        continue
+      }
+      if (change.kind === 'move_stop') {
+        const from = preview.days.find((entry) => entry.stops.some((item) => item.id === change.stopId)) ?? fail(422, 'INVALID_INPUT', 'That stop is not in the itinerary.')
+        const moving = from.stops.find((item) => item.id === change.stopId)!
+        const to = preview.days.find((entry) => entry.date === change.toDate) ?? fail(422, 'INVALID_INPUT', `${change.toDate} is not a day of this trip.`)
+        if (from.split && [from.split.afterStopId, from.split.meetingStopId].includes(moving.id)) refuse([{ code: 'PROTECTED_STOP', message: 'Preserve the split and meetup stops.', stopId: moving.id, date: from.date }])
+        if (to.date === from.date) refuse([{ code: 'NO_CHANGE', message: 'It is already on that day. Change its time instead.', stopId: moving.id, date: from.date }])
+        const clash = [...to.stops, ...(to.split?.branches.flatMap((branch) => branch.stops) ?? [])].find((existing) => existing.start < change.end && change.start < existing.end)
+        if (clash) refuse([{ code: 'OVERLAP', message: `${candidate(moving.candidateId).label} ${change.start.slice(11, 16)}–${change.end.slice(11, 16)} starts before ${candidate(clash.candidateId).label} ${clash.start.slice(11, 16)}–${clash.end.slice(11, 16)} ends.`, stopId: moving.id, otherStopId: clash.id, date: to.date }])
+        from.stops = from.stops.filter((item) => item.id !== moving.id)
+        from.legs = from.legs.filter((leg) => leg.fromStopId !== moving.id && leg.toStopId !== moving.id)
+        to.stops.push({ ...moving, start: change.start, end: change.end })
+        to.stops.sort((a, b) => a.start.localeCompare(b.start))
+        differences.push(`${dayName(from.date)} · Move ${candidate(moving.candidateId).label} to ${dayName(to.date)} ${change.start.slice(11, 16)}–${change.end.slice(11, 16)}`)
+        continue
+      }
       if (change.kind === 'retime_day' || change.kind === 'add_stop') {
         let day = preview.days.find((entry) => entry.date === change.date)
         if (!day && change.kind === 'add_stop') {
@@ -255,6 +300,7 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
           change.status = 'accepted'
           state.accepted = { version: current().planVersion + 1, itinerary: copy(change.preview), confirmedBy: [] }
           versions.set(state.accepted.version, copy(state.accepted))
+          history.set(state.accepted.version, { acceptedAt: new Date().toISOString(), acceptedBy: actor.id, differences: [...change.differences] })
           for (const other of proposals.values()) if (other.status === 'pending') other.status = 'stale'
         }
         return snapshot()
@@ -377,6 +423,17 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
       checkTrip(id)
       if (version !== current().planVersion) fail(409, 'STALE_BASE', 'This route belongs to a previous version.')
       return copy(sampleRoutes.filter((route) => route.steps.some((step) => modes.includes(step.mode))))
+    },
+    versions: async (id) => {
+      checkTrip(id)
+      return [...versions.values()].sort((a, b) => b.version - a.version).map((plan): VersionSummary => ({
+        version: plan.version, ...history.get(plan.version), differences: history.get(plan.version)?.differences ?? [],
+        confirmedBy: plan.version === state.accepted?.version ? [...state.accepted.confirmedBy] : [...plan.confirmedBy], current: plan.version === state.accepted?.version,
+      }))
+    },
+    version: async (id, version) => {
+      checkTrip(id)
+      return copy(versions.get(version) ?? fail(404, 'NOT_FOUND', 'That accepted version is not available.'))
     },
     calendar: async (id, version) => {
       checkTrip(id)

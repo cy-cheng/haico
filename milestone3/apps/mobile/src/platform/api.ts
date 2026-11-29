@@ -1,6 +1,6 @@
 import type {
-  ApiError, AsyncCommand, ChannelInfo, Command, Id, Job, JobRef, Me, Member, Mode, NewTrip, Place,
-  Proposal, RouteOption, SyncCommand, TripInfo, TripView,
+  AcceptedPlan, ApiError, AsyncCommand, ChannelInfo, Command, Id, Job, JobRef, Me, Member, Mode, NewTrip, Place,
+  Proposal, RouteOption, SyncCommand, TripInfo, TripView, VersionSummary,
 } from '@waymark/contracts'
 
 // What the server can do. The server builds this from the keys it has (GET /api/v1/capabilities); the app turns the matching
@@ -45,6 +45,10 @@ export interface WaymarkClient {
   channel(channelId: Id): Promise<ChannelInfo>
   routes(tripId: Id, version: number, from: Id, to: Id, modes: Mode[]): Promise<RouteOption[]>
   calendar(tripId: Id, version: number): Promise<string>
+  /** Every accepted version of the trip, newest first (GET /trips/{t}/versions). */
+  versions(tripId: Id): Promise<VersionSummary[]>
+  /** One accepted version as it was (GET /trips/{t}/versions/{n}). */
+  version(tripId: Id, version: number): Promise<AcceptedPlan>
   command(tripId: Id, command: SyncCommand, key: string): Promise<TripView>
   command(tripId: Id, command: AsyncCommand, key: string): Promise<JobRef>
 }
@@ -187,6 +191,8 @@ export function createApiClient(address: string, session: SessionSource, http: t
     channel: (id) => request<ChannelInfo>(`/channels/${encodeURIComponent(id)}`),
     routes: (id, version, from, to, modes) => request<RouteOption[]>(query(`${tripPath(id)}/routes`, { version, from, to, modes: modes.join(',') })),
     calendar: (id, version) => request<string>(query(`${tripPath(id)}/calendar.ics`, { version }), { text: true }),
+    versions: (id) => request<VersionSummary[]>(`${tripPath(id)}/versions`),
+    version: (id, version) => request<AcceptedPlan>(`${tripPath(id)}/versions/${encodeURIComponent(String(version))}`),
     command,
   }
 }

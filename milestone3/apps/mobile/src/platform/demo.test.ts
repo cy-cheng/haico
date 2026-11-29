@@ -48,3 +48,44 @@ test('the scripted flows follow the shifted days', async () => {
   const result = await client.job('taipei', day3.jobId)
   assert.equal(result.status === 'succeeded' && result.result.kind, 'proposal')
 })
+
+async function plan(client: ReturnType<typeof createDemoClient>, changes: import('@waymark/contracts').ManualChange[]) {
+  const view = await client.view('taipei')
+  const ref = await client.command('taipei', { kind: 'plan', base: { planVersion: view.accepted!.version, memoryRevision: view.memory.revision }, request: { kind: 'manual', changes } }, `k-${Math.random()}`)
+  const job = await client.job('taipei', ref.jobId)
+  assert.equal(job.status, 'succeeded')
+  return client.proposal('taipei', (job as { result: { proposalId: string } }).result.proposalId)
+}
+
+test('the demo lists versions, reads one and restores an earlier one as a proposal', async () => {
+  const client = createDemoClient('alex', 'standard', { now: Date.parse('2026-12-05T20:00:00Z') })
+  assert.deepEqual((await client.versions('taipei')).map((entry) => [entry.version, entry.current]), [[1, true]])
+  const first = await client.version('taipei', 1)
+  assert.equal(first.version, 1)
+  await assert.rejects(client.version('taipei', 9), /not available/)
+  // Nothing to restore while version 1 is current.
+  await assert.rejects(plan(client, [{ kind: 'restore_version', version: 1 }]), (err: unknown) => (err as { detail: { details: { issues: { code: string }[] } } }).detail.details.issues[0].code === 'NO_CHANGE')
+  // Apply the waiting Day 3 change: version 2 appears first, with who applied it and what it changed.
+  await client.command('taipei', { kind: 'decide', proposalId: 'p7', action: 'apply' }, 'k-apply')
+  const list = await client.versions('taipei')
+  assert.deepEqual(list.map((entry) => [entry.version, entry.current]), [[2, true], [1, false]])
+  assert.equal(list[0].acceptedBy, 'alex')
+  assert.ok(list[0].acceptedAt && list[0].differences.length > 0)
+  const restore = await plan(client, [{ kind: 'restore_version', version: 1 }])
+  assert.deepEqual(restore.differences, ['Restore version 1'])
+  assert.equal(JSON.stringify(restore.preview), JSON.stringify(first.itinerary))
+})
+
+test('the demo reorders a day and moves a stop to another day, and says what needs a connected server', async () => {
+  const client = createDemoClient('alex', 'standard', { now: Date.parse('2026-12-05T20:00:00Z') })
+  const before = (await client.view('taipei')).accepted!.itinerary.days[2]
+  const [first, second] = before.stops
+  const swapped = await plan(client, [{ kind: 'reorder', date: before.date, stopIds: [] }]).catch((err) => err)
+  assert.equal(swapped.detail.code, 'INFEASIBLE')
+  const day = (await client.view('taipei')).accepted!.itinerary.days[0]
+  const moved = await plan(client, [{ kind: 'move_stop', stopId: first.id, toDate: day.date, start: first.start.replace(/\d{4}-\d{2}-\d{2}/, day.date).replace('09:30', '12:30'), end: first.end.replace(/\d{4}-\d{2}-\d{2}/, day.date).replace('11:30', '14:30') }])
+  assert.ok(moved.preview.days[0].stops.some((stop) => stop.id === first.id))
+  assert.ok(!moved.preview.days[2].stops.some((stop) => stop.id === first.id))
+  assert.ok(second)
+  await assert.rejects(plan(client, [{ kind: 'split', date: before.date, split: null }]), (err: unknown) => (err as { detail: { code: string } }).detail.code === 'UNSUPPORTED_COMMAND')
+})
