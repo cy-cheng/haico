@@ -7,7 +7,7 @@ import { createMemoryService } from '../memory/index.js'
 import { bearer, demoTokens, fakeChannels, signIn, testConfig, testServer, type Readable } from './test-support.js'
 
 const newTrip = {
-  name: 'Kyoto autumn', channelId: '9001', timezone: 'Asia/Tokyo', firstDate: '2026-12-10', lastDate: '2026-12-13',
+  name: 'New Taipei autumn', channelId: '9001', timezone: 'Asia/Taipei', firstDate: '2026-12-10', lastDate: '2026-12-13',
 }
 
 test('every trip route re-checks channel read: a revoked member gets 403, a command at once and a read after the short TTL', async t => {
@@ -56,12 +56,12 @@ test('the local preview is unaffected: demo tokens skip the channel check, and a
   const db = testDatabase()
   t.after(() => db.close())
   const api = testServer(t, { db, demoSessions: demoTokens(), channelAccess: fakeChannels({}) })
-  db.prepare('INSERT INTO trips(id, channel_id, snapshot) VALUES (?, ?, ?)').run('osaka', 'demo-channel', JSON.stringify({
-    trip: { id: 'osaka', name: 'Osaka', channelId: 'demo-channel', timezone: 'Asia/Tokyo', firstDate: '2026-12-01', lastDate: '2026-12-02', creatorId: 'alex' },
+  db.prepare('INSERT INTO trips(id, channel_id, snapshot) VALUES (?, ?, ?)').run('taipei', 'demo-channel', JSON.stringify({
+    trip: { id: 'taipei', name: 'Taipei', channelId: 'demo-channel', timezone: 'Asia/Taipei', firstDate: '2026-12-01', lastDate: '2026-12-02', creatorId: 'alex' },
     members: [{ id: 'alex', name: 'Alex' }], collection: 'inactive', epoch: 0, scope: null,
     memory: { revision: 0, summaries: [], candidates: [], preferences: [], sources: [] }, accepted: null, pending: [],
   }))
-  const view = await api.app.inject({ url: '/api/v1/trips/osaka', headers: { authorization: 'Bearer demo-alex' } })
+  const view = await api.app.inject({ url: '/api/v1/trips/taipei', headers: { authorization: 'Bearer demo-alex' } })
   assert.equal(view.statusCode, 200, view.body)
   const dev = testServer(t, { config: testConfig({ devSessions: true }), channelAccess: undefined, demoSessions: demoTokens() })
   assert.equal((await dev.app.inject({ url: '/api/v1/trips/none', headers: { authorization: 'Bearer demo-alex' } })).statusCode, 404)
@@ -74,13 +74,13 @@ test('summarize with collection off answers 409, and a JobFailure thrown while v
   const memory = createMemoryService({ db, queue, adapters: { model: () => ({ generate: async () => ({}) }) as never } })
   memory.register()
   const api = testServer(t, { db, queue, memory, demoSessions: demoTokens(), channelAccess: fakeChannels({}) })
-  db.prepare('INSERT INTO trips(id, channel_id, snapshot) VALUES (?, ?, ?)').run('osaka', 'c', JSON.stringify({
-    trip: { id: 'osaka', name: 'Osaka', channelId: 'c', timezone: 'Asia/Tokyo', firstDate: '2026-12-01', lastDate: '2026-12-02', creatorId: 'alex' },
+  db.prepare('INSERT INTO trips(id, channel_id, snapshot) VALUES (?, ?, ?)').run('taipei', 'c', JSON.stringify({
+    trip: { id: 'taipei', name: 'Taipei', channelId: 'c', timezone: 'Asia/Taipei', firstDate: '2026-12-01', lastDate: '2026-12-02', creatorId: 'alex' },
     members: [{ id: 'alex', name: 'Alex' }], collection: 'inactive', epoch: 0, scope: null,
     memory: { revision: 0, summaries: [], candidates: [], preferences: [], sources: [] }, accepted: null, pending: [],
   }))
   const post = (key: string) => api.app.inject({
-    method: 'POST', url: '/api/v1/trips/osaka/commands', headers: { authorization: 'Bearer demo-alex', 'idempotency-key': key },
+    method: 'POST', url: '/api/v1/trips/taipei/commands', headers: { authorization: 'Bearer demo-alex', 'idempotency-key': key },
     payload: { kind: 'summarize', range: { mode: 'all_earlier' } },
   })
   const inactive = await post('s1')
@@ -93,14 +93,14 @@ test('summarize with collection off answers 409, and a JobFailure thrown while v
   other.register('summarize', { async run() { return { kind: 'memory', revision: 0 } }, validate() { throw new JobFailure(code, 'nope') } })
   const second = testServer(t, { db, queue: other, demoSessions: demoTokens(), channelAccess: fakeChannels({}) })
   const missing = await second.app.inject({
-    method: 'POST', url: '/api/v1/trips/osaka/commands', headers: { authorization: 'Bearer demo-alex', 'idempotency-key': 's2' },
+    method: 'POST', url: '/api/v1/trips/taipei/commands', headers: { authorization: 'Bearer demo-alex', 'idempotency-key': 's2' },
     payload: { kind: 'summarize', range: { mode: 'all_earlier' } },
   })
   assert.equal(missing.statusCode, 404)
   assert.equal(missing.json().error.code, 'NOT_FOUND')
   code = 'SOMETHING_ELSE'
   const unknown = await second.app.inject({
-    method: 'POST', url: '/api/v1/trips/osaka/commands', headers: { authorization: 'Bearer demo-alex', 'idempotency-key': 's3' },
+    method: 'POST', url: '/api/v1/trips/taipei/commands', headers: { authorization: 'Bearer demo-alex', 'idempotency-key': 's3' },
     payload: { kind: 'summarize', range: { mode: 'all_earlier' } },
   })
   assert.equal(unknown.statusCode, 500)

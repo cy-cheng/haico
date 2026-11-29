@@ -17,16 +17,16 @@ const ride = (seconds: number, vehicle: string, line: string, from: string, to: 
 
 // Two alternatives: a subway ride with a known fare, and a bus plus a transfer with no fare.
 export const transitRoutes = replayRoutes({ routes: [
-  { duration: '1260s', staticDuration: '1260s', travelAdvisory: { transitFare: { currencyCode: 'JPY', units: '240' } },
-    legs: [{ steps: [walk(240, 'Walk to Gion-Shijo'), ride(780, 'SUBWAY', 'K', 'Gion-Shijo', 'Kyoto'), walk(120, 'Walk to the shrine'), walk(120, 'Turn left')] }] },
-  { duration: '1800s', legs: [{ steps: [ride(900, 'BUS', '206', 'Shijo', 'Gion'), ride(600, 'BUS', '100', 'Gion', 'Higashiyama'), walk(300, 'Walk')] }] },
+  { duration: '1260s', staticDuration: '1260s', travelAdvisory: { transitFare: { currencyCode: 'TWD', units: '25' } },
+    legs: [{ steps: [walk(240, 'Walk to Taipei Main Station'), ride(780, 'SUBWAY', 'BL', 'Taipei Main Station', 'Ximen'), walk(120, 'Walk to the temple'), walk(120, 'Turn left')] }] },
+  { duration: '1800s', legs: [{ steps: [ride(900, 'BUS', '208', 'Taipei Main Station', 'Ximen'), ride(600, 'BUS', '307', 'Ximen', 'Longshan Temple'), walk(300, 'Walk')] }] },
 ] })
 
 export const walkRoute = replayRoutes({ routes: [
-  { duration: '1110s', legs: [{ steps: [walk(600, 'Head east'), walk(510, 'Turn right onto Hanamikoji')] }] },
+  { duration: '1110s', legs: [{ steps: [walk(600, 'Head east'), walk(510, 'Turn right onto Dihua Street')] }] },
 ] })
 
-// Google answers 200 with an empty object when it has no route, which is how bicycling looks in much of Japan.
+// Google answers 200 with an empty object when it has no route, which is how bicycling looks in many regions.
 export const noRoute = replayRoutes({})
 
 export const driveRoute = replayRoutes({ routes: [{ duration: '420s', legs: [{ steps: [{ travelMode: 'DRIVE', staticDuration: '420s' }] }] }] })

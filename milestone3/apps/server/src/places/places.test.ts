@@ -3,16 +3,16 @@ import { test } from 'node:test'
 import { replayFetch } from '../model/fixtures.js'
 import { createGooglePlaces } from './index.js'
 import {
-  closedHours, nishikiHours, nishikiSearch, placesFixtureNow, replayPlaceDetails, replayTextSearch,
+  closedHours, tamsuiHours, tamsuiSearch, placesFixtureNow, replayPlaceDetails, replayTextSearch,
   riversideSearch, unknownHours,
 } from './fixtures.js'
 
-const timezone = 'Asia/Tokyo'
+const timezone = 'Asia/Taipei'
 const day2 = '2026-11-21'
 const point = (day: number, hour: number, minute = 0) => ({ date: { year: 2026, month: 11, day }, hour, minute })
 
 test('Google Places keeps identically named locations separate and preserves missing coordinates', async () => {
-  const replay = replayFetch(nishikiSearch, riversideSearch)
+  const replay = replayFetch(tamsuiSearch, riversideSearch)
   const places = createGooglePlaces({ fetch: (url, init) => {
     const mask = new Headers(init.headers).get('x-goog-fieldmask')
     assert.ok(mask?.includes('places.id'))
@@ -20,14 +20,14 @@ test('Google Places keeps identically named locations separate and preserves mis
     assert.equal(JSON.parse(String(init.body)).textQuery.trim(), JSON.parse(String(init.body)).textQuery)
     return replay(url, init)
   } })
-  assert.deepEqual(await places.searchPlaces('osaka', '  Nishiki Market '), [{
-    id: 'place-nishiki', name: 'Nishiki Market', city: 'Kyoto', address: 'Nakagyo Ward, Kyoto, Japan',
-    coordinates: { lat: 35.005, lng: 135.765 },
+  assert.deepEqual(await places.searchPlaces('taipei', '  Tamsui Old Street '), [{
+    id: 'ChIJkf3MYFilQjQRxSE-z1AbDKQ', name: 'Tamsui Old Street', city: 'New Taipei', address: 'Tamsui District, New Taipei, Taiwan',
+    coordinates: { lat: 25.1689, lng: 121.4441 },
   }])
-  assert.deepEqual(await places.searchPlaces('osaka', 'Riverside café'), [
-    { id: 'place-riverside-kyoto', name: 'Riverside café', city: 'Kyoto', address: 'Higashiyama, Kyoto, Japan',
-      coordinates: { lat: 35.006, lng: 135.772 } },
-    { id: 'place-riverside-osaka', name: 'Riverside café', city: 'Osaka', address: 'Kita Ward, Osaka, Japan',
+  assert.deepEqual(await places.searchPlaces('taipei', 'Riverside café'), [
+    { id: 'place-riverside-newtaipei', name: 'Riverside café', city: 'New Taipei', address: 'Danshui Riverside, New Taipei, Taiwan',
+      coordinates: { lat: 25.1675, lng: 121.4430 } },
+    { id: 'place-riverside-taipei', name: 'Riverside café', city: 'Taipei', address: 'Datong District, Taipei, Taiwan',
       coordinates: null },
   ])
 })
@@ -37,32 +37,32 @@ test('an empty search is not an upstream or response-format failure', async () =
     replayTextSearch({}), replayTextSearch({ places: [{ name: 'not a place result' }] }),
     replayTextSearch({ error: { status: 'RESOURCE_EXHAUSTED' } }, 429),
   ) })
-  assert.deepEqual(await places.searchPlaces('osaka', ''), [])
-  assert.deepEqual(await places.searchPlaces('osaka', 'No matching place'), [])
-  await assert.rejects(places.searchPlaces('osaka', 'Malformed result'), { code: 'UPSTREAM_UNAVAILABLE', reason: 'invalid_response' })
-  await assert.rejects(places.searchPlaces('osaka', 'Throttled'), { code: 'UPSTREAM_UNAVAILABLE', httpStatus: 429 })
+  assert.deepEqual(await places.searchPlaces('taipei', ''), [])
+  assert.deepEqual(await places.searchPlaces('taipei', 'No matching place'), [])
+  await assert.rejects(places.searchPlaces('taipei', 'Malformed result'), { code: 'UPSTREAM_UNAVAILABLE', reason: 'invalid_response' })
+  await assert.rejects(places.searchPlaces('taipei', 'Throttled'), { code: 'UPSTREAM_UNAVAILABLE', httpStatus: 429 })
 })
 
 test('facts report dated hours, confirmed closure, and unavailable hours as distinct values', async () => {
   const places = createGooglePlaces({ now: placesFixtureNow,
-    fetch: replayFetch(nishikiHours, nishikiHours, unknownHours, closedHours, nishikiHours) })
-  assert.deepEqual(await places.facts('place-nishiki', day2, timezone), { placeId: 'place-nishiki',
-    openingIntervals: [{ start: '2026-11-21T00:00:00.000Z', end: '2026-11-21T08:00:00.000Z' }] })
-  assert.deepEqual((await places.facts('place-nishiki', '2026-11-22', timezone)).openingIntervals, [])
-  assert.equal((await places.facts('place-riverside-kyoto', day2, timezone)).openingIntervals, null)
-  assert.deepEqual((await places.facts('place-riverside-osaka', day2, timezone)).openingIntervals, [])
-  assert.equal((await places.facts('place-nishiki', '2026-11-26', timezone)).openingIntervals, null)
+    fetch: replayFetch(tamsuiHours, tamsuiHours, unknownHours, closedHours, tamsuiHours) })
+  assert.deepEqual(await places.facts('ChIJkf3MYFilQjQRxSE-z1AbDKQ', day2, timezone), { placeId: 'ChIJkf3MYFilQjQRxSE-z1AbDKQ',
+    openingIntervals: [{ start: '2026-11-21T01:00:00.000Z', end: '2026-11-21T09:00:00.000Z' }] })
+  assert.deepEqual((await places.facts('ChIJkf3MYFilQjQRxSE-z1AbDKQ', '2026-11-22', timezone)).openingIntervals, [])
+  assert.equal((await places.facts('place-riverside-newtaipei', day2, timezone)).openingIntervals, null)
+  assert.deepEqual((await places.facts('place-riverside-taipei', day2, timezone)).openingIntervals, [])
+  assert.equal((await places.facts('ChIJkf3MYFilQjQRxSE-z1AbDKQ', '2026-11-26', timezone)).openingIntervals, null)
 })
 
 test('an overnight period is clipped to the requested day, even when the trip uses a different timezone', async () => {
-  const nightHours = replayPlaceDetails('night', { id: 'night', timeZone: { id: 'Asia/Tokyo' },
+  const nightHours = replayPlaceDetails('night', { id: 'night', timeZone: { id: 'Asia/Taipei' },
     currentOpeningHours: { periods: [{ open: point(20, 22), close: point(21, 3, 30) }] } })
   const places = createGooglePlaces({ now: placesFixtureNow, fetch: replayFetch(nightHours, nightHours, nightHours) })
   assert.deepEqual((await places.facts('night', day2, timezone)).openingIntervals, [
-    { start: '2026-11-20T15:00:00.000Z', end: '2026-11-20T18:30:00.000Z' },
+    { start: '2026-11-20T16:00:00.000Z', end: '2026-11-20T19:30:00.000Z' },
   ])
   assert.deepEqual((await places.facts('night', '2026-11-20', 'UTC')).openingIntervals, [
-    { start: '2026-11-20T13:00:00.000Z', end: '2026-11-20T18:30:00.000Z' },
+    { start: '2026-11-20T14:00:00.000Z', end: '2026-11-20T19:30:00.000Z' },
   ])
   assert.equal((await places.facts('night', '2026-11-25', 'UTC')).openingIntervals, null)
 })
@@ -74,7 +74,7 @@ test('Google’s clipped 24-hour record includes the end of the last covered day
     ] },
   })) })
   assert.deepEqual((await places.facts('always', '2026-11-25', timezone)).openingIntervals, [
-    { start: '2026-11-24T15:00:00.000Z', end: '2026-11-25T15:00:00.000Z' },
+    { start: '2026-11-24T16:00:00.000Z', end: '2026-11-25T16:00:00.000Z' },
   ])
 })
 

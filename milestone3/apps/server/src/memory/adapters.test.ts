@@ -26,7 +26,7 @@ test('Places and Routes calls carry a timeout signal', async () => {
   const signals: (AbortSignal | null | undefined)[] = []
   const reply = (body: unknown) => async (_url: string, init: RequestInit) => { signals.push(init.signal); return Response.json(body) }
   await createGooglePlaces({ fetch: reply({ places: [] }) }).searchPlaces('t', 'ramen')
-  await createGooglePlaces({ fetch: reply({ id: 'p1', currentOpeningHours: { periods: [] } }) }).facts('p1', '2026-12-01', 'Asia/Tokyo').catch(() => {})
+  await createGooglePlaces({ fetch: reply({ id: 'p1', currentOpeningHours: { periods: [] } }) }).facts('p1', '2026-12-01', 'Asia/Taipei').catch(() => {})
   await createGoogleRoutes({ fetch: reply({}) }).options('a', 'b', new Date().toISOString(), ['walk'] as never).catch(() => {})
   assert.ok(signals.length >= 3, 'search, facts and a route request were all made')
   for (const signal of signals) assert.ok(signal instanceof AbortSignal, 'every provider call has a deadline')

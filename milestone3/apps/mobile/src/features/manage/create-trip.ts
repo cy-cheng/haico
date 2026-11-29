@@ -45,7 +45,7 @@ export function buildNewTrip(form: TripForm, channelId: string): Built {
   try {
     new Intl.DateTimeFormat('en', { timeZone: timezone })
   } catch {
-    return fail('Use a time zone name such as Asia/Tokyo.')
+    return fail('Use a time zone name such as Asia/Taipei.')
   }
   const cities = list(form.cities)
   const pace = list(form.pace)

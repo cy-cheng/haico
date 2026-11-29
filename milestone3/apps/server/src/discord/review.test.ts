@@ -12,7 +12,7 @@ import { createDiscordStore } from './store.js'
 import { buildChangeProposalCard, parseReviewComponent, type ReviewMessage } from './review-cards.js'
 
 const appOrigin = 'https://waymark.example.test'
-const tripId = 'osaka'
+const tripId = 'taipei'
 const proposalId = 'p7'
 const alex = { memberId: 'alex' }
 const mia = { memberId: 'mia' }
@@ -23,7 +23,7 @@ const orange = 0xefa12a
 const green = 0x248046
 const grey = 0x4e5058
 const blurple = 0x5865f2
-const source = { fields: [{ name: 'Source', value: 'Mia · Start Day 3 at 11:00 and skip Osaka Castle.' }],
+const source = { fields: [{ name: 'Source', value: 'Mia · Start Day 3 at 11:00 and skip Chiang Kai-shek Memorial Hall.' }],
   footer: { text: 'Based on v1 · memory revision 4' } }
 
 function setup(t: TestContext, options: { registerProposal?: boolean; adapter?: ReviewAdapterOptions } = {}) {
@@ -178,12 +178,12 @@ test('the Day 3 proposal card compares v1 with the preview in trip time and link
   assert.deepEqual(card.allowed_mentions, { parse: [] })
   assert.deepEqual(card.embeds, [{
     title: 'Change proposal · Day 3', color: orange, ...source,
-    description: '`~` Start ~~08:30~~ → **11:00**\n`−` ~~Osaka Castle~~ · Back to shortlist\n\nDay 1 and Day 2 unchanged',
+    description: '`~` Start ~~08:30~~ → **11:00**\n`−` ~~Chiang Kai-shek Memorial Hall~~ · Back to shortlist\n\nDay 1 and Day 2 unchanged',
   }])
   assert.doesNotMatch(JSON.stringify(card), /\d{4}-\d{2}-\d{2}T\d{2}/)
   assert.deepEqual(labels(card), [['Apply', 3], ['Keep original', 2], ['Open in app', 5]])
   assert.deepEqual(buttons(card).at(-1), {
-    type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/osaka/proposals/p7`,
+    type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/taipei/proposals/p7`,
   })
   assert.throws(() => buildChangeProposalCard(initial, initial.pending[0], 'http://localhost:3000'))
   assert.throws(() => buildChangeProposalCard(initial, initial.pending[0], `${appOrigin}/base`))
@@ -192,7 +192,7 @@ test('the Day 3 proposal card compares v1 with the preview in trip time and link
   const fallback = buildChangeProposalCard(initial, initial.pending[0], appOrigin, null)
   assert.equal(fallback.embeds[0].title, 'Change proposal')
   assert.equal(description(fallback),
-    '• Departure on 2026-11-22: 08:30 → 11:00\n• Remove Osaka Castle from 2026-11-22; keep the place in Drafts')
+    '• Departure on 2026-11-22: 08:30 → 11:00\n• Remove Chiang Kai-shek Memorial Hall from 2026-11-22; keep the place in Drafts')
 })
 
 test('cards stay within Discord embed limits, escape member text and keep quoted links from previewing', async t => {
@@ -225,12 +225,12 @@ test('cards stay within Discord embed limits, escape member text and keep quoted
 test('a proposal over two days names both and goes out of date when another version is applied', async t => {
   const { adapter, db, address, postHttp } = setup(t)
   const proposal = manualProposal(db, [
-    { kind: 'retime', stopId: 's1', start: '2026-11-20T10:30:00+09:00', end: '2026-11-20T10:45:00+09:00' },
-    { kind: 'add_stop', date: '2026-11-21', candidateId: 'yasaka', start: '2026-11-21T14:00:00+09:00', end: '2026-11-21T15:00:00+09:00' },
+    { kind: 'retime', stopId: 's1', start: '2026-11-20T10:30:00+08:00', end: '2026-11-20T10:45:00+08:00' },
+    { kind: 'add_stop', date: '2026-11-21', candidateId: 'bopiliao', start: '2026-11-21T14:00:00+08:00', end: '2026-11-21T15:00:00+08:00' },
   ])
   const second = { channelId: address.channelId, messageId: snowflake() }
   adapter.register({ ...second, tripId, proposalId: proposal.id })
-  const rows = '`~` Day 1 · Namba Station ~~10:00–10:15~~ → **10:30–10:45**\n`+` Day 2 · Yasaka Shrine **14:00–15:00**'
+  const rows = '`~` Day 1 · Taipei Main Station ~~10:00–10:15~~ → **10:30–10:45**\n`+` Day 2 · Bopiliao Historic Block **14:00–15:00**'
   const pending = await adapter.refresh(alex, second)
   assert.equal(pending.embeds[0].title, 'Change proposal · Day 1 and Day 2')
   assert.equal(description(pending), `${rows}\n\nDay 3 unchanged`)
@@ -241,7 +241,7 @@ test('a proposal over two days names both and goes out of date when another vers
   assert.equal(stale.embeds[0].color, grey)
   assert.equal(description(stale),
     `**Out of date.** The trip changed after this proposal. Open the app for the current version.\n\n${rows}`)
-  assert.deepEqual(buttons(stale), [{ type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/osaka/proposals/${proposal.id}` }])
+  assert.deepEqual(buttons(stale), [{ type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/taipei/proposals/${proposal.id}` }])
 })
 
 test('Apply turns #20 into the applied summary and Confirm version posts a single #21 for v2', async t => {
@@ -253,10 +253,10 @@ test('Apply turns #20 into the applied summary and Confirm version posts a singl
   assert.deepEqual(applied.address, address)
   assert.deepEqual(applied.message.embeds, [{
     title: '✓ Applied · Itinerary v2', color: green, ...source,
-    description: '`~` Day 3 **11:00**\n`−` Osaka Castle · On shortlist',
+    description: '`~` Day 3 **11:00**\n`−` Chiang Kai-shek Memorial Hall · On shortlist',
   }])
   assert.deepEqual(labels(applied.message), [['Confirm version', 1], ['Open in app', 5]])
-  assert.deepEqual(buttons(applied.message).at(-1), { type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/osaka` })
+  assert.deepEqual(buttons(applied.message).at(-1), { type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/taipei` })
   assert.equal(posts.length, 0)
 
   const view = await readHttp()
@@ -265,9 +265,9 @@ test('Apply turns #20 into the applied summary and Confirm version posts a singl
   const days = view.accepted!.itinerary.days
   assert.deepEqual(days.slice(0, 2), initial.accepted!.itinerary.days.slice(0, 2))
   assert.deepEqual(days[2].split, initial.accepted!.itinerary.days[2].split)
-  assert.equal(days[2].departAt, '2026-11-22T11:00:00+09:00')
-  assert.ok(!days[2].stops.some(stop => stop.id === 'sCastle'))
-  assert.ok(view.memory.candidates.some(candidate => candidate.id === 'castle'))
+  assert.equal(days[2].departAt, '2026-11-22T11:00:00+08:00')
+  assert.ok(!days[2].stops.some(stop => stop.id === 'sMemorial'))
+  assert.ok(view.memory.candidates.some(candidate => candidate.id === 'memorial'))
 
   const confirmVersion = event(mia, clickId(applied.message, 'Confirm version'))
   assert.equal(await adapter.handle(confirmVersion), true)
@@ -276,7 +276,7 @@ test('Apply turns #20 into the applied summary and Confirm version posts a singl
   assert.equal(version.address.channelId, address.channelId)
   assert.deepEqual(version.message.embeds, [{
     title: 'Itinerary v2', color: blurple,
-    description: 'Day 3 starts 11:00 · Osaka Castle on shortlist\n\n✓ Mia ○ Alex ○ Ben ○ Yuki\n`1 / 4`',
+    description: 'Day 3 starts 11:00 · Chiang Kai-shek Memorial Hall on shortlist\n\n✓ Mia ○ Alex ○ Ben ○ Yuki\n`1 / 4`',
   }])
   assert.deepEqual(labels(version.message), [['Confirm', 3], ['Unconfirm', 2], ['Save & finish', 2], ['Open in app', 5]])
   assert.deepEqual((await readHttp()).accepted?.confirmedBy, ['mia'])
@@ -346,7 +346,7 @@ test('Keep original closes the card without writing a new version', async t => {
   const closed = edits.at(-1)!.message
   assert.deepEqual(closed.embeds, [{ title: '✕ Kept original · still v1', color: grey, ...source }])
   assert.deepEqual(buttons(closed), [{
-    type: 2, style: 5, label: 'View proposal again', url: `${appOrigin}/trips/osaka/proposals/p7`,
+    type: 2, style: 5, label: 'View proposal again', url: `${appOrigin}/trips/taipei/proposals/p7`,
   }])
   assert.deepEqual((await readHttp()).accepted, initial.accepted)
   await assert.rejects(adapter.handle(event(mia, clickId(card, 'Apply'))), { code: 'ALREADY_DECIDED' })
@@ -398,7 +398,7 @@ test('Save & finish previews what is saved, can be cancelled, then pauses collec
   // Download .ics is a button that answers privately with a fresh signed link, not a link to a route that needs a login.
   assert.deepEqual(labels(saved.message), [['Open in app', 5], ['Download .ics', 2], ['Confirm', 3], ['Unconfirm', 2]])
   assert.deepEqual(buttons(saved.message).slice(0, 2).map(button => 'url' in button ? button.url : button.custom_id),
-    [`${appOrigin}/trips/osaka`, 'wm:review:download:osaka:2'])
+    [`${appOrigin}/trips/taipei`, 'wm:review:download:taipei:2'])
   assert.deepEqual(updates.at(-1)!.message.embeds, [{
     title: 'Saved · collection paused', color: grey, description: 'Itinerary v2 · `1 / 4` confirmed',
   }])
@@ -427,10 +427,10 @@ test('copied buttons, revoked access, foreign plans and malformed commands canno
   await assert.rejects(adapter.handle({ ...apply, messageId: snowflake() }), forbidden)
   await assert.rejects(adapter.handle({ ...apply, channelId: 'another-channel' }), forbidden)
   await assert.rejects(adapter.handle({ ...apply, customId: 'wm:review:apply:other:p7' }), forbidden)
-  await assert.rejects(adapter.handle({ ...apply, customId: 'wm:review:apply:osaka:p8' }), forbidden)
+  await assert.rejects(adapter.handle({ ...apply, customId: 'wm:review:apply:taipei:p8' }), forbidden)
   // Version, #21 and dialog buttons cannot act on a pending #20.
   for (const action of ['version', 'confirm', 'unconfirm', 'finish', 'save', 'cancel']) {
-    await assert.rejects(adapter.handle({ ...apply, id: snowflake(), customId: `wm:review:${action}:osaka:2` }), forbidden)
+    await assert.rejects(adapter.handle({ ...apply, id: snowflake(), customId: `wm:review:${action}:taipei:2` }), forbidden)
   }
   assert.throws(() => adapter.register({ ...address, tripId, proposalId: 'p8' }), /cannot be rebound/)
   allowed.delete(alex.memberId)
@@ -438,9 +438,9 @@ test('copied buttons, revoked access, foreign plans and malformed commands canno
   await assert.rejects(adapter.refresh(alex, address), forbidden)
   assert.equal(await adapter.handle({ ...apply, id: 'bad' }), false)
   for (const customId of [
-    'wm:review:reject:osaka:p7:mia', 'wm:review:confirm:osaka:01', 'wm:review:confirm:osaka:9007199254740992',
-    'wm:review:pause:osaka:2', 'wm:review:save:osaka:p7', 'wm:review:finish:osaka:0', 'wm:review:version:osaka:v2',
-    'wm:review:apply:osaka:../p7', `wm:review:apply:osaka:${'x'.repeat(100)}`,
+    'wm:review:reject:taipei:p7:mia', 'wm:review:confirm:taipei:01', 'wm:review:confirm:taipei:9007199254740992',
+    'wm:review:pause:taipei:2', 'wm:review:save:taipei:p7', 'wm:review:finish:taipei:0', 'wm:review:version:taipei:v2',
+    'wm:review:apply:taipei:../p7', `wm:review:apply:taipei:${'x'.repeat(100)}`,
   ]) {
     assert.equal(parseReviewComponent(customId), null)
     assert.equal(await adapter.handle({ ...apply, customId }), false)
@@ -500,7 +500,7 @@ test('replaying a v2 confirmation cannot add consent or buttons for a later v3',
 
   const { jobId } = runManualJob(db, tripId, mia.memberId, randomUUID(), {
     kind: 'plan', base: { planVersion: 2, memoryRevision: 4 },
-    request: { kind: 'manual', changes: [{ kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T10:30:00+09:00' }] },
+    request: { kind: 'manual', changes: [{ kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T10:30:00+08:00' }] },
   })
   const job = getJob(db, memberTrip(db, tripId, mia.memberId), jobId)
   assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal')
@@ -512,11 +512,11 @@ test('replaying a v2 confirmation cannot add consent or buttons for a later v3',
   assert.deepEqual(refreshed.address, version.address)
   assert.deepEqual(refreshed.message.embeds, [{
     title: 'Itinerary v2', color: grey,
-    description: 'Day 3 starts 11:00 · Osaka Castle on shortlist\n\nItinerary v3 is now current. Open the app to review it.',
+    description: 'Day 3 starts 11:00 · Chiang Kai-shek Memorial Hall on shortlist\n\nItinerary v3 is now current. Open the app to review it.',
   }])
   assert.deepEqual(labels(refreshed.message), [['Open in app', 5]])
   await assert.rejects(adapter.handle(event(alex, confirm.customId, version.address)), { code: 'STALE_BASE' })
-  await assert.rejects(adapter.handle({ ...confirm, id: snowflake(), customId: 'wm:review:confirm:osaka:3' }), forbidden)
+  await assert.rejects(adapter.handle({ ...confirm, id: snowflake(), customId: 'wm:review:confirm:taipei:3' }), forbidden)
   await assert.rejects(adapter.handle(event(alex, clickId(version.message, 'Save & finish'), version.address)),
     { code: 'STALE_BASE' })
   assert.equal(replies.length, 0)
@@ -526,7 +526,7 @@ test('replaying a v2 confirmation cannot add consent or buttons for a later v3',
   await assert.rejects(adapter.handle(event(mia, clickId(applied, 'Confirm version'))), { code: 'STALE_BASE' })
   const old = edits.at(-1)!
   assert.deepEqual(old.address, address)
-  assert.equal(description(old.message), '`~` Day 3 **11:00**\n`−` Osaka Castle · On shortlist\n\nItinerary v3 is now current.')
+  assert.equal(description(old.message), '`~` Day 3 **11:00**\n`−` Chiang Kai-shek Memorial Hall · On shortlist\n\nItinerary v3 is now current.')
   assert.deepEqual(labels(old.message), [['Open in app', 5]])
   assert.equal(posts.length, 1)
 })
@@ -534,28 +534,28 @@ test('replaying a v2 confirmation cannot add consent or buttons for a later v3',
 test('Download .ics answers only the clicker, with a fresh link for the version on the card, and refuses when links are off', async t => {
   const minted: unknown[][] = []
   const { adapter, event, replies, postVersionCard } = setup(t, { adapter: {
-    calendarLinks: (...args) => { minted.push(args); return { url: `https://waymark.example.test/calendar/osaka.ics?n=${minted.length}`, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() } },
+    calendarLinks: (...args) => { minted.push(args); return { url: `https://waymark.example.test/calendar/taipei.ics?n=${minted.length}`, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() } },
   } })
   const { version } = await postVersionCard(mia)
   await adapter.handle(event(alex, clickId(version.message, 'Save & finish'), version.address))
   await adapter.handle(event(alex, clickId(replies[0].message, 'Save & finish'), replies[0].address))
   const saved = await adapter.refresh(alex, version.address)
   const download = clickId(saved, 'Download .ics')
-  assert.equal(download, 'wm:review:download:osaka:2')
+  assert.equal(download, 'wm:review:download:taipei:2')
   const press = event(ben, download, version.address)
   assert.equal(await adapter.handle(press), true)
   assert.deepEqual(await adapter.handle(event(ben, download, version.address)), true)
-  assert.deepEqual(minted.map(([trip, number, member]) => [trip, number, member]), [['osaka', 2, 'ben'], ['osaka', 2, 'ben']])
+  assert.deepEqual(minted.map(([trip, number, member]) => [trip, number, member]), [['taipei', 2, 'ben'], ['taipei', 2, 'ben']])
   const reply = replies.at(-1)!
   assert.equal(reply.message.flags, 64)
-  assert.deepEqual(buttons(reply.message).map(button => 'url' in button && button.url), ['https://waymark.example.test/calendar/osaka.ics?n=2'])
+  assert.deepEqual(buttons(reply.message).map(button => 'url' in button && button.url), ['https://waymark.example.test/calendar/taipei.ics?n=2'])
   // A copy of the button on another message, or for a version that was never accepted, is refused.
   await assert.rejects(adapter.handle({ ...press, id: snowflake(), messageId: snowflake() }), forbidden)
-  await assert.rejects(adapter.handle(event(ben, 'wm:review:download:osaka:3', version.address)), forbidden)
+  await assert.rejects(adapter.handle(event(ben, 'wm:review:download:taipei:3', version.address)), forbidden)
 
   const off = setup(t)
   const card = await off.postVersionCard(mia)
-  await assert.rejects(off.adapter.handle(off.event(mia, 'wm:review:download:osaka:2', card.version.address)), { code: 'UNSUPPORTED_COMMAND' })
+  await assert.rejects(off.adapter.handle(off.event(mia, 'wm:review:download:taipei:2', card.version.address)), { code: 'UNSUPPORTED_COMMAND' })
 })
 
 test('registered cards and open Save & finish dialogs come back from the store after a restart, and a dialog expires cleanly', async t => {

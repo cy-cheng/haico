@@ -188,7 +188,7 @@ test('channel access follows Discord permissions: roles, then channel overwrites
       const path = new URL(String(input)).pathname.replace('/api/v10', '')
       assert.equal(new Headers(init?.headers).get('authorization'), 'Bot bot-token')
       const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
-      if (path === '/channels/555') return reply({ guild_id: 'g1', name: 'kansai', permission_overwrites: overwrites })
+      if (path === '/channels/555') return reply({ guild_id: 'g1', name: 'taipei', permission_overwrites: overwrites })
       if (path === '/channels/556') return reply({ name: 'dm' })
       if (path === '/channels/557') return reply({}, 404)
       if (path === '/guilds/g1') return reply({ owner_id: '900' })
@@ -204,7 +204,7 @@ test('channel access follows Discord permissions: roles, then channel overwrites
     { id: 'muted', type: 0, allow: String(VIEW), deny: '0' },
   ]
   const open = access([], members)
-  assert.deepEqual(await open.read('1', '555'), { name: 'kansai' })
+  assert.deepEqual(await open.read('1', '555'), { name: 'taipei' })
   assert.equal(await open.read('7', '555'), null, 'not a guild member')
   assert.equal(await open.read('1', '556'), null, 'direct messages are not trips')
   assert.equal(await open.read('1', '557'), null)

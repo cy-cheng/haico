@@ -1,43 +1,43 @@
 {
-  "trip":{"id":"osaka","name":"Kansai Fall Trip","channelId":"ch1","channelName":"kansai-trip","timezone":"Asia/Tokyo","firstDate":"2026-11-20","lastDate":"2026-11-22","creatorId":"mia","details":{"cities":["Osaka","Kyoto"],"stay":"Namba hotel","flights":null,"pace":["Relaxed","Less walking"]}},
+  "trip":{"id":"taipei","name":"Taipei Fall Trip","channelId":"ch1","channelName":"taipei-trip","timezone":"Asia/Taipei","firstDate":"2026-11-20","lastDate":"2026-11-22","creatorId":"mia","details":{"cities":["Taipei","New Taipei"],"stay":"Ximending hotel","flights":null,"pace":["Relaxed","Less walking"]}},
   "members":[{"id":"mia","name":"Mia"},{"id":"alex","name":"Alex"},{"id":"ben","name":"Ben"},{"id":"yuki","name":"Yuki"}],
   "collection":"active","epoch":1,"scope":{"mode":"from_now"},
   "memory":{"revision":4,"preferences":[],
-    "summaries":[{"id":"sum2","range":{"mode":"from_here","messageId":"ky1"},"firstAt":"2026-11-19T18:05:00+09:00","lastAt":"2026-11-19T18:06:00+09:00","messageCount":2,
-      "notes":[{"id":"n1","state":"decided","text":"Lunch at Nishiki Market.","sourceIds":["ky1"]},{"id":"n2","state":"undecided","text":"Day 2 afternoon is open until 17:30.","sourceIds":["ky1","ky2"]}],
-      "poll":{"id":"poll2","question":"How should we spend the afternoon?","options":[{"id":"arashiyama","label":"Arashiyama","voterIds":["ben"]},{"id":"gion","label":"Gion · Old-town stroll","voterIds":["mia","alex"]},{"id":"rest","label":"Keep time free","voterIds":[]}]}}],
+    "summaries":[{"id":"sum2","range":{"mode":"from_here","messageId":"ky1"},"firstAt":"2026-11-19T18:05:00+08:00","lastAt":"2026-11-19T18:06:00+08:00","messageCount":2,
+      "notes":[{"id":"n1","state":"decided","text":"Lunch at Tamsui Old Street.","sourceIds":["ky1"]},{"id":"n2","state":"undecided","text":"Day 2 afternoon is open until 17:30.","sourceIds":["ky1","ky2"]}],
+      "poll":{"id":"poll2","question":"How should we spend the afternoon?","options":[{"id":"wharf","label":"Fisherman's Wharf","voterIds":["ben"]},{"id":"dadaocheng","label":"Dadaocheng · Old-town stroll","voterIds":["mia","alex"]},{"id":"rest","label":"Keep time free","voterIds":[]}]}}],
     "sources":[
-      {"id":"m0","origin":"discord","authorId":"mia","text":"How about this for Day 2 lunch?","url":null,"at":"2026-11-19T17:58:00+09:00","sharedPost":{"url":"https://www.instagram.com/kyoto.eats/","platform":"Instagram Reel","author":"@kyoto.eats","thumbnailUrl":null}},
-      {"id":"m1","origin":"discord","authorId":"mia","text":"Nishiki Market on Day 2, Osaka Castle on Day 3.","url":null,"at":"2026-11-19T18:00:00+09:00"},
-      {"id":"m2","origin":"discord","authorId":"ben","text":"Start at Namba Station on Day 1. After lunch in Shinsekai on Day 3, Mia and Yuki visit Umeda Sky Building, Alex and Ben visit Tsutenkaku. Meet at Namba Station at 16:00.","url":null,"at":"2026-11-19T18:01:00+09:00"},
-      {"id":"ky1","origin":"discord","authorId":"alex","text":"After lunch at Nishiki Market, we have 13:15–17:30 free. We could visit Yasaka Shrine and walk along Hanamikoji in Gion.","url":null,"at":"2026-11-19T18:05:00+09:00"},
-      {"id":"ky2","origin":"discord","authorId":"ben","text":"Or visit Arashiyama Bamboo Grove, or simply leave the afternoon free.","url":null,"at":"2026-11-19T18:06:00+09:00"}
+      {"id":"m0","origin":"discord","authorId":"mia","text":"How about this for Day 2 lunch?","url":null,"at":"2026-11-19T17:58:00+08:00","sharedPost":{"url":"https://www.instagram.com/taipei.eats/","platform":"Instagram Reel","author":"@taipei.eats","thumbnailUrl":null}},
+      {"id":"m1","origin":"discord","authorId":"mia","text":"Tamsui Old Street on Day 2, Chiang Kai-shek Memorial Hall on Day 3.","url":null,"at":"2026-11-19T18:00:00+08:00"},
+      {"id":"m2","origin":"discord","authorId":"ben","text":"Start at Taipei Main Station on Day 1. After lunch in Ximending on Day 3, Mia and Yuki visit Taipei 101 Observatory, Alex and Ben visit Longshan Temple. Meet at Taipei Main Station at 16:00.","url":null,"at":"2026-11-19T18:01:00+08:00"},
+      {"id":"ky1","origin":"discord","authorId":"alex","text":"After lunch at Tamsui Old Street, we have 13:15–17:30 free. We could visit Bopiliao Historic Block and walk along Dihua Street in Dadaocheng.","url":null,"at":"2026-11-19T18:05:00+08:00"},
+      {"id":"ky2","origin":"discord","authorId":"ben","text":"Or visit Fisherman's Wharf, or simply leave the afternoon free.","url":null,"at":"2026-11-19T18:06:00+08:00"}
     ],
     "candidates":[
-      {"id":"castle","label":"Osaka Castle","state":"resolved","place":{"id":"place-castle","name":"Osaka Castle","coordinates":null},"choices":[],"sourceIds":["m1"],"votes":[]},
-      {"id":"lunch","label":"Shinsekai · Lunch","state":"resolved","place":{"id":"place-lunch","name":"Shinsekai · Lunch","coordinates":null},"choices":[],"sourceIds":["m2"],"votes":[]},
-      {"id":"namba","label":"Namba Station","state":"resolved","place":{"id":"place-namba","name":"Namba Station","coordinates":null},"choices":[],"sourceIds":["m2"],"votes":[]},
-      {"id":"umeda","label":"Umeda Sky Building","state":"resolved","place":{"id":"place-umeda","name":"Umeda Sky Building","coordinates":null},"choices":[],"sourceIds":["m2"],"votes":[]},
-      {"id":"tsuten","label":"Tsutenkaku","state":"resolved","place":{"id":"place-tsuten","name":"Tsutenkaku","coordinates":null},"choices":[],"sourceIds":["m2"],"votes":[]},
-      {"id":"nishiki","label":"Nishiki Market","state":"resolved","place":{"id":"place-nishiki","name":"Nishiki Market","city":"Kyoto","coordinates":{"lat":35.005,"lng":135.765}},"choices":[],"sourceIds":["m0","m1","ky1"],"votes":[]},
-      {"id":"yasaka","label":"Yasaka Shrine","state":"resolved","place":{"id":"place-yasaka","name":"Yasaka Shrine","city":"Kyoto","coordinates":{"lat":35.004,"lng":135.778}},"choices":[],"sourceIds":["ky1"],"votes":[]},
-      {"id":"hanamikoji","label":"Hanamikoji","state":"resolved","place":{"id":"place-hanamikoji","name":"Hanamikoji","city":"Kyoto","coordinates":{"lat":35.002,"lng":135.775}},"choices":[],"sourceIds":["ky1"],"votes":[]},
-      {"id":"bamboo","label":"Arashiyama Bamboo Grove","state":"resolved","place":{"id":"place-bamboo","name":"Arashiyama Bamboo Grove","city":"Kyoto","coordinates":null},"choices":[],"sourceIds":["ky2"],"votes":[]}
+      {"id":"memorial","label":"Chiang Kai-shek Memorial Hall","state":"resolved","place":{"id":"ChIJTamiuZ2pQjQRsmnfkkID6UM","name":"Chiang Kai-shek Memorial Hall","city":"Taipei","address":"Zhongzheng District, Taipei City, Taiwan 100","coordinates":{"lat":25.035502,"lng":121.5201832}},"choices":[],"sourceIds":["m1"],"votes":[]},
+      {"id":"lunch","label":"Ximending · Lunch","state":"resolved","place":{"id":"ChIJQXy1aAmpQjQR7UZhdHZCnLE","name":"Ay-Chung Flour-Rice Noodle","city":"Taipei","address":"No. 8-1, Emei St, Wanhua District, Taipei City, Taiwan 108","coordinates":{"lat":25.0432921,"lng":121.5077098}},"choices":[],"sourceIds":["m2"],"votes":[]},
+      {"id":"station","label":"Taipei Main Station","state":"resolved","place":{"id":"ChIJcYy0Y3KpQjQRXiW_s2lGln8","name":"Taipei Main Station","city":"Taipei","address":"Zhongzheng District, Taipei City, Taiwan 100","coordinates":{"lat":25.0474428,"lng":121.5170955}},"choices":[],"sourceIds":["m2"],"votes":[]},
+      {"id":"taipei101","label":"Taipei 101 Observatory","state":"resolved","place":{"id":"ChIJSTLZ6barQjQRMdkCqrP3CNU","name":"Taipei 101 Observatory","city":"Taipei","address":"Section 5, Xinyi Rd, Xinyi District, Taipei City, Taiwan 110","coordinates":{"lat":25.0336752,"lng":121.5648831}},"choices":[],"sourceIds":["m2"],"votes":[]},
+      {"id":"longshan","label":"Longshan Temple","state":"resolved","place":{"id":"ChIJCd7n16ipQjQRihzEWF4z6Pg","name":"Longshan Temple","city":"Taipei","address":"No. 211, Guangzhou St, Wanhua District, Taipei City, Taiwan 108","coordinates":{"lat":25.0373106,"lng":121.4998654}},"choices":[],"sourceIds":["m2"],"votes":[]},
+      {"id":"tamsui","label":"Tamsui Old Street","state":"resolved","place":{"id":"ChIJkf3MYFilQjQRxSE-z1AbDKQ","name":"Tamsui Old Street","city":"New Taipei","address":"Zhongzheng Rd, Tamsui District, New Taipei City, Taiwan 251","coordinates":{"lat":25.168927,"lng":121.4440921}},"choices":[],"sourceIds":["m0","m1","ky1"],"votes":[]},
+      {"id":"bopiliao","label":"Bopiliao Historic Block","state":"resolved","place":{"id":"ChIJ3bYX0KipQjQR6Q_UrbthM_8","name":"Bopiliao Historic Block","city":"Taipei","address":"Kangding Rd, Wanhua District, Taipei City, Taiwan 108","coordinates":{"lat":25.036838,"lng":121.5021648}},"choices":[],"sourceIds":["ky1"],"votes":[]},
+      {"id":"dihua","label":"Dihua Street","state":"resolved","place":{"id":"ChIJeXELiROpQjQR1REJMdOO8Xo","name":"Dihua Street","city":"Taipei","address":"Section 1, Dihua St, Datong District, Taipei City, Taiwan 103","coordinates":{"lat":25.0551019,"lng":121.509983}},"choices":[],"sourceIds":["ky1"],"votes":[]},
+      {"id":"wharf","label":"Fisherman's Wharf","state":"resolved","place":{"id":"ChIJY0IVMS6lQjQRoEDkhKz2QTI","name":"Fisherman's Wharf","city":"New Taipei","address":"Guanhai Rd, Tamsui District, New Taipei City, Taiwan 251","coordinates":{"lat":25.1830092,"lng":121.4121084}},"choices":[],"sourceIds":["ky2"],"votes":[]}
     ]
   },
   "accepted":{"version":1,"confirmedBy":[],"itinerary":{"days":[
-    {"date":"2026-11-20","departAt":"2026-11-20T10:00:00+09:00","stops":[{"id":"s1","candidateId":"namba","start":"2026-11-20T10:00:00+09:00","end":"2026-11-20T10:15:00+09:00","sourceIds":["m2"]}],"legs":[],"split":null},
-    {"date":"2026-11-21","departAt":"2026-11-21T12:00:00+09:00","stops":[{"id":"s2","candidateId":"nishiki","start":"2026-11-21T12:00:00+09:00","end":"2026-11-21T13:15:00+09:00","sourceIds":["m0","m1"]}],"legs":[],"split":null},
-    {"date":"2026-11-22","departAt":"2026-11-22T08:30:00+09:00",
+    {"date":"2026-11-20","departAt":"2026-11-20T10:00:00+08:00","stops":[{"id":"s1","candidateId":"station","start":"2026-11-20T10:00:00+08:00","end":"2026-11-20T10:15:00+08:00","sourceIds":["m2"]}],"legs":[],"split":null},
+    {"date":"2026-11-21","departAt":"2026-11-21T12:00:00+08:00","stops":[{"id":"s2","candidateId":"tamsui","start":"2026-11-21T12:00:00+08:00","end":"2026-11-21T13:15:00+08:00","sourceIds":["m0","m1"]}],"legs":[],"split":null},
+    {"date":"2026-11-22","departAt":"2026-11-22T08:30:00+08:00",
      "stops":[
-       {"id":"sCastle","candidateId":"castle","start":"2026-11-22T09:30:00+09:00","end":"2026-11-22T11:30:00+09:00","sourceIds":["m1"]},
-       {"id":"sLunch","candidateId":"lunch","start":"2026-11-22T12:15:00+09:00","end":"2026-11-22T12:45:00+09:00","sourceIds":["m2"]},
-       {"id":"sMeet","candidateId":"namba","start":"2026-11-22T16:00:00+09:00","end":"2026-11-22T16:15:00+09:00","sourceIds":["m2"]}
+       {"id":"sMemorial","candidateId":"memorial","start":"2026-11-22T09:30:00+08:00","end":"2026-11-22T11:30:00+08:00","sourceIds":["m1"]},
+       {"id":"sLunch","candidateId":"lunch","start":"2026-11-22T12:15:00+08:00","end":"2026-11-22T12:45:00+08:00","sourceIds":["m2"]},
+       {"id":"sMeet","candidateId":"station","start":"2026-11-22T16:00:00+08:00","end":"2026-11-22T16:15:00+08:00","sourceIds":["m2"]}
      ],
-     "legs":[{"fromStopId":"sCastle","toStopId":"sLunch","mode":"transit","minutes":null}],
+     "legs":[{"fromStopId":"sMemorial","toStopId":"sLunch","mode":"transit","minutes":null}],
      "split":{"afterStopId":"sLunch","meetingStopId":"sMeet","branches":[
-       {"memberIds":["mia","yuki"],"stops":[{"id":"sUmeda","candidateId":"umeda","start":"2026-11-22T13:25:00+09:00","end":"2026-11-22T14:30:00+09:00","sourceIds":["m2"]}],"legs":[{"fromStopId":"sLunch","toStopId":"sUmeda","mode":"transit","minutes":null},{"fromStopId":"sUmeda","toStopId":"sMeet","mode":"transit","minutes":null}]},
-       {"memberIds":["alex","ben"],"stops":[{"id":"sTsuten","candidateId":"tsuten","start":"2026-11-22T13:00:00+09:00","end":"2026-11-22T14:00:00+09:00","sourceIds":["m2"]}],"legs":[{"fromStopId":"sLunch","toStopId":"sTsuten","mode":"transit","minutes":null},{"fromStopId":"sTsuten","toStopId":"sMeet","mode":"transit","minutes":null}]}
+       {"memberIds":["mia","yuki"],"stops":[{"id":"s101","candidateId":"taipei101","start":"2026-11-22T13:25:00+08:00","end":"2026-11-22T14:30:00+08:00","sourceIds":["m2"]}],"legs":[{"fromStopId":"sLunch","toStopId":"s101","mode":"transit","minutes":null},{"fromStopId":"s101","toStopId":"sMeet","mode":"transit","minutes":null}]},
+       {"memberIds":["alex","ben"],"stops":[{"id":"sLongshan","candidateId":"longshan","start":"2026-11-22T13:00:00+08:00","end":"2026-11-22T14:00:00+08:00","sourceIds":["m2"]}],"legs":[{"fromStopId":"sLunch","toStopId":"sLongshan","mode":"transit","minutes":null},{"fromStopId":"sLongshan","toStopId":"sMeet","mode":"transit","minutes":null}]}
      ]}
     }
   ]}},

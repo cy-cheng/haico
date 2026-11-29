@@ -13,9 +13,9 @@ test('a seeded file reopens with its version, sources and membership intact', t 
   const first = openDatabase(path)
   try {
     assert.equal(seedDemo(first), true)
-    assert.deepEqual(readTrip(first, 'osaka'), fixture)
+    assert.deepEqual(readTrip(first, 'taipei'), fixture)
     assert.equal(isDemoTrip(first), true)
-    const updated = readTrip(first, 'osaka')!
+    const updated = readTrip(first, 'taipei')!
     updated.collection = 'paused'
     saveTrip(first, updated)
   } finally {
@@ -24,7 +24,7 @@ test('a seeded file reopens with its version, sources and membership intact', t 
   const second = openDatabase(path)
   try {
     assert.equal(seedDemo(second), false)
-    const saved = readTrip(second, 'osaka')!
+    const saved = readTrip(second, 'taipei')!
     assert.equal(saved.collection, 'paused')
     assert.deepEqual(saved.accepted, fixture.accepted)
     assert.deepEqual(saved.memory.sources, fixture.memory.sources)
@@ -59,11 +59,11 @@ test('demo seeding preserves colliding user trips and isolated test connections'
   const user = testDatabase()
   t.after(() => { source.close(); user.close() })
   seedDemo(source)
-  const ownTrip = readTrip(source, 'osaka')!
+  const ownTrip = readTrip(source, 'taipei')!
   ownTrip.trip.name = 'My real trip'
   saveTrip(user, ownTrip)
   assert.equal(seedDemo(user), false)
   assert.equal(isDemoTrip(user), false)
-  assert.equal(readTrip(user, 'osaka')?.trip.name, 'My real trip')
-  assert.equal(readTrip(source, 'osaka')?.trip.name, 'Kansai Fall Trip')
+  assert.equal(readTrip(user, 'taipei')?.trip.name, 'My real trip')
+  assert.equal(readTrip(source, 'taipei')?.trip.name, 'Taipei Fall Trip')
 })

@@ -9,20 +9,20 @@ test('a trip link opens an install page with an open-in-app button for the same 
   const api = testServer(t, { config: testConfig({ appLinks: {
     ...testConfig().appLinks, androidInstallUrl: 'https://downloads.example.test/waymark.apk', iosInstallUrl: 'https://install.example.test/ios',
   } }) })
-  const page = await api.app.inject({ url: '/trips/kyoto-1' })
+  const page = await api.app.inject({ url: '/trips/taipei-1' })
   assert.equal(page.statusCode, 200)
   assert.match(page.headers['content-type'] as string, /^text\/html/)
   assert.match(page.headers['content-security-policy'] as string, /default-src 'none'/)
-  assert.match(page.body, /href="waymark:\/\/trips\/kyoto-1"/)
+  assert.match(page.body, /href="waymark:\/\/trips\/taipei-1"/)
   assert.match(page.body, /href="https:\/\/downloads\.example\.test\/waymark\.apk"/)
   assert.match(page.body, /href="https:\/\/install\.example\.test\/ios"/)
   assert.match(page.body, /Developer Mode/)
 
-  const proposal = await api.app.inject({ url: '/trips/kyoto-1/proposals/p7' })
-  assert.match(proposal.body, /href="waymark:\/\/trips\/kyoto-1\/proposals\/p7"/)
-  const invite = await api.app.inject({ url: '/trips/kyoto-1?join=1' })
-  assert.match(invite.body, /href="waymark:\/\/trips\/kyoto-1\?join=1"/)
-  assert.doesNotMatch((await api.app.inject({ url: '/trips/kyoto-1?join=0&x=1' })).body, /join=1/)
+  const proposal = await api.app.inject({ url: '/trips/taipei-1/proposals/p7' })
+  assert.match(proposal.body, /href="waymark:\/\/trips\/taipei-1\/proposals\/p7"/)
+  const invite = await api.app.inject({ url: '/trips/taipei-1?join=1' })
+  assert.match(invite.body, /href="waymark:\/\/trips\/taipei-1\?join=1"/)
+  assert.doesNotMatch((await api.app.inject({ url: '/trips/taipei-1?join=0&x=1' })).body, /join=1/)
   // The page needs no session and reveals nothing: an unknown trip gets the same page.
   assert.equal((await api.app.inject({ url: '/trips/does-not-exist' })).statusCode, 200)
 
@@ -57,19 +57,19 @@ test('"new" is the create page and never a trip ID', async t => {
   for (const url of ['/trips/new/proposals/p1', '/trips/new/', '/trips/new?join=1']) assert.equal((await api.app.inject({ url })).statusCode, 404, url)
   // The page for a real trip named like its neighbours still works.
   assert.equal((await api.app.inject({ url: '/trips/newark' })).statusCode, 200)
-  assert.equal((await api.app.inject({ url: '/trips/kyoto-1/proposals/new' })).statusCode, 404)
+  assert.equal((await api.app.inject({ url: '/trips/taipei-1/proposals/new' })).statusCode, 404)
 })
 
 test('without install URLs the page tells testers to ask the organizer', async t => {
   const api = testServer(t)
-  const page = await api.app.inject({ url: '/trips/kyoto-1' })
+  const page = await api.app.inject({ url: '/trips/taipei-1' })
   assert.match(page.body, /ask the trip organizer/)
   assert.doesNotMatch(page.body, /<a href="undefined|href="null/)
 })
 
 test('every link the server hands out can be read by the mobile app', async t => {
   const api = testServer(t)
-  for (const path of ['/trips/osaka', '/trips/osaka/proposals/p7', '/trips/osaka?join=1', '/trips/3c9d5a0e-1b2f-4f6e-8a77-0123456789ab/proposals/p-1']) {
+  for (const path of ['/trips/taipei', '/trips/taipei/proposals/p7', '/trips/taipei?join=1', '/trips/3c9d5a0e-1b2f-4f6e-8a77-0123456789ab/proposals/p-1']) {
     assert.equal((await api.app.inject({ url: path })).statusCode, 200, path)
     // The path rule in apps/mobile/src/platform/destination.ts, applied to our HTTPS and waymark:// forms.
     const url = new URL('https://waymark.example.test' + path)

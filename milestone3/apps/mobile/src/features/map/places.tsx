@@ -32,12 +32,12 @@ export function Plot({ candidates, onPlace, stops }: {
   </View>
 }
 
-/** Ward or district from an address such as "Nishikikoji-dori, Nakagyo Ward, Kyoto" or "…, Nakagyo-ku, Kyoto". */
+/** Ward or district from an address such as "Section 1, Dihua St, Datong District, Taipei" or "…, Tamsui Ward, …". */
 export function districtOf(address?: string | null) {
-  return address?.match(/([A-Z][A-Za-z]+)(?:-ku| Ward)\b/)?.[1] ?? null
+  return address?.match(/([A-Z][A-Za-z]+)(?:-ku| Ward| District)\b/)?.[1] ?? null
 }
 
-/** "Kyoto" + "Nakagyo" for the place crumb ("Kyoto › Nakagyo") and the mini card area line ("Kyoto · Nakagyo"). */
+/** "Taipei" + "Datong" for the place crumb ("Taipei › Datong") and the mini card area line ("Taipei · Datong"). */
 function placeArea(candidate: Candidate) {
   return [candidate.place?.city, districtOf(candidate.place?.address)].filter((part): part is string => !!part)
 }
@@ -179,7 +179,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
           </View>}
         </MapCanvas>
 
-        {onAsk && <AskBar hidden={(!!selected && !askBeside) || full} disabled={busy} placeholder="Ask AI, e.g. “Recommend Kyoto cafés”" onSubmit={onAsk}
+        {onAsk && <AskBar hidden={(!!selected && !askBeside) || full} disabled={busy} placeholder="Ask AI, e.g. “Recommend Taipei cafés”" onSubmit={onAsk}
           style={{ left: 'auto', width: selected && askBeside ? Math.min(520, mapWidth - cardLeft) : 520, maxWidth: '100%', paddingHorizontal: 16 }} />}
 
         {selected && level === 'mini' && <View style={{ position: 'absolute', left: 16, right: 16, bottom: 16, maxWidth: 420, zIndex: 30 }}>
@@ -228,7 +228,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
         </Pressable>
       </View>}
 
-      {onAsk && <AskBar hidden={!!selected || !!pop || listOpen} disabled={busy} placeholder="Ask AI, e.g. “Recommend Kyoto cafés”" onSubmit={onAsk} />}
+      {onAsk && <AskBar hidden={!!selected || !!pop || listOpen} disabled={busy} placeholder="Ask AI, e.g. “Recommend Taipei cafés”" onSubmit={onAsk} />}
 
       {selected && level === 'mini' && <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 30 }}>
         <PlaceCard {...placeCardProps(selected, view)} area={placeArea(selected).join(' · ') || (selected.state === 'unresolved' ? 'Needs details' : null)}

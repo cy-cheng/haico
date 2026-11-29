@@ -9,9 +9,9 @@ export function seedReviewDemo(db: DatabaseSync): void {
   setupReview(db)
   transaction(db, () => {
     if (!isDemoTrip(db)) return
-    const view = readTrip(db, 'osaka')
+    const view = readTrip(db, 'taipei')
     if (!view?.accepted || view.accepted.version !== 1 || view.memory.revision !== 4) return
-    const prior = db.prepare('SELECT 1 FROM review_proposals WHERE trip_id = ? AND id = ?').get('osaka', 'p7')
+    const prior = db.prepare('SELECT 1 FROM review_proposals WHERE trip_id = ? AND id = ?').get('taipei', 'p7')
     if (prior) return
     const patch = changes as Extract<DraftResult, { kind: 'patch' }>
     const proposal: Proposal = {
@@ -19,7 +19,7 @@ export function seedReviewDemo(db: DatabaseSync): void {
       ...manualPreview(view, view.accepted.itinerary, patch.changes), warnings: [], sourceIds: patch.sourceIds
     }
     view.memory.sources.push({ id: 'm3', origin: 'discord', authorId: 'mia',
-      text: 'Start Day 3 at 11:00 and skip Osaka Castle.', url: null, at: '2026-11-19T21:02:00+09:00' })
+      text: 'Start Day 3 at 11:00 and skip Chiang Kai-shek Memorial Hall.', url: null, at: '2026-11-19T21:02:00+08:00' })
     view.pending.push(proposal)
     storeProposal(db, view.trip.id, proposal)
     saveTrip(db, view)

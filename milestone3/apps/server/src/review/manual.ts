@@ -134,7 +134,7 @@ function reorderDay(view: TripView, day: Day, stopIds: string[]): string {
   return `Reorder ${day.date}: ${day.stops.map(label).join(' → ')}`
 }
 
-// Writes a UTC instant with a fixed offset like +09:00, the form the rest of the itinerary uses.
+// Writes a UTC instant with a fixed offset like +08:00, the form the rest of the itinerary uses.
 function toOffset(iso: string, offset: string): string {
   const sign = offset.startsWith('-') ? -1 : 1
   const minutes = sign * (Number(offset.slice(1, 3)) * 60 + Number(offset.slice(4, 6)))

@@ -62,7 +62,7 @@ test('when Discord fails at boot the API and the job worker keep running, and di
   const api = testServer(t, { db, queue, capabilities })
   queue.start()
   db.prepare('INSERT INTO trips(id, channel_id, snapshot) VALUES (?, ?, ?)').run('t1', 'c1', JSON.stringify({
-    trip: { id: 't1', name: 't', channelId: 'c1', timezone: 'Asia/Tokyo', firstDate: '2026-12-01', lastDate: '2026-12-02' },
+    trip: { id: 't1', name: 't', channelId: 'c1', timezone: 'Asia/Taipei', firstDate: '2026-12-01', lastDate: '2026-12-02' },
     members: [{ id: 'mia', name: 'Mia' }], collection: 'inactive', epoch: 0, scope: null,
     memory: { revision: 0, summaries: [], candidates: [], preferences: [], sources: [] }, accepted: null, pending: [],
   }))

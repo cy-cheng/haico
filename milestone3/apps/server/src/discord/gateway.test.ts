@@ -25,12 +25,12 @@ test('a shared Reel becomes a Discord Source with the post, the jump link and it
   const { source, media } = sourceFromMessage(incoming({
     content: 'How about this for lunch? https://www.instagram.com/reel/C9x2kQ/?igsh=1), and https://example.com/menu.',
     attachments: [{ url: 'https://cdn.example.test/a.png', contentType: 'image/png' }, { url: 'https://cdn.example.test/a.pdf', contentType: 'application/pdf' }],
-    embeds: [{ url: 'https://www.instagram.com/reel/C9x2kQ/?igsh=1', author: 'kyoto.eats', thumbnailUrl: 'https://img.example.test/t.jpg' }],
+    embeds: [{ url: 'https://www.instagram.com/reel/C9x2kQ/?igsh=1', author: 'taipei.eats', thumbnailUrl: 'https://img.example.test/t.jpg' }],
   }), 'mia')
   assert.deepEqual(source, {
     id: '600000000000000020', authorId: 'mia', text: 'How about this for lunch? https://www.instagram.com/reel/C9x2kQ/?igsh=1), and https://example.com/menu.',
     url: `https://discord.com/channels/${guildId}/${channelId}/600000000000000020`, at: '2026-11-18T11:14:00.000Z', origin: 'discord',
-    sharedPost: { url: 'https://www.instagram.com/reel/C9x2kQ/?igsh=1', platform: 'Instagram Reel', author: 'kyoto.eats', thumbnailUrl: 'https://img.example.test/t.jpg' },
+    sharedPost: { url: 'https://www.instagram.com/reel/C9x2kQ/?igsh=1', platform: 'Instagram Reel', author: 'taipei.eats', thumbnailUrl: 'https://img.example.test/t.jpg' },
   })
   assert.deepEqual(media, [
     { kind: 'link', url: 'https://www.instagram.com/reel/C9x2kQ/?igsh=1' }, { kind: 'link', url: 'https://example.com/menu' },
@@ -108,7 +108,7 @@ test('the transport acknowledges a click at once, answers privately with follow-
   const { transport, dispatch } = createDiscordTransport(client)
   const at = { channelId, messageId: '600000000000000030' }
 
-  const click = rawInteraction('button', `wm:place:heart:${tripId}:nishiki`, at)
+  const click = rawInteraction('button', `wm:place:heart:${tripId}:tamsui`, at)
   let seen: unknown
   await dispatch(click.raw, async event => {
     seen = { ...event }
@@ -151,16 +151,16 @@ test('the transport acknowledges a click at once, answers privately with follow-
   assert.deepEqual(pick.names(), ['deferUpdate', 'editReply'])
 
   // Errors are answered privately without exposing internals, then reported to the caller.
-  const failing = rawInteraction('button', `wm:place:heart:${tripId}:nishiki`, at)
+  const failing = rawInteraction('button', `wm:place:heart:${tripId}:tamsui`, at)
   await assert.rejects(dispatch(failing.raw, async () => { throw new TripError(403, 'FORBIDDEN', 'You cannot read this trip.') }, user => user), /cannot read/)
   assert.deepEqual(failing.names(), ['deferUpdate', 'followUp'])
   assert.equal(((failing.calls[1][1] as { embeds: { title: string }[] }).embeds[0]).title, 'You do not have access to this')
-  const crash = rawInteraction('button', `wm:place:heart:${tripId}:nishiki`, at)
+  const crash = rawInteraction('button', `wm:place:heart:${tripId}:tamsui`, at)
   await assert.rejects(dispatch(crash.raw, async () => { throw new Error('secret database path') }, user => user))
   assert.doesNotMatch(JSON.stringify(crash.calls), /secret/)
 
   // Unknown members and foreign custom IDs never reach the adapters.
-  const unlinked = rawInteraction('button', `wm:place:heart:${tripId}:nishiki`, at)
+  const unlinked = rawInteraction('button', `wm:place:heart:${tripId}:tamsui`, at)
   let reached = false
   await dispatch(unlinked.raw, async () => { reached = true }, () => null)
   assert.equal(reached, false)
@@ -211,7 +211,7 @@ test('startDiscordBot needs a token from DISCORD_BOT_TOKEN and wires mentions an
   assert.equal((edits.at(-1)![1] as { embeds: { title: string }[] }).embeds[0].title, '✓ From now on')
 
   // A button this bot does not know gets a private answer instead of a failed interaction.
-  const stale = rawInteraction('button', `wm:place:heart:${tripId}:nishiki`, { channelId, messageId: '600000000000000099' })
+  const stale = rawInteraction('button', `wm:place:heart:${tripId}:tamsui`, { channelId, messageId: '600000000000000099' })
   emitter.emit('interactionCreate', stale.raw)
   await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(((stale.calls.find(call => call[0] === 'followUp')![1] as { embeds: { title: string }[] }).embeds[0]).title, 'This button no longer works')

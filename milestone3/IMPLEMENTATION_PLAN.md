@@ -1,8 +1,8 @@
 # Waymark M3 實作計畫｜從 Discord 分享到手機上的共同行程
 
-**Group 4，2026/12/02 提交。** Mia 在 Discord 貼一則錦市場 Reel。朋友能在手機地圖找到同一個地方，看到誰分享、誰想去，請 AI 把它排進京都行程。Alex 可以先看第三天修改前後的差異，再決定要不要套用。這是本次要做通的旅程，由一個 Codex 協調者統籌實作，一位使用者處理外部帳號、裝置操作與受測證據。
+**Group 4，2026/12/02 提交。** Mia 在 Discord 貼一則淡水老街 Reel。朋友能在手機地圖找到同一個地方，看到誰分享、誰想去，請 AI 把它排進台北行程。Alex 可以先看第三天修改前後的差異，再決定要不要套用。這是本次要做通的旅程，由一個 Codex 協調者統籌實作，一位使用者處理外部帳號、裝置操作與受測證據。
 
-主對話按任務難度與相依關係派工。A 做手機前端與發佈，B 做 Discord、API 與部署，C 做旅程記憶和地點，D 做規劃、交通和版本。Q1 獨立驗收。第 2 節定義共用的操作，第 4 節提供關西行程測資，文末附 TypeScript 契約。[跳到模型分級與 11 張任務卡](#agent-dispatch)
+主對話按任務難度與相依關係派工。A 做手機前端與發佈，B 做 Discord、API 與部署，C 做旅程記憶和地點，D 做規劃、交通和版本。Q1 獨立驗收。第 2 節定義共用的操作，第 4 節提供台北行程測資，文末附 TypeScript 契約。[跳到模型分級與 11 張任務卡](#agent-dispatch)
 
 **11/29 實作狀態。** 最新提交 `6c98a8d`。`m3-preview-1` 之後有六個提交：規格對齊、OpenRouter 模型層、登入／旅程／工作／部署、其餘 Discord 卡片、記憶／收集／規劃／路線、Discord 閘道與手機接線。後端（`apps/server/src/`，Fastify 加 SQLite）現在有 `auth/`、`trip/`、`jobs/`、`memory/`、`planner/`、`routes/`、`usage/` 和接上 discord.js 的 Discord Bot：Discord 登入、建立與加入旅程、持久工作佇列、收集與匯入、摘要、規劃、路線、HTTPS 連結頁、`/.well-known/`、簽署日曆連結，以及 `deploy/` 的 Dockerfile。Bot 在伺服器開始監聽後於背景連線，失敗時記錄原因並以遞增間隔（2 秒起、上限 5 分鐘）重試，不影響 API 與工作處理。第 2 節列的命令都已有實作。模型與地圖功能只在環境變數齊備時註冊，否則命令回 422 `UNSUPPORTED_COMMAND`、`GET /routes` 回 404，`GET /api/v1/capabilities` 如實回報。App 能用 Discord 登入、處理深層連結與加入，並依 capabilities 開關功能。**限制：** OpenRouter、Google Places／Routes、Whisper 相容轉錄、Discord OAuth 與閘道、Docker 與 EAS 建置、真機登入與 app link，都只以重播資料或假服務驗證（`npm test` 全部通過），從未實際呼叫，也沒有在裝置上跑過；下表稱「僅測試」。**仍待做：** 手動 `split`、真服務與真機證據、每趟成本實測。啟動、重播、實機服務與安裝設定見 [英文 README](README.md)。
 
@@ -28,9 +28,9 @@
 
 | 分頁與畫板 | 成員打開後能做什麼 | 完成的判準 |
 |---|---|---|
-| **AI Chat**　#1、#17 | 要求產生三日草案，或只規劃 Day 2 的 13:15–17:30。在嵐山、祇園、休息等有依據的方向中選一個，看建議站點及時段，可按 Apply 或 Keep original。從 Map 或 Trip 點 Ask AI 時帶入當天情境 | 兩個入口都能發起規劃。選祇園先得到待審預覽，只有按 Apply 才會改已接受行程 |
-| **Map**　#2、#10 | 依城市或類別篩選、搜尋、點圖釘或候選卡看地點。詳情顯示地址、來源、備註、成員的四種反應；成員可打開原貼文或 Google Maps、選擇要加入的日期 | Mia 分享的錦市場在 Import log 與地圖都指向同一候選。加入 Day 2 經過提案，已排日期能從接受版讀回 |
-| **Trip**　#3–6、#9 | 切日期、在地圖與時間表之間切換。展開交通比較時間、票價、轉乘和步驟，選 Use 預覽。Day 3 的兩隊可走不同路線，在 Namba Station 集合；未排候選留在 Drafts。修改預覽可 Edit、Apply 或 Keep original | M3 採 #3 左側時間軸，#4 上方時間帶保留為設計備選。#5 分組、#6 版本差異、#9 交通使用同一份行程，套用後兩端顯示同版 |
+| **AI Chat**　#1、#17 | 要求產生三日草案，或只規劃 Day 2 的 13:15–17:30。在漁人碼頭、大稻埕、休息等有依據的方向中選一個，看建議站點及時段，可按 Apply 或 Keep original。從 Map 或 Trip 點 Ask AI 時帶入當天情境 | 兩個入口都能發起規劃。選大稻埕先得到待審預覽，只有按 Apply 才會改已接受行程 |
+| **Map**　#2、#10 | 依城市或類別篩選、搜尋、點圖釘或候選卡看地點。詳情顯示地址、來源、備註、成員的四種反應；成員可打開原貼文或 Google Maps、選擇要加入的日期 | Mia 分享的淡水老街在 Import log 與地圖都指向同一候選。加入 Day 2 經過提案，已排日期能從接受版讀回 |
+| **Trip**　#3–6、#9 | 切日期、在地圖與時間表之間切換。展開交通比較時間、票價、轉乘和步驟，選 Use 預覽。Day 3 的兩隊可走不同路線，在 Taipei Main Station 集合；未排候選留在 Drafts。修改預覽可 Edit、Apply 或 Keep original | M3 採 #3 左側時間軸，#4 上方時間帶保留為設計備選。#5 分組、#6 版本差異、#9 交通使用同一份行程，套用後兩端顯示同版 |
 | **Manage**　#7 | 查看日期、城市、住宿、航班、步調、建立者與成員、連結的 Discord 頻道。分享邀請、開 Trip memory、匯出已接受版日曆。Switch trip 內的 New trip… 開啟建立旅程畫面（畫板沒有此畫面，僅用現有的設計系統元件組成，版面比照 Manage 的 56px 列） | 第二位有頻道權限的成員可從邀請加入；兩人看到相同旅程。匯出的日曆對應選定的已接受版本 |
 
 **跨頁入口。** #8 Import log 從 AI Chat 或 Manage 的 Trip memory 開啟。列出已匯入、待補件和辨識失敗的來源，保留原分享者和時間。成員在來源仍獲授權時可按 Re-analyze 重試，或替 Riverside café 補地點。#13 TabBar、#14 AI button、#15 Place card、#16 Itinerary page 由 A 各實作一次，供前述畫面共用。
@@ -40,9 +40,9 @@
 | 畫板 | 觸發與驗收 |
 |---|---|
 | **#18 Scope** | 首次提及 Waymark 時，成員選 From now on 或 Include earlier messages。B 記下頻道與授權起點。單次摘要再選 From reply／From here／All earlier，最多只能讀到已授權範圍。Include earlier messages 與摘要範圍會先把 Bot 離線或當時沒看到的舊訊息補讀進來（有上限、由舊到新、重複執行不會重複收集）。頻道還沒有旅程時改回覆 Create this trip in the app first，附 Open in app 連結 |
-| **#11 Place card、#22 Clarify** | C 辨識到錦市場後，B 發地點卡，顯示原貼文、分享者、地圖連結和 Must go／Want to／No opinion／Skip。遇到缺店名的 Riverside café，成員可 Add place 或 Not this time，保留判斷的來源 |
+| **#11 Place card、#22 Clarify** | C 辨識到淡水老街後，B 發地點卡，顯示原貼文、分享者、地圖連結和 Must go／Want to／No opinion／Skip。遇到缺店名的 Riverside café，成員可 Add place 或 Not this time，保留判斷的來源 |
 | **#12 Summary & options、#19 Generate** | 摘要分 Decided／Undecided，標出涵蓋的訊息與時間。Memory only 保存摘要，Generate plan 產生待審草案，Open in app 回到該旅程或提案。成員投下午方向票，手機可讀回票數 |
-| **#20 Change proposal、#21 Confirm & finish** | Mia 要求第三天從 08:30 改成 11:00 並跳過大阪城。接受後大阪城回候選區，第 1、2 天照舊。Confirm／Unconfirm 記錄本人對該版本的意見。Save & finish 先顯示保存內容，確認後暫停收集，重開仍可編輯 |
+| **#20 Change proposal、#21 Confirm & finish** | Mia 要求第三天從 08:30 改成 11:00 並跳過中正紀念堂。接受後中正紀念堂回候選區，第 1、2 天照舊。Confirm／Unconfirm 記錄本人對該版本的意見。Save & finish 先顯示保存內容，確認後暫停收集，重開仍可編輯 |
 
 **這一週的取捨。** 先完成上表的操作。#7 的增減天數、改綁／解除頻道與刪除旅程排在三個情境通過之後，第一版顯示實際可用的控制項。#4 的替代版面也排在之後。M2 第 26 頁把主動推薦未分享的新地點及 LINE 列入後續；成員可以手動加地點。原型上的票數、票價與 AI 建議僅作測資，演示版本要顯示成員的實際選擇與執行結果。[M2 正式報告](../milestone2/GROUP_4_MILESTONE_2.pdf)
 
@@ -54,7 +54,7 @@
 |---|---|---|---|
 | **A　手機 App** | Codex 的模組任務 | `apps/mobile/`（入口 `App.tsx`、`index.ts`，程式在 `src/{platform,ui,features}/`）。Expo／React Native 的四個分頁、共用元件、登入回跳與深層連結、前景刷新、日曆分享、iOS／Android 安裝包。四個分頁、`waymark://` 連結解析、8 秒刷新、日曆分享、Discord 登入（PKCE、SecureStore）與依 capabilities 開關功能都已寫好；登入與連結只在 Node 測試，尚未在真機驗證 | 用測資從 Discord 連結打開指定提案，展示待審、接受後與過期三種狀態。將連結格式、使用者提供的真機測試結果交給 B |
 | **B　Discord 與後端整合** | Codex 的模組任務 | `apps/server/src/{discord,http,trip,jobs,auth}/`，以及 `config.ts`、`index.ts`。五個目錄都已實作，Discord 部分僅以假傳輸層和假 client 測試；命令去重與成員檢查分在 `review/service.ts`（同步命令）、`trip/`（建立與加入）和 `jobs/`（背景命令）。七種卡片、登入、旅程權限、來源範圍、命令去重、背景工作與部署。把同一個操作轉給 C 或 D | 給 A 一個可用手機網路登入的 HTTPS 網址；給 C 一筆含授權範圍的來源；給 D 一筆有身分、版本及來源的規劃請求 |
-| **C　記憶與地點** | Codex 的模組任務 | `apps/server/src/{memory,places,model}/`。`places/`、`model/`、`memory/`、`usage/` 都已實作，供應商呼叫僅以重播驗證。Understand、Ground、摘要、匯入狀態、候選／偏好、成員修正、投票、Places 查詢及共用的 OpenRouter 模型連線 | 交一份包含錦市場與兩個來源、待澄清咖啡店、已決／未決摘要及方向票的記憶快照。A 用來畫地圖，D 用來規劃 |
+| **C　記憶與地點** | Codex 的模組任務 | `apps/server/src/{memory,places,model}/`。`places/`、`model/`、`memory/`、`usage/` 都已實作，供應商呼叫僅以重播驗證。Understand、Ground、摘要、匯入狀態、候選／偏好、成員修正、投票、Places 查詢及共用的 OpenRouter 模型連線 | 交一份包含淡水老街與兩個來源、待澄清咖啡店、已決／未決摘要及方向票的記憶快照。A 用來畫地圖，D 用來規劃 |
 | **D　行程、交通與版本** | Codex 的模組任務 | `apps/server/src/{planner,routes,review}/`。`review/`、`planner/`、`routes/` 都已實作，模型與 Google 呼叫僅以重播驗證。Draft、Revise、路段比較、分組與集合、提案差異、接受版本、個別確認和日曆 | 交一筆會保留前兩天與分組的 Day 3 提案。A、B 都能用同一個 ID 檢視、接受或拒絕，再讀回同一版本 |
 | **Q1　獨立驗收** | 獨立 reviewer | `tests/integration/`、`evaluation/`（現有 `tests/review-flow.test.ts`、`tests/app-live-paths.test.ts` 與 `evaluation/day3-review/` 截圖）。依契約與情境檢查整合、重現步驟及實測證據，不兼任 A／B／C／D 的功能實作 | 先列 §4 的預期結果；整合後回報可重現缺陷與尚缺的人類實測證據 |
 | **使用者　人類操作者** | 一位使用者 | 外部帳號與憑證、頻道與主機權限、iOS 簽署、手機操作、邀請經同意的受測者、收集實測及錄影證據、最終提交 | 提供可用的外部服務與兩平台測試裝置，依驗收步驟回傳實際結果。真正使用者／受測者是自願參與測試的人，不是額外開發者 |
@@ -161,7 +161,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 | 入口 | 讀取與操作 |
 |---|---|
-| **AI Chat**（離線示範與連後端都可操作；連後端時需 `planner` 為真，否則停用並說明原因） | 生成首案送 `plan/draft`，修改接受版送 `plan/revise`。規劃 Day 2 下午時指定 `request.context.date` 和帶 UTC offset 的 `window.start/end`。A 保存 jobId。若結果是 `clarify`，點 B · Gion 送 `answer {jobId,optionId}`，也可回覆文字。若沿用已保存的摘要選項，在規劃請求的 context 傳 `selectedOption:{summaryId,pollId,optionId}`。這兩條路都可取得待審提案。Discord 投方向票另送 `edit_memory/vote_option`。 |
+| **AI Chat**（離線示範與連後端都可操作；連後端時需 `planner` 為真，否則停用並說明原因） | 生成首案送 `plan/draft`，修改接受版送 `plan/revise`。規劃 Day 2 下午時指定 `request.context.date` 和帶 UTC offset 的 `window.start/end`。A 保存 jobId。若結果是 `clarify`，點 B · Dadaocheng 送 `answer {jobId,optionId}`，也可回覆文字。若沿用已保存的摘要選項，在規劃請求的 context 傳 `selectedOption:{summaryId,pollId,optionId}`。這兩條路都可取得待審提案。Discord 投方向票另送 `edit_memory/vote_option`。 |
 | **Map／Place details**（讀取、投票、筆記、`add_stop`、`exclude`、搜尋與補地點（`resolve`）都已接後端；搜尋需 `placeSearch`；App 尚未送 `add_place`） | Map 依座標畫點，用 place.city 與候選標籤篩選。Place details 讀地址、來源及成員反應。四種票依序對應 `heart/check/minus/cross`。筆記用 `edit_memory/set_candidate_note`（`candidateId,text`，傳 null 清除本人筆記）。點 Day 1／2／3 後選時段，以 `plan/manual` 加入 `add_stop`，預覽通過才寫入該日。移除一站用 `remove_stop`，略過整個候選用 `edit_memory/exclude`。 |
 | **Trip／Transport**（時間表、差異、Apply／Keep original、Confirm、Transport 的路線與 `choose_route` 都已接後端；路線需 `routes`） | 用 `accepted.itinerary.days` 畫時間表、分組與會合點，從未排入且未排除的候選顯示 Drafts。點交通段帶入該版本與首尾 stop ID，按 Use 送 `plan/manual` 的 `choose_route`。提案畫面用 `proposal.preview/differences/warnings`。Apply 與 Keep original 分別對應 `decide/apply`、`decide/reject`。 |
 | **Manage／Trip memory**（Manage、日曆匯出、Pause 與 Resume collecting、Invite 連結、Re-analyze、`resolve` 都已接後端；Re-analyze 需 `imports`，Invite 需公開 HTTPS 伺服器） | Manage 從 `trip` 讀名稱、日期、時區、`creatorId`、`details`（城市、住宿、航班、步調）和 B 從 Discord 取得的 `channelName`（缺值時顯示 `channelId`），從 `members` 顯示成員。缺少選填資料時顯示未提供。M3 核心提供唯讀資料、分享加入連結與匯出 .ics。Trip memory 以 `memory.sources[].importState` 顯示匯入進度、結果與失敗原因，再依 `candidate.sourceIds` 找到地點。Re-analyze 用 `retry_import`，Needs details 用搜尋 → `edit_memory/resolve`。 |
@@ -292,77 +292,77 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | C-5 | App 比對 `state`，送 `POST /auth/mobile/exchange{code, code_verifier}`，取得 `MobileSession`（24 小時 bearer）並存入 SecureStore。code 過期、已用或 verifier 不符回 401 `UNAUTHENTICATED`，App 重新開始登入，目的地保留 | A1 ↔ B1 · `MobileExchange`、`MobileSession` | 已實作（Node 測試，未在真機執行） |
 | C-6 | 載入：`GET /me`、`GET /trips`。若 `Destination.join` 為真，送 `POST /trips/{t}/join`（`Idempotency-Key` 對同一個目的地保持不變），B1 以 Discord 使用者 ID 驗證可讀取綁定頻道後加入成員並回 `TripView`；否則 `GET /trips/{t}`。無權回 403 `FORBIDDEN`，App 顯示所需頻道權限 | A1 → B1 · `TripView`、`Member` | App 與伺服器都已實作；頻道讀取權檢查需 `DISCORD_BOT_TOKEN`，僅測試 |
 | C-7 | 若有 `proposalId`，App 開到該提案畫面，讀 `GET /trips/{t}/proposals/{p}`，狀態可為待審、已套用、拒絕或過期。取消登入時清除 verifier 與 state，保留目的地供重試。任何 401 清除 token 並回到 C3；登出 `POST /auth/logout` 回 204 | A1、A3 · `Proposal` | 提案畫面與登出（`POST /auth/logout`）已實作 |
-| C-8 | 建立旅程：頻道沒有旅程時，成員提及 Waymark，Bot 回覆 Open in app（A-1）。App 開啟 Create trip 畫面，帶入頻道（連結跨登入保存，與 C-2 相同），欄位為旅程名稱、第一天與最後一天（`YYYY-MM-DD`，最多 90 天）、時區（預設為裝置時區，關西範例用 `Asia/Tokyo`）與選填的城市、住宿、航班、步調（即 `NewTrip.details`）。送出時以 `client.create` 呼叫 `POST /trips`，`Idempotency-Key` 對同一份內容保持不變，成功後讀 `GET /trips/{t}` 並開啟該旅程。伺服器驗證操作者可讀該頻道。失敗以白話顯示：409 `CHANNEL_ALREADY_BOUND`（已有旅程，改開該旅程或請成員邀請）、403 `FORBIDDEN`（讀不到頻道）、503 `CHANNEL_CHECK_UNAVAILABLE`（稍後重試，或伺服器尚未設定 Bot）、503 `AUTH_NOT_CONFIGURED`、401 `UNAUTHENTICATED`、422 `INVALID_INPUT`（顯示伺服器原因）。另一入口是 Manage → Switch trip → New trip…：使用最近一次建立連結的頻道，不知道頻道時說明要在 Discord 頻道提及 @Waymark。離線示範隱藏此入口 | A1、B1 · `NewTrip`、`TripInfo` | App、伺服器與 `tests/app-live-paths.test.ts` 的 client 對真伺服器已測；Bot 連結僅測試；未在真機與真 Discord 執行 |
+| C-8 | 建立旅程：頻道沒有旅程時，成員提及 Waymark，Bot 回覆 Open in app（A-1）。App 開啟 Create trip 畫面，帶入頻道（連結跨登入保存，與 C-2 相同），欄位為旅程名稱、第一天與最後一天（`YYYY-MM-DD`，最多 90 天）、時區（預設為裝置時區，台北範例用 `Asia/Taipei`）與選填的城市、住宿、航班、步調（即 `NewTrip.details`）。送出時以 `client.create` 呼叫 `POST /trips`，`Idempotency-Key` 對同一份內容保持不變，成功後讀 `GET /trips/{t}` 並開啟該旅程。伺服器驗證操作者可讀該頻道。失敗以白話顯示：409 `CHANNEL_ALREADY_BOUND`（已有旅程，改開該旅程或請成員邀請）、403 `FORBIDDEN`（讀不到頻道）、503 `CHANNEL_CHECK_UNAVAILABLE`（稍後重試，或伺服器尚未設定 Bot）、503 `AUTH_NOT_CONFIGURED`、401 `UNAUTHENTICATED`、422 `INVALID_INPUT`（顯示伺服器原因）。另一入口是 Manage → Switch trip → New trip…：使用最近一次建立連結的頻道，不知道頻道時說明要在 Discord 頻道提及 @Waymark。離線示範隱藏此入口 | A1、B1 · `NewTrip`、`TripInfo` | App、伺服器與 `tests/app-live-paths.test.ts` 的 client 對真伺服器已測；Bot 連結僅測試；未在真機與真 Discord 執行 |
 
 ## 4. 三個可重跑的整合情境
 
-用同一趟 Kansai Fall Trip（`osaka`，`Asia/Tokyo`，11/20–22），分別還原每個情境的起始狀態。Mia、Alex、Ben、Yuki 各有自己的身分。以下是開發用合成資料與預期結果。測試版驗收時，把同一套步驟放到經同意的 Discord 測試頻道與實機上執行，記下實際結果。
+用同一趟 Taipei Fall Trip（`taipei`，`Asia/Taipei`，11/20–22），分別還原每個情境的起始狀態。Mia、Alex、Ben、Yuki 各有自己的身分。範例選在台北，因為 Google Routes API 在日本境內查不到電鐵或公車路線（實測大阪站到難波只回傳步行），台北則能回傳捷運方案，實際查詢才有交通比較與時間；範例地點使用真實的 Google 地點 ID 與座標。以下是開發用合成資料與預期結果。測試版驗收時，把同一套步驟放到經同意的 Discord 測試頻道與實機上執行，記下實際結果。
 
-**目前能重跑的範圍。** 情境 ③ 的審閱、套用、確認、Keep original、兩人競爭 Apply、同 key 重送、重啟後保留版本、v1 與 v2 的日曆匯出，能在本機後端與 `npm test` 重跑（`tests/review-flow.test.ts`、`apps/server/src/discord/review.test.ts`），不需外部服務；`npm run seed:demo` 仍以 `fixtures/day3-patch.json` 預先寫入提案 `p7` 與來源 `m3`。情境 ① 的收集、匯入、補地點與 Re-analyze（`memory/memory.test.ts`）、情境 ② 的 Gion 預覽、從 App 先問、從空行程 Generate，以及情境 ③ 由模型產生 patch（`planner/planner.test.ts`）也都能在 `npm test` 重跑，但用的是重播的 OpenRouter 與 Places 回應。`discord/e2e.test.ts` 用假 Discord 把收集、匯入、投票、補地點、摘要、規劃、套用、確認、儲存、下載與重啟接成一條。這些都沒有用真服務、真 Discord 或真機跑過。要用真服務重跑，在 `.env` 設定金鑰（見英文 README 的「Run with live services」），結果與合成測資要分開列。
+**目前能重跑的範圍。** 情境 ③ 的審閱、套用、確認、Keep original、兩人競爭 Apply、同 key 重送、重啟後保留版本、v1 與 v2 的日曆匯出，能在本機後端與 `npm test` 重跑（`tests/review-flow.test.ts`、`apps/server/src/discord/review.test.ts`），不需外部服務；`npm run seed:demo` 仍以 `fixtures/day3-patch.json` 預先寫入提案 `p7` 與來源 `m3`。情境 ① 的收集、匯入、補地點與 Re-analyze（`memory/memory.test.ts`）、情境 ② 的 Dadaocheng 預覽、從 App 先問、從空行程 Generate，以及情境 ③ 由模型產生 patch（`planner/planner.test.ts`）也都能在 `npm test` 重跑，但用的是重播的 OpenRouter 與 Places 回應。`discord/e2e.test.ts` 用假 Discord 把收集、匯入、投票、補地點、摘要、規劃、套用、確認、儲存、下載與重啟接成一條。這些都沒有用真服務、真 Discord 或真機跑過。要用真服務重跑，在 `.env` 設定金鑰（見英文 README 的「Run with live services」），結果與合成測資要分開列。
 
 | 情境與畫板 | 從哪裡開始 | 兩端怎麼驗收 |
 |---|---|---|
-| **① Mia 分享，Ben 補地點**。11、8、10、22 | 在已啟用的頻道分享錦市場 Reel，同一地點再由另一人分享一次。Ben 的 Riverside café 只有名稱線索 | Discord 出現含來源的地點卡。App 的 Map 和 Import log 找得到同一個候選、兩筆來源及每位成員的反應。Ben 從 Add place 選定地址後保留原來源。另以解析失敗的貼文測一次 Re-analyze，重送只產生同一份工作結果 |
-| **② Alex 選祇園，讓 AI 預覽下午的安排**。12、1、17、9 | 先給 Day 2 留 13:15–17:30 空檔，備妥已分享、可辨識的候選。Discord 摘要列 Decided／Undecided 及方向投票。以 `sum2/poll2/gion` 識別祇園選項 | 在 App 的 AI Chat 選 Gion，讀回只改 Day 2 下午的待審預覽，原版與投票數維持原值。Keep original 後空檔仍在。從同一基準重跑並 Apply，再看 Trip 時段及兩站的 Transport。另從空行程測一次 Generate，Apply 後才有 v1 |
-| **③ 第三天晚出發，兩組仍能會合**。5、6、20、21 | 還原下方 v1，Mia 在 Discord 說「第三天十一點出發，跳過大阪城」。兩組已約好 16:00 在 Namba Station 會合 | 手機顯示 v1→待審差異，兩個入口都能 Keep original。Alex 按 Apply 後顯示 v2、0/4，Mia 再 Confirm 才是 1/4。大阪城回到候選，兩組的成員及會合站保留，第 1、2 天逐欄相同。Save & finish 可取消，完成後暫停收集。重開 App 仍可從 Manage 匯出 v2 的日曆 |
+| **① Mia 分享，Ben 補地點**。11、8、10、22 | 在已啟用的頻道分享淡水老街 Reel，同一地點再由另一人分享一次。Ben 的 Riverside café 只有名稱線索 | Discord 出現含來源的地點卡。App 的 Map 和 Import log 找得到同一個候選、兩筆來源及每位成員的反應。Ben 從 Add place 選定地址後保留原來源。另以解析失敗的貼文測一次 Re-analyze，重送只產生同一份工作結果 |
+| **② Alex 選大稻埕，讓 AI 預覽下午的安排**。12、1、17、9 | 先給 Day 2 留 13:15–17:30 空檔，備妥已分享、可辨識的候選。Discord 摘要列 Decided／Undecided 及方向投票。以 `sum2/poll2/dadaocheng` 識別大稻埕選項 | 在 App 的 AI Chat 選 Dadaocheng，讀回只改 Day 2 下午的待審預覽，原版與投票數維持原值。Keep original 後空檔仍在。從同一基準重跑並 Apply，再看 Trip 時段及兩站的 Transport。另從空行程測一次 Generate，Apply 後才有 v1 |
+| **③ 第三天晚出發，兩組仍能會合**。5、6、20、21 | 還原下方 v1，Mia 在 Discord 說「第三天十一點出發，跳過中正紀念堂」。兩組已約好 16:00 在 Taipei Main Station 會合 | 手機顯示 v1→待審差異，兩個入口都能 Keep original。Alex 按 Apply 後顯示 v2、0/4，Mia 再 Confirm 才是 1/4。中正紀念堂回到候選，兩組的成員及會合站保留，第 1、2 天逐欄相同。Save & finish 可取消，完成後暫停收集。重開 App 仍可從 Manage 匯出 v2 的日曆 |
 
-**情境 ② 的請求。** `vote_option` 記錄成員在 Discord 對方向的意見。按 AI Chat 的 Gion 按鈕會提出以下 `POST /api/v1/trips/osaka/commands`。三個方向先存在 `SavedSummary.poll`，整理時使用的訊息可從摘要筆記追溯。若成員直接從 App 詢問空檔，伺服器也可回傳附選項的 `clarify`。A 送 `answer`、該次 `jobId` 與 `optionId` 取得預覽。每個 POST 範例另帶一次操作的 `Idempotency-Key`。
+**情境 ② 的請求。** `vote_option` 記錄成員在 Discord 對方向的意見。按 AI Chat 的 Dadaocheng 按鈕會提出以下 `POST /api/v1/trips/taipei/commands`。三個方向先存在 `SavedSummary.poll`，整理時使用的訊息可從摘要筆記追溯。若成員直接從 App 詢問空檔，伺服器也可回傳附選項的 `clarify`。A 送 `answer`、該次 `jobId` 與 `optionId` 取得預覽。每個 POST 範例另帶一次操作的 `Idempotency-Key`。
 
 ```json
 {
   "kind":"plan","base":{"planVersion":1,"memoryRevision":4},
-  "request":{"kind":"revise","instruction":"請把祇園散步排進第二天下午",
-    "context":{"date":"2026-11-21","window":{"start":"2026-11-21T13:15:00+09:00","end":"2026-11-21T17:30:00+09:00"},
-      "selectedOption":{"summaryId":"sum2","pollId":"poll2","optionId":"gion"}}}
+  "request":{"kind":"revise","instruction":"請把大稻埕散步排進第二天下午",
+    "context":{"date":"2026-11-21","window":{"start":"2026-11-21T13:15:00+08:00","end":"2026-11-21T17:30:00+08:00"},
+      "selectedOption":{"summaryId":"sum2","pollId":"poll2","optionId":"dadaocheng"}}}
 }
 ```
 
-**情境 ②、③ 的共同起點。** A 用下方 JSON 模擬 `GET /api/v1/trips/osaka`，B–D 用同一份 `TripView` 建測資。每次測試都還原 v1。測試「先從 App 詢問」時清空 `summaries`，保留同一批來源與候選，確認 AI 仍能給出有依據的方向。範例座標僅供畫面測試，真實分享需可回查原文，交通時間用實際查詢結果。
+**情境 ②、③ 的共同起點。** A 用下方 JSON 模擬 `GET /api/v1/trips/taipei`，B–D 用同一份 `TripView` 建測資。每次測試都還原 v1。測試「先從 App 詢問」時清空 `summaries`，保留同一批來源與候選，確認 AI 仍能給出有依據的方向。範例座標僅供畫面測試，真實分享需可回查原文，交通時間用實際查詢結果。
 
 <details>
 <summary>展開可直接載入的 TripView 測資</summary>
 
 ```json
 {
-  "trip":{"id":"osaka","name":"Kansai Fall Trip","channelId":"ch1","channelName":"kansai-trip","timezone":"Asia/Tokyo","firstDate":"2026-11-20","lastDate":"2026-11-22","creatorId":"mia","details":{"cities":["Osaka","Kyoto"],"stay":"Namba hotel","flights":null,"pace":["Relaxed","Less walking"]}},
+  "trip":{"id":"taipei","name":"Taipei Fall Trip","channelId":"ch1","channelName":"taipei-trip","timezone":"Asia/Taipei","firstDate":"2026-11-20","lastDate":"2026-11-22","creatorId":"mia","details":{"cities":["Taipei","New Taipei"],"stay":"Ximending hotel","flights":null,"pace":["Relaxed","Less walking"]}},
   "members":[{"id":"mia","name":"Mia"},{"id":"alex","name":"Alex"},{"id":"ben","name":"Ben"},{"id":"yuki","name":"Yuki"}],
   "collection":"active","epoch":1,"scope":{"mode":"from_now"},
   "memory":{"revision":4,"preferences":[],
-    "summaries":[{"id":"sum2","range":{"mode":"from_here","messageId":"ky1"},"firstAt":"2026-11-19T18:05:00+09:00","lastAt":"2026-11-19T18:06:00+09:00","messageCount":2,
-      "notes":[{"id":"n1","state":"decided","text":"Lunch at Nishiki Market.","sourceIds":["ky1"]},{"id":"n2","state":"undecided","text":"Day 2 afternoon is open until 17:30.","sourceIds":["ky1","ky2"]}],
-      "poll":{"id":"poll2","question":"How should we spend the afternoon?","options":[{"id":"arashiyama","label":"Arashiyama","voterIds":["ben"]},{"id":"gion","label":"Gion · Old-town stroll","voterIds":["mia","alex"]},{"id":"rest","label":"Keep time free","voterIds":[]}]}}],
+    "summaries":[{"id":"sum2","range":{"mode":"from_here","messageId":"ky1"},"firstAt":"2026-11-19T18:05:00+08:00","lastAt":"2026-11-19T18:06:00+08:00","messageCount":2,
+      "notes":[{"id":"n1","state":"decided","text":"Lunch at Tamsui Old Street.","sourceIds":["ky1"]},{"id":"n2","state":"undecided","text":"Day 2 afternoon is open until 17:30.","sourceIds":["ky1","ky2"]}],
+      "poll":{"id":"poll2","question":"How should we spend the afternoon?","options":[{"id":"wharf","label":"Fisherman's Wharf","voterIds":["ben"]},{"id":"dadaocheng","label":"Dadaocheng · Old-town stroll","voterIds":["mia","alex"]},{"id":"rest","label":"Keep time free","voterIds":[]}]}}],
     "sources":[
-      {"id":"m0","origin":"discord","authorId":"mia","text":"How about this for Day 2 lunch?","url":null,"at":"2026-11-19T17:58:00+09:00","sharedPost":{"url":"https://www.instagram.com/kyoto.eats/","platform":"Instagram Reel","author":"@kyoto.eats","thumbnailUrl":null}},
-      {"id":"m1","origin":"discord","authorId":"mia","text":"Nishiki Market on Day 2, Osaka Castle on Day 3.","url":null,"at":"2026-11-19T18:00:00+09:00"},
-      {"id":"m2","origin":"discord","authorId":"ben","text":"Start at Namba Station on Day 1. After lunch in Shinsekai on Day 3, Mia and Yuki visit Umeda Sky Building, Alex and Ben visit Tsutenkaku. Meet at Namba Station at 16:00.","url":null,"at":"2026-11-19T18:01:00+09:00"},
-      {"id":"ky1","origin":"discord","authorId":"alex","text":"After lunch at Nishiki Market, we have 13:15–17:30 free. We could visit Yasaka Shrine and walk along Hanamikoji in Gion.","url":null,"at":"2026-11-19T18:05:00+09:00"},
-      {"id":"ky2","origin":"discord","authorId":"ben","text":"Or visit Arashiyama Bamboo Grove, or simply leave the afternoon free.","url":null,"at":"2026-11-19T18:06:00+09:00"}
+      {"id":"m0","origin":"discord","authorId":"mia","text":"How about this for Day 2 lunch?","url":null,"at":"2026-11-19T17:58:00+08:00","sharedPost":{"url":"https://www.instagram.com/taipei.eats/","platform":"Instagram Reel","author":"@taipei.eats","thumbnailUrl":null}},
+      {"id":"m1","origin":"discord","authorId":"mia","text":"Tamsui Old Street on Day 2, Chiang Kai-shek Memorial Hall on Day 3.","url":null,"at":"2026-11-19T18:00:00+08:00"},
+      {"id":"m2","origin":"discord","authorId":"ben","text":"Start at Taipei Main Station on Day 1. After lunch in Ximending on Day 3, Mia and Yuki visit Taipei 101 Observatory, Alex and Ben visit Longshan Temple. Meet at Taipei Main Station at 16:00.","url":null,"at":"2026-11-19T18:01:00+08:00"},
+      {"id":"ky1","origin":"discord","authorId":"alex","text":"After lunch at Tamsui Old Street, we have 13:15–17:30 free. We could visit Bopiliao Historic Block and walk along Dihua Street in Dadaocheng.","url":null,"at":"2026-11-19T18:05:00+08:00"},
+      {"id":"ky2","origin":"discord","authorId":"ben","text":"Or visit Fisherman's Wharf, or simply leave the afternoon free.","url":null,"at":"2026-11-19T18:06:00+08:00"}
     ],
     "candidates":[
-      {"id":"castle","label":"Osaka Castle","state":"resolved","place":{"id":"place-castle","name":"Osaka Castle","coordinates":null},"choices":[],"sourceIds":["m1"],"votes":[]},
-      {"id":"lunch","label":"Shinsekai · Lunch","state":"resolved","place":{"id":"place-lunch","name":"Shinsekai · Lunch","coordinates":null},"choices":[],"sourceIds":["m2"],"votes":[]},
-      {"id":"namba","label":"Namba Station","state":"resolved","place":{"id":"place-namba","name":"Namba Station","coordinates":null},"choices":[],"sourceIds":["m2"],"votes":[]},
-      {"id":"umeda","label":"Umeda Sky Building","state":"resolved","place":{"id":"place-umeda","name":"Umeda Sky Building","coordinates":null},"choices":[],"sourceIds":["m2"],"votes":[]},
-      {"id":"tsuten","label":"Tsutenkaku","state":"resolved","place":{"id":"place-tsuten","name":"Tsutenkaku","coordinates":null},"choices":[],"sourceIds":["m2"],"votes":[]},
-      {"id":"nishiki","label":"Nishiki Market","state":"resolved","place":{"id":"place-nishiki","name":"Nishiki Market","city":"Kyoto","coordinates":{"lat":35.005,"lng":135.765}},"choices":[],"sourceIds":["m0","m1","ky1"],"votes":[]},
-      {"id":"yasaka","label":"Yasaka Shrine","state":"resolved","place":{"id":"place-yasaka","name":"Yasaka Shrine","city":"Kyoto","coordinates":{"lat":35.004,"lng":135.778}},"choices":[],"sourceIds":["ky1"],"votes":[]},
-      {"id":"hanamikoji","label":"Hanamikoji","state":"resolved","place":{"id":"place-hanamikoji","name":"Hanamikoji","city":"Kyoto","coordinates":{"lat":35.002,"lng":135.775}},"choices":[],"sourceIds":["ky1"],"votes":[]},
-      {"id":"bamboo","label":"Arashiyama Bamboo Grove","state":"resolved","place":{"id":"place-bamboo","name":"Arashiyama Bamboo Grove","city":"Kyoto","coordinates":null},"choices":[],"sourceIds":["ky2"],"votes":[]}
+      {"id":"memorial","label":"Chiang Kai-shek Memorial Hall","state":"resolved","place":{"id":"ChIJTamiuZ2pQjQRsmnfkkID6UM","name":"Chiang Kai-shek Memorial Hall","city":"Taipei","address":"Zhongzheng District, Taipei City, Taiwan 100","coordinates":{"lat":25.035502,"lng":121.5201832}},"choices":[],"sourceIds":["m1"],"votes":[]},
+      {"id":"lunch","label":"Ximending · Lunch","state":"resolved","place":{"id":"ChIJQXy1aAmpQjQR7UZhdHZCnLE","name":"Ay-Chung Flour-Rice Noodle","city":"Taipei","address":"No. 8-1, Emei St, Wanhua District, Taipei City, Taiwan 108","coordinates":{"lat":25.0432921,"lng":121.5077098}},"choices":[],"sourceIds":["m2"],"votes":[]},
+      {"id":"station","label":"Taipei Main Station","state":"resolved","place":{"id":"ChIJcYy0Y3KpQjQRXiW_s2lGln8","name":"Taipei Main Station","city":"Taipei","address":"Zhongzheng District, Taipei City, Taiwan 100","coordinates":{"lat":25.0474428,"lng":121.5170955}},"choices":[],"sourceIds":["m2"],"votes":[]},
+      {"id":"taipei101","label":"Taipei 101 Observatory","state":"resolved","place":{"id":"ChIJSTLZ6barQjQRMdkCqrP3CNU","name":"Taipei 101 Observatory","city":"Taipei","address":"Section 5, Xinyi Rd, Xinyi District, Taipei City, Taiwan 110","coordinates":{"lat":25.0336752,"lng":121.5648831}},"choices":[],"sourceIds":["m2"],"votes":[]},
+      {"id":"longshan","label":"Longshan Temple","state":"resolved","place":{"id":"ChIJCd7n16ipQjQRihzEWF4z6Pg","name":"Longshan Temple","city":"Taipei","address":"No. 211, Guangzhou St, Wanhua District, Taipei City, Taiwan 108","coordinates":{"lat":25.0373106,"lng":121.4998654}},"choices":[],"sourceIds":["m2"],"votes":[]},
+      {"id":"tamsui","label":"Tamsui Old Street","state":"resolved","place":{"id":"ChIJkf3MYFilQjQRxSE-z1AbDKQ","name":"Tamsui Old Street","city":"New Taipei","address":"Zhongzheng Rd, Tamsui District, New Taipei City, Taiwan 251","coordinates":{"lat":25.168927,"lng":121.4440921}},"choices":[],"sourceIds":["m0","m1","ky1"],"votes":[]},
+      {"id":"bopiliao","label":"Bopiliao Historic Block","state":"resolved","place":{"id":"ChIJ3bYX0KipQjQR6Q_UrbthM_8","name":"Bopiliao Historic Block","city":"Taipei","address":"Kangding Rd, Wanhua District, Taipei City, Taiwan 108","coordinates":{"lat":25.036838,"lng":121.5021648}},"choices":[],"sourceIds":["ky1"],"votes":[]},
+      {"id":"dihua","label":"Dihua Street","state":"resolved","place":{"id":"ChIJeXELiROpQjQR1REJMdOO8Xo","name":"Dihua Street","city":"Taipei","address":"Section 1, Dihua St, Datong District, Taipei City, Taiwan 103","coordinates":{"lat":25.0551019,"lng":121.509983}},"choices":[],"sourceIds":["ky1"],"votes":[]},
+      {"id":"wharf","label":"Fisherman's Wharf","state":"resolved","place":{"id":"ChIJY0IVMS6lQjQRoEDkhKz2QTI","name":"Fisherman's Wharf","city":"New Taipei","address":"Guanhai Rd, Tamsui District, New Taipei City, Taiwan 251","coordinates":{"lat":25.1830092,"lng":121.4121084}},"choices":[],"sourceIds":["ky2"],"votes":[]}
     ]
   },
   "accepted":{"version":1,"confirmedBy":[],"itinerary":{"days":[
-    {"date":"2026-11-20","departAt":"2026-11-20T10:00:00+09:00","stops":[{"id":"s1","candidateId":"namba","start":"2026-11-20T10:00:00+09:00","end":"2026-11-20T10:15:00+09:00","sourceIds":["m2"]}],"legs":[],"split":null},
-    {"date":"2026-11-21","departAt":"2026-11-21T12:00:00+09:00","stops":[{"id":"s2","candidateId":"nishiki","start":"2026-11-21T12:00:00+09:00","end":"2026-11-21T13:15:00+09:00","sourceIds":["m0","m1"]}],"legs":[],"split":null},
-    {"date":"2026-11-22","departAt":"2026-11-22T08:30:00+09:00",
+    {"date":"2026-11-20","departAt":"2026-11-20T10:00:00+08:00","stops":[{"id":"s1","candidateId":"station","start":"2026-11-20T10:00:00+08:00","end":"2026-11-20T10:15:00+08:00","sourceIds":["m2"]}],"legs":[],"split":null},
+    {"date":"2026-11-21","departAt":"2026-11-21T12:00:00+08:00","stops":[{"id":"s2","candidateId":"tamsui","start":"2026-11-21T12:00:00+08:00","end":"2026-11-21T13:15:00+08:00","sourceIds":["m0","m1"]}],"legs":[],"split":null},
+    {"date":"2026-11-22","departAt":"2026-11-22T08:30:00+08:00",
      "stops":[
-       {"id":"sCastle","candidateId":"castle","start":"2026-11-22T09:30:00+09:00","end":"2026-11-22T11:30:00+09:00","sourceIds":["m1"]},
-       {"id":"sLunch","candidateId":"lunch","start":"2026-11-22T12:15:00+09:00","end":"2026-11-22T12:45:00+09:00","sourceIds":["m2"]},
-       {"id":"sMeet","candidateId":"namba","start":"2026-11-22T16:00:00+09:00","end":"2026-11-22T16:15:00+09:00","sourceIds":["m2"]}
+       {"id":"sMemorial","candidateId":"memorial","start":"2026-11-22T09:30:00+08:00","end":"2026-11-22T11:30:00+08:00","sourceIds":["m1"]},
+       {"id":"sLunch","candidateId":"lunch","start":"2026-11-22T12:15:00+08:00","end":"2026-11-22T12:45:00+08:00","sourceIds":["m2"]},
+       {"id":"sMeet","candidateId":"station","start":"2026-11-22T16:00:00+08:00","end":"2026-11-22T16:15:00+08:00","sourceIds":["m2"]}
      ],
-     "legs":[{"fromStopId":"sCastle","toStopId":"sLunch","mode":"transit","minutes":null}],
+     "legs":[{"fromStopId":"sMemorial","toStopId":"sLunch","mode":"transit","minutes":null}],
      "split":{"afterStopId":"sLunch","meetingStopId":"sMeet","branches":[
-       {"memberIds":["mia","yuki"],"stops":[{"id":"sUmeda","candidateId":"umeda","start":"2026-11-22T13:25:00+09:00","end":"2026-11-22T14:30:00+09:00","sourceIds":["m2"]}],"legs":[{"fromStopId":"sLunch","toStopId":"sUmeda","mode":"transit","minutes":null},{"fromStopId":"sUmeda","toStopId":"sMeet","mode":"transit","minutes":null}]},
-       {"memberIds":["alex","ben"],"stops":[{"id":"sTsuten","candidateId":"tsuten","start":"2026-11-22T13:00:00+09:00","end":"2026-11-22T14:00:00+09:00","sourceIds":["m2"]}],"legs":[{"fromStopId":"sLunch","toStopId":"sTsuten","mode":"transit","minutes":null},{"fromStopId":"sTsuten","toStopId":"sMeet","mode":"transit","minutes":null}]}
+       {"memberIds":["mia","yuki"],"stops":[{"id":"s101","candidateId":"taipei101","start":"2026-11-22T13:25:00+08:00","end":"2026-11-22T14:30:00+08:00","sourceIds":["m2"]}],"legs":[{"fromStopId":"sLunch","toStopId":"s101","mode":"transit","minutes":null},{"fromStopId":"s101","toStopId":"sMeet","mode":"transit","minutes":null}]},
+       {"memberIds":["alex","ben"],"stops":[{"id":"sLongshan","candidateId":"longshan","start":"2026-11-22T13:00:00+08:00","end":"2026-11-22T14:00:00+08:00","sourceIds":["m2"]}],"legs":[{"fromStopId":"sLunch","toStopId":"sLongshan","mode":"transit","minutes":null},{"fromStopId":"sLongshan","toStopId":"sMeet","mode":"transit","minutes":null}]}
      ]}
     }
   ]}},
@@ -372,13 +372,13 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 </details>
 
-**用同一筆提案測版本。** 完整流程中，B 把 Mia 的修改請求記為新來源 `m3`，先回傳 `202 {"jobId":"j7"}`。背景工作由 D 經 OpenRouter 規劃模型產生下面的 `DraftResult`，驗證格式與 ID，驗算預覽的站點、交通與分組（流程 B）。本機預覽以種子資料直接提供 `p7`，也可用 `plan/manual` 送出同樣的 `retime_day` 與 `remove_stop` 取得等價提案；設定規劃模型後，同一句話可走 `plan/revise`。App 輪詢 `GET /api/v1/trips/osaka/jobs/j7` 得到 `proposalId=p7`，再讀 `GET /api/v1/trips/osaka/proposals/p7`。按 Apply 送 `{"kind":"decide","proposalId":"p7","action":"apply"}`，另一次 Confirm 送 `{"kind":"confirm","planVersion":2}`。
+**用同一筆提案測版本。** 完整流程中，B 把 Mia 的修改請求記為新來源 `m3`，先回傳 `202 {"jobId":"j7"}`。背景工作由 D 經 OpenRouter 規劃模型產生下面的 `DraftResult`，驗證格式與 ID，驗算預覽的站點、交通與分組（流程 B）。本機預覽以種子資料直接提供 `p7`，也可用 `plan/manual` 送出同樣的 `retime_day` 與 `remove_stop` 取得等價提案；設定規劃模型後，同一句話可走 `plan/revise`。App 輪詢 `GET /api/v1/trips/taipei/jobs/j7` 得到 `proposalId=p7`，再讀 `GET /api/v1/trips/taipei/proposals/p7`。按 Apply 送 `{"kind":"decide","proposalId":"p7","action":"apply"}`，另一次 Confirm 送 `{"kind":"confirm","planVersion":2}`。
 
 ```json
 {
   "kind":"patch","changes":[
-    {"kind":"retime_day","date":"2026-11-22","departAt":"2026-11-22T11:00:00+09:00"},
-    {"kind":"remove_stop","stopId":"sCastle"}
+    {"kind":"retime_day","date":"2026-11-22","departAt":"2026-11-22T11:00:00+08:00"},
+    {"kind":"remove_stop","stopId":"sMemorial"}
   ],
   "sourceIds":["m3"],"warnings":[]
 }
@@ -411,7 +411,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 |---|---|---|
 | A1 手機入口 | **T1** 四個分頁、測資 client → **T2** 登入、SecureStore、簽署與真機連結 | 未登入點 p7，授權後回 p7；取消能再試，無權時看到 403 |
 | A2 地圖與記憶 | **T1** 依固定快照做 Map、Manage、Import log 與地點詳情 → **T2** 驗證補正後重試、跨頁加入行程及雙機同步 | 兩筆分享只有一個圖釘，仍可追兩個來源；加入指定日期須先預覽 |
-| A3 AI Chat 與 Trip | **T1** 時間軸、分組與差異畫面 → **T2** 串接非同步提案、重試、409 與前景刷新 | 選祇園時票數與 v1 不動；按 Apply 才讀到 v2 |
+| A3 AI Chat 與 Trip | **T1** 時間軸、分組與差異畫面 → **T2** 串接非同步提案、重試、409 與前景刷新 | 選大稻埕時票數與 v1 不動；按 Apply 才讀到 v2 |
 | B0 工程與部署 | **T2** 擁有 workspace、持久化、遷移與部署。可獨立交 **T0** 按 §4 抽固定測資，交 **T1** 重跑乾淨安裝 | 服務重啟後仍讀到同版資料；重跑 migration 成功 |
 | B1 身分與工作 | **T2** 主責 OAuth、頻道授權、工作佇列與去重。若需改 v1 契約才能完成交易，由 **T3** 裁決 | 一次性 code 只能使用一次；同 key 回原結果，無權不能讀取旅程 |
 | B2 Discord | **T1** 用假的 TripPort 重播七種卡片 → **T2** 核對真實點擊者、授權範圍及事件重送 | 同一 interaction 重播一次只算一票，原卡能反映手機端的 Apply |
@@ -455,13 +455,13 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 - **範圍。** 擁有 `apps/mobile/src/features/{map,memory,manage}/`。完成 #2、7、8、10 與共用地點卡 #15 的內容。以同一個 `candidateId` 串圖釘、來源、反應和備註。Manage 顯示成員與頻道，提供邀請與日曆分享。
 - **串接。** 先對 `TripView` 與 A1 client 替身開發，再接 B1、C2。四種反應、筆記及補地點用 `edit_memory`，另行重試解析用 `retry_import`。選 Day 2 時送 `plan/manual` 的 `add_stop`，導到 A3 的提案預覽。從 Manage 帶登入憑證匯出指定版 `.ics`。
-- **交付 A1、C2。** 兩筆錦市場分享只畫一個圖釘，可開到兩筆來源。Ben 補 Riverside café 後仍看得到原分享；重試失敗的貼文有進度或失敗原因。用第二位成員核對反應同步。
+- **交付 A1、C2。** 兩筆淡水老街分享只畫一個圖釘，可開到兩筆來源。Ben 補 Riverside café 後仍看得到原分享；重試失敗的貼文有進度或失敗原因。用第二位成員核對反應同步。
 
 #### A3　AI Chat、Trip、路線與提案
 
 - **範圍。** 擁有 `apps/mobile/src/features/{chat,trip}/`，含 #1、3、5、6、9、17 與 #14、16 內容。實作左側時間軸、分組／會合、候選區、交通比較、來源與差異。地圖或 Discord 的指定提案連結都進同一份預覽。
 - **串接。** `plan` 或 `answer` 取得 `jobId`，輪詢後用 `proposalId` 讀提案。分開處理 Discord 方向票、直接選擇 AI 的澄清選項，以及引用已存摘要選項；Edit 傳 `replacesProposalId`。按 Use、Apply、Keep original、Confirm 各走第 2 節對應操作。
-- **交付 A1、D1、D2。** 用有投票／無投票兩種起點測祇園預覽。按 Keep original 保留 v1，按 Apply 才出現 v2 與 0/4；Mia 確認後為 1/4。過期提案收到 409 時重新載入，Day 3 仍顯示兩組在 16:00 會合。
+- **交付 A1、D1、D2。** 用有投票／無投票兩種起點測大稻埕預覽。按 Keep original 保留 v1，按 Apply 才出現 v2 與 0/4；Mia 確認後為 1/4。過期提案收到 409 時重新載入，Day 3 仍顯示兩組在 16:00 會合。
 
 ### B 負責共用工程、API 與 Discord
 
@@ -494,14 +494,14 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 #### C2　Memory、匯入、投票與補正
 
 - **範圍。** 擁有 `apps/server/src/memory/`，含候選、來源關聯、摘要、成員反應及 revision 的 migration。用 C1 替身與 B1 提供的原文／epoch，實作 `ingest`、`snapshot`、`edit`、`summarize`。只處理獲准資料，寫入前以同一交易再次確認 epoch 與人工修正。
-- **交付 A2、B2、D1。** 錦市場只留一個候選、兩個可追溯來源。Riverside café 可從 Needs details 補地點；重試失敗來源只執行一個工作且不覆蓋人工答案。產生帶來源的 Decided／Undecided 摘要和方向票，驗證投票與版本一致。B1 提供的匯入狀態必須出現在 App 快照；回報測試中的去重、誤辨與虛構地點數。
+- **交付 A2、B2、D1。** 淡水老街只留一個候選、兩個可追溯來源。Riverside café 可從 Needs details 補地點；重試失敗來源只執行一個工作且不覆蓋人工答案。產生帶來源的 Decided／Undecided 摘要和方向票，驗證投票與版本一致。B1 提供的匯入狀態必須出現在 App 快照；回報測試中的去重、誤辨與虛構地點數。
 
 ### D 負責規劃、交通與版本
 
 #### D1　Planner、路線與局部修改
 
 - **範圍。** 擁有 `apps/server/src/{planner,routes}/`。讀 `GenerationInput`，使用 C1 的模型介面（OpenRouter 規劃模型）及 C2 的同版記憶。首案回 `drafted`，修改回 `patch`，缺資訊回 `clarify`。驗證模型輸出的欄位和來源 ID，檢查時窗、已知營業時間、分組與會合。
-- **交付 A3、D2。** 分別以有摘要及無摘要的測資安排 Day 2 13:15–17:30。使用者選祇園後才產生可審預覽，保留窗外行程與票數。Day 3 的 patch 將出發改成 11:00、移除大阪城、保留 16:00 會合。比較同路段的交通，未知票價回 null、無方案回空陣列；Use 的 optionId 綁版本、路段與出發時間。至少留一筆真實模型與路線服務的驗收紀錄。
+- **交付 A3、D2。** 分別以有摘要及無摘要的測資安排 Day 2 13:15–17:30。使用者選大稻埕後才產生可審預覽，保留窗外行程與票數。Day 3 的 patch 將出發改成 11:00、移除中正紀念堂、保留 16:00 會合。比較同路段的交通，未知票價回 null、無方案回空陣列；Use 的 optionId 綁版本、路段與出發時間。至少留一筆真實模型與路線服務的驗收紀錄。
 
 #### D2　Review、版本與日曆
 
@@ -515,7 +515,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | 要證明的事 | 獨立還原後的操作與交件證據 |
 |---|---|
 | 來源可追、錯誤可修 | 兩則分享同地點，兩支手機與卡片顯示同一候選；補正 Riverside、重試失敗匯入，再測暫停後回來的舊工作。記錄候選、來源、job 與 epoch |
-| 人能決定 AI 建議 | 從已投票或尚無投票的狀態選祇園，先拒絕，再重跑並接受。記錄窗外行程、票數、接受版與提案的前後差異 |
+| 人能決定 AI 建議 | 從已投票或尚無投票的狀態選大稻埕，先拒絕，再重跑並接受。記錄窗外行程、票數、接受版與提案的前後差異 |
 | 跨端修改能保存 | 兩人競爭 Apply、重送、Confirm／Unconfirm、Save & finish，再關 App、重啟後端、匯出日曆。核對 v2、分組集合、確認名單與停止收集 |
 | 別人能重現 | 每次記下 commit、build、裝置、輸入、預期、實際及限制。A 交英文實拍 MP4，B 交可乾淨安裝的 ZIP／英文 README，C、D 交英文 PDF。三者引用同一版 |
 
@@ -526,7 +526,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | 起手 | **B0／T2** 工作區、共用 fixture、交易入口；**A1／T1** 四分頁與測資 client；**C1／T1** 單一供應商 adapter 與重播資料 | 以 §4 快照啟動手機畫面；確認 B0 能在新測試 DB 重跑 migration，才交給需要寫入的卡 |
 | 後端狀態 | **B1／T2** 身分、工作與去重；**D2／T2** 版本交易；**C2／T2** 記憶與 epoch。先以替身隔離開發 | B1 和 D2 以同一筆交易驗證重送；B1 和 C2 驗證暫停後仍在途的工作不能落盤。B0 整合、持久磁碟與固定網域準備好後接真服務 |
 | App 與 Discord 接線 | **A1／T2** 登入與簽署；**B2** 先 T1 卡片、再 T2 真實互動；**D1／T2** 規劃與路線。C1 的真服務／憑證接線在首個空槽由 T2 完成 | 驗證手機可直接回 p7；把真實訊息、來源 ID、模型產生的提案一路查回原卡 |
-| 完成三情境 | **A2** 地圖與記憶；**A3** AI Chat 與 Trip；**Q1** 先以 T1 準備黑箱案例，整合時由獨立 T2 驗證跨端行為 | 逐一還原 §4，驗分享去重、祇園預覽與跨端核准。其餘空槽回修能重現的缺陷；交件前以同一版重跑 |
+| 完成三情境 | **A2** 地圖與記憶；**A3** AI Chat 與 Trip；**Q1** 先以 T1 準備黑箱案例，整合時由獨立 T2 驗證跨端行為 | 逐一還原 §4，驗分享去重、大稻埕預覽與跨端核准。其餘空槽回修能重現的缺陷；交件前以同一版重跑 |
 
 階段按依賴釋出工作，每個 worker 完成即可補位。為配合 11/26 實機安裝與 11/27 分享驗收，A1 的登入在 B1 登入入口可用時優先接手，A2 的唯讀地圖與 B2 的地點卡也可提早接測資。共用 lockfile、伺服器啟動入口由 B0 維護；手機路由與 manifest 由 A1 維護。各卡可在同一台機器用獨立 worktree。需要改 v1 契約時把失敗案例交給主對話，和受影響的卡一起更新型別、文件與測資。
 
@@ -549,12 +549,12 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | **11/25** | Codex 協調者按 A／B／C／D 模組跑通同一份 v1 測資。使用者確認團隊可用的 iOS 簽署帳號與測試機 UDID，提供 Discord 測試頻道、網域和持久磁碟權限；Codex 讓 C、D 各跑通一次實際模型或地圖服務，Q1 先寫預期結果 |
 | **11/26** | Codex 完成 A 的 Android APK、已登記 iPhone 的 ad hoc 安裝連結。使用者在兩支真機以行動網路從 Discord 開啟指定旅程並記錄結果。尚未安裝時顯示安裝引導，安裝後再點原連結。B 在部署主機重啟服務後仍讀得到資料 |
 | **11/27** | 跑情境①。Codex 串接 B 的收集範圍、C 的真實分享與地點補正、A 的 Map／Trip memory。使用者在兩部手機驗收來源、投票與重複分享，Q1 核對證據 |
-| **11/28** | 跑情境②。從已授權摘要或 App 的 AI Chat 取得祇園方向提案。Codex 依 D 模組驗證指定時段與交通，使用者在 A 的實機畫面示範 Keep original 和 Apply 的不同結果 |
+| **11/28** | 跑情境②。從已授權摘要或 App 的 AI Chat 取得大稻埕方向提案。Codex 依 D 模組驗證指定時段與交通，使用者在 A 的實機畫面示範 Keep original 和 Apply 的不同結果 |
 | **11/29** | 跑情境③。使用者安排兩位已同意參與測試的實際成員完成跨端修改、確認、Save & finish、重開及匯出日曆；他們參與測試而非分攤開發。Q1 核對 §4 的重試與 409 案例 |
 | **11/30** | 使用者邀請沒看過設計且自願參與的朋友，先只讀英文 User Flows，再自行走上述 2–3 個情境。記下哪一步需要提示、完成時間、手機型號、測試版號與實際結果，交 Q1 核對 |
 | **12/01–02** | 12/01 由 Codex 在乾淨環境按英文 README 本機啟動，使用者安排實際受測者用釋出的測試版走一遍並提供證據。Q1 獨立核對，協調者凍結同一版本完成錄影、報告及 ZIP，12/02 由使用者提交 |
 
-**11/29 進度。** 上表的 11/25–11/28 目標，在程式上已大致到位：手機畫面、Discord 登入與深層連結、後端的登入、旅程、收集、記憶、規劃、路線、七種 Discord 卡片與閘道、部署設定都已寫好，並在 `npm test` 以重播資料與假服務驗證。仍沒有達成的是需要真服務與真機的部分：11/26 的簽署安裝與行動網路驗證只有 `eas.json` 與 `deploy/` 設定，建置與真機結果需使用者回報；11/27 的真實分享與地點補正、11/28 的祇園規劃，要在使用者提供 OpenRouter、Google 與 Discord 憑證後，用真服務跑過並記錄。剩餘工作的優先序：用真服務與真機跑通情境 ①–③、每趟成本實測、手動 `split`，最後才是 Manage 的進階操作。
+**11/29 進度。** 上表的 11/25–11/28 目標，在程式上已大致到位：手機畫面、Discord 登入與深層連結、後端的登入、旅程、收集、記憶、規劃、路線、七種 Discord 卡片與閘道、部署設定都已寫好，並在 `npm test` 以重播資料與假服務驗證。仍沒有達成的是需要真服務與真機的部分：11/26 的簽署安裝與行動網路驗證只有 `eas.json` 與 `deploy/` 設定，建置與真機結果需使用者回報；11/27 的真實分享與地點補正、11/28 的大稻埕規劃，要在使用者提供 OpenRouter、Google 與 Discord 憑證後，用真服務跑過並記錄。剩餘工作的優先序：用真服務與真機跑通情境 ①–③、每趟成本實測、手動 `split`，最後才是 Manage 的進階操作。
 
 **若整合落後。** 先保住「分享能追來源、AI 可預覽與拒絕、兩端同版且逐人確認」三段操作。畫板 4 的上方時間帶可留作 A/B 比較，Manage 的進階管理操作依前述範圍排在核心驗收後。排程變動由 Codex 協調者記下受影響的 M2 情境、目前可操作部分及替代展示，Q1 核對對應證據。展示真實服務的步驟與合成測資要在報告標明。
 

@@ -14,7 +14,7 @@ import { storeProposal } from '../apps/server/src/review/service.js'
 
 const apply = { kind: 'decide', proposalId: 'p7', action: 'apply' } as const
 const reject = { ...apply, action: 'reject' } as const
-const demo = 'osaka'
+const demo = 'taipei'
 
 // Run the same client that sends requests from the phone against Fastify's HTTP entry point.
 function transport(app: FastifyInstance): typeof fetch {
@@ -76,7 +76,7 @@ function addSecondProposal(db: DatabaseSync) {
 
 test('a trip and its calendar are visible only with a current demo session', async t => {
   const { app, db, alex, mia, expired } = start(t)
-  assert.equal((await app.inject({ url: '/api/v1/trips/osaka' })).statusCode, 401)
+  assert.equal((await app.inject({ url: '/api/v1/trips/taipei' })).statusCode, 401)
   await assert.rejects(expired.calendar(demo, 1), apiError(401))
   assert.equal((await alex.me()).id, 'alex')
   assert.equal((await mia.me()).id, 'mia')
@@ -86,7 +86,7 @@ test('a trip and its calendar are visible only with a current demo session', asy
   saveTrip(db, another)
   // Trips are no longer limited to the demo: Alex sees only the ones he belongs to.
   assert.deepEqual((await alex.trips()).map(trip => trip.id), [demo])
-  assert.deepEqual((await mia.trips()).map(trip => trip.id), [demo, 'other'])
+  assert.deepEqual((await mia.trips()).map(trip => trip.id), ['other', demo])
   await assert.rejects(alex.view('other'), apiError(403))
   await assert.rejects(alex.proposal('other', 'p7'), apiError(403))
   await assert.rejects(alex.view('missing'), apiError(404))
@@ -100,7 +100,7 @@ test('a trip and its calendar are visible only with a current demo session', asy
 
 test('writing requires an operation key and only the session owner can make the change', async t => {
   const { app, alexToken, alex } = start(t)
-  const url = '/api/v1/trips/osaka/commands'
+  const url = '/api/v1/trips/taipei/commands'
   const headers = { authorization: 'Bearer ' + alexToken }
   const missing = await app.inject({ method: 'POST', url, headers, payload: apply })
   assert.equal(missing.statusCode, 422)
@@ -132,11 +132,11 @@ test('review preserves both groups, exports the requested version and restores d
     const [day1, day2, day3] = proposal.preview.days
     const before = original.itinerary.days[2]
     assert.deepEqual([day1, day2], original.itinerary.days.slice(0, 2))
-    assert.equal(day3.departAt, '2026-11-22T11:00:00+09:00')
-    assert.deepEqual(day3.stops, before.stops.filter(stop => stop.id !== 'sCastle'))
+    assert.equal(day3.departAt, '2026-11-22T11:00:00+08:00')
+    assert.deepEqual(day3.stops, before.stops.filter(stop => stop.id !== 'sMemorial'))
     assert.deepEqual(day3.split, before.split)
-    assert.equal(day3.stops.find(stop => stop.id === day3.split?.meetingStopId)?.start, '2026-11-22T16:00:00+09:00')
-    assert.ok(before.stops.some(stop => stop.id === 'sCastle'))
+    assert.equal(day3.stops.find(stop => stop.id === day3.split?.meetingStopId)?.start, '2026-11-22T16:00:00+08:00')
+    assert.ok(before.stops.some(stop => stop.id === 'sMemorial'))
     assert.deepEqual((await alex.view(demo)).accepted, original)
 
     const applied = await alex.command(demo, apply, 'alex-apply')
@@ -156,11 +156,11 @@ test('review preserves both groups, exports the requested version and restores d
 
     const v1 = await mia.calendar(demo, 1)
     const v2 = await mia.calendar(demo, 2)
-    assert.match(v1, /SUMMARY:Osaka Castle\r\n/)
-    assert.doesNotMatch(v2, /SUMMARY:Osaka Castle/)
-    assert.match(v2, /SUMMARY:Umeda Sky Building\r\n/)
-    assert.match(v2, /SUMMARY:Tsutenkaku\r\n/)
-    assert.match(v2, /DTSTART:20261122T070000Z\r\n/)
+    assert.match(v1, /SUMMARY:Chiang Kai-shek Memorial Hall\r\n/)
+    assert.doesNotMatch(v2, /SUMMARY:Chiang Kai-shek Memorial Hall/)
+    assert.match(v2, /SUMMARY:Taipei 101 Observatory\r\n/)
+    assert.match(v2, /SUMMARY:Longshan Temple\r\n/)
+    assert.match(v2, /DTSTART:20261122T080000Z\r\n/)
     await assert.rejects(mia.calendar(demo, 3), apiError(404))
 
     await close()
@@ -168,7 +168,7 @@ test('review preserves both groups, exports the requested version and restores d
     assert.deepEqual(await reopened.alex.view(demo), confirmed)
     assert.deepEqual(await reopened.alex.command(demo, apply, 'alex-apply'), applied)
     assert.equal((await reopened.mia.proposal(demo, 'p7')).status, 'accepted')
-    assert.match(await reopened.mia.calendar(demo, 1), /SUMMARY:Osaka Castle/)
+    assert.match(await reopened.mia.calendar(demo, 1), /SUMMARY:Chiang Kai-shek Memorial Hall/)
     await reopened.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -189,12 +189,12 @@ test('Keep original closes the proposal and leaves the current version intact', 
 test('a vote, a candidate note and a direction vote leave a pending proposal reviewable', async t => {
   const { alex, mia } = start(t)
   const vote = await mia.command(demo, {
-    kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'vote', candidateId: 'castle', value: 'heart' },
+    kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'vote', candidateId: 'memorial', value: 'heart' },
   }, 'mia-heart')
   assert.equal(vote.memory.revision, 4)
-  assert.deepEqual(vote.memory.candidates.find(candidate => candidate.id === 'castle')?.votes, [{ memberId: 'mia', value: 'heart' }])
+  assert.deepEqual(vote.memory.candidates.find(candidate => candidate.id === 'memorial')?.votes, [{ memberId: 'mia', value: 'heart' }])
   const note = await mia.command(demo, {
-    kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'set_candidate_note', candidateId: 'castle', text: 'Morning' },
+    kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'set_candidate_note', candidateId: 'memorial', text: 'Morning' },
   }, 'mia-note')
   assert.equal(note.memory.revision, 4)
   const poll = await mia.command(demo, {
@@ -209,7 +209,7 @@ test('a vote, a candidate note and a direction vote leave a pending proposal rev
 test('a planning-relevant memory change makes a proposal from the previous revision ineligible for Apply', async t => {
   const { alex, mia } = start(t)
   const excluded = await mia.command(demo, {
-    kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'exclude', candidateId: 'bamboo' },
+    kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'exclude', candidateId: 'wharf' },
   }, 'mia-exclude')
   assert.equal(excluded.memory.revision, 5)
   assert.deepEqual(excluded.pending, [])
@@ -233,8 +233,8 @@ test('repeating an existing poll selection keeps the pending proposal reviewable
   const before = await mia.view(demo)
   const after = await mia.command(demo, {
     kind: 'edit_memory', memoryRevision: before.memory.revision,
-    edit: { kind: 'vote_option', summaryId: 'sum2', pollId: 'poll2', optionId: 'gion' },
-  }, 'mia-reselect-gion')
+    edit: { kind: 'vote_option', summaryId: 'sum2', pollId: 'poll2', optionId: 'dadaocheng' },
+  }, 'mia-reselect-dadaocheng')
   assert.deepEqual(after, before)
   assert.equal((await alex.proposal(demo, 'p7')).status, 'pending')
   assert.equal((await alex.command(demo, apply, 'alex-apply-unchanged')).accepted?.version, 2)

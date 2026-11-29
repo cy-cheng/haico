@@ -94,7 +94,7 @@ test('a callback with another state, no login waiting or a repeated use is ignor
   const server = fakeServer(now, new Map())
   const deps = { store, http: server.http, now: () => now }
   assert.equal((await finishLogin(deps, 'waymark://auth/callback?state=' + 'c'.repeat(32) + '&code=x')).kind, 'ignored')
-  assert.equal((await finishLogin(deps, 'waymark://trips/osaka')).kind, 'ignored')
+  assert.equal((await finishLogin(deps, 'waymark://trips/taipei')).kind, 'ignored')
 
   let state = ''
   const login: LoginDeps = { ...deps, entropy, settleMs: 0, sleep: async () => undefined,
@@ -122,11 +122,11 @@ test('a callback for a different state does not use up the waiting login', async
 test('closing the browser drops the verifier and state; the saved destination stays for a retry', async () => {
   const now = Date.now()
   const store = memoryStore()
-  await savePendingLink(store, 'waymark://trips/osaka/proposals/p7')
+  await savePendingLink(store, 'waymark://trips/taipei/proposals/p7')
   const deps: LoginDeps = { store, entropy, now: () => now, settleMs: 0, sleep: async () => undefined, openAuth: async () => ({ type: 'cancel' }) }
   assert.deepEqual(await beginLogin(deps, 'https://waymark.example'), { kind: 'cancelled' })
   assert.equal(await loadPendingLogin(store, now), null)
-  assert.equal(await loadPendingLink(store), 'waymark://trips/osaka/proposals/p7')
+  assert.equal(await loadPendingLink(store), 'waymark://trips/taipei/proposals/p7')
   await clearPendingLink(store)
   assert.equal(await loadPendingLink(store), null)
 })

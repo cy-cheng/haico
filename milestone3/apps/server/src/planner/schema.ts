@@ -103,7 +103,7 @@ export function readOutput(raw: unknown): Reader<ModelOutput> {
   }
   const instant = (value: unknown, where: string): string | undefined => {
     if (validInstant(value)) return value
-    errors.push(`${where} must be an ISO 8601 time with a UTC offset, such as 2026-11-21T14:00:00+09:00.`)
+    errors.push(`${where} must be an ISO 8601 time with a UTC offset, such as 2026-11-21T14:00:00+08:00.`)
     return undefined
   }
   const list = (value: unknown, where: string): string[] => {

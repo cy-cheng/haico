@@ -404,7 +404,7 @@ export function buildVenueModal(tripId: Id, candidate: Candidate): CardModal {
     custom_id: id('clarify', 'find', tripId, candidate.id), title: 'Add place',
     components: [{ type: 1, components: [{
       type: 4, custom_id: venueField, label: 'Place name or address', style: 1, required: true, min_length: 2, max_length: 100,
-      placeholder: 'Osaka Kitahama', ...(guess ? { value: clip(guess, 100) } : {}),
+      placeholder: 'Taipei Ximending', ...(guess ? { value: clip(guess, 100) } : {}),
     }] }],
   }
 }
@@ -415,7 +415,7 @@ export function buildEditModal(tripId: Id, proposalId: Id): CardModal {
     custom_id: id('generate', 'revise', tripId, proposalId), title: 'Edit plan',
     components: [{ type: 1, components: [{
       type: 4, custom_id: instructionField, label: 'What should change?', style: 2, required: true, min_length: 3, max_length: 1000,
-      placeholder: 'Start Day 3 at 11:00 and skip Osaka Castle',
+      placeholder: 'Start Day 3 at 11:00 and skip Chiang Kai-shek Memorial Hall',
     }] }],
   }
 }

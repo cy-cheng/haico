@@ -11,7 +11,7 @@ import type { ReviewMessage } from './review-cards.js'
 export const appOrigin = 'https://waymark.example.test'
 export const channelId = '700000000000000001'
 export const guildId = '800000000000000001'
-export const tripId = 'kyoto'
+export const tripId = 'taipei'
 export const mia = { memberId: 'mia' }
 export const alex = { memberId: 'alex' }
 export const ben = { memberId: 'ben' }
@@ -22,17 +22,17 @@ export const snowflake = () => String(++counter)
 
 export function demoView(overrides: Partial<TripView> = {}): TripView {
   return {
-    trip: { id: tripId, name: 'Kyoto in November', channelId, timezone: 'Asia/Tokyo', firstDate: '2026-11-20', lastDate: '2026-11-22' },
+    trip: { id: tripId, name: 'New Taipei in November', channelId, timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-22' },
     members: [{ id: 'mia', name: 'Mia' }, { id: 'alex', name: 'Alex' }, { id: 'ben', name: 'Ben' }, { id: 'yuki', name: 'Yuki' }],
     collection: 'inactive', epoch: 0, scope: null,
     memory: {
       revision: 4,
       candidates: [
         {
-          id: 'nishiki', label: 'Nishiki Market', state: 'resolved', sourceIds: ['m1'], choices: [],
-          place: { id: 'pl-nishiki', name: 'Nishiki Market', coordinates: { lat: 35.0050, lng: 135.7647 }, city: 'Kyoto', address: 'Nakagyo' },
+          id: 'tamsui', label: 'Tamsui Old Street', state: 'resolved', sourceIds: ['m1'], choices: [],
+          place: { id: 'pl-tamsui', name: 'Tamsui Old Street', coordinates: { lat: 25.1689, lng: 121.4441 }, city: 'New Taipei', address: 'Tamsui' },
           votes: [{ memberId: 'mia', value: 'heart' }, { memberId: 'alex', value: 'check' }], tags: ['Food', 'District'],
-          description: 'A narrow lane packed with tamagoyaki and pickles.',
+          description: 'A narrow lane packed with iron eggs and fish ball soup.',
         },
         { id: 'riverside', label: 'Riverside café', state: 'unresolved', place: null, choices: [], sourceIds: ['m2'], votes: [] },
       ],
@@ -41,18 +41,18 @@ export function demoView(overrides: Partial<TripView> = {}): TripView {
         {
           id: 'm1', authorId: 'mia', text: 'How about this for Day 2 lunch? https://www.instagram.com/reel/C9x2kQ', at: '2026-11-18T11:14:00Z',
           url: `https://discord.com/channels/${guildId}/${channelId}/600000000000000001`, origin: 'discord',
-          sharedPost: { url: 'https://www.instagram.com/reel/C9x2kQ', platform: 'Instagram Reel', author: 'kyoto.eats', thumbnailUrl: 'https://img.example.test/t.jpg' },
+          sharedPost: { url: 'https://www.instagram.com/reel/C9x2kQ', platform: 'Instagram Reel', author: 'taipei.eats', thumbnailUrl: 'https://img.example.test/t.jpg' },
         },
         { id: 'm2', authorId: 'ben', text: 'This riverside cafe looks lovely. Saving it!', at: '2026-11-17T09:00:00Z', url: null, origin: 'discord' },
       ],
       summaries: [{
         id: 's1', range: { mode: 'from_reply', messageId: 'm1' }, firstAt: '2026-11-18T11:02:00Z', lastAt: '2026-11-18T11:40:00Z', messageCount: 23,
         notes: [
-          { id: 'n1', state: 'decided', text: 'Day 2 lunch at Nishiki Market', sourceIds: ['m1'] },
-          { id: 'n2', state: 'undecided', text: 'Afternoon: Gion or Arashiyama?', sourceIds: [] },
+          { id: 'n1', state: 'decided', text: 'Day 2 lunch at Tamsui Old Street', sourceIds: ['m1'] },
+          { id: 'n2', state: 'undecided', text: 'Afternoon: Dadaocheng or Fisherman\'s Wharf?', sourceIds: [] },
         ],
         poll: { id: 'poll1', question: 'Day 2 afternoon', options: [
-          { id: 'gion', label: 'Stroll in Gion', voterIds: ['alex'] }, { id: 'arashi', label: 'Arashiyama bamboo', voterIds: [] },
+          { id: 'dadaocheng', label: 'Stroll in Dadaocheng', voterIds: ['alex'] }, { id: 'wharf', label: 'Fisherman\'s Wharf', voterIds: [] },
         ] },
       }],
     },
@@ -61,8 +61,8 @@ export function demoView(overrides: Partial<TripView> = {}): TripView {
 }
 
 export const places: Place[] = [
-  { id: 'pl-kamo', name: 'Kamogawa Riverside Café', coordinates: { lat: 35.01, lng: 135.77 }, city: 'Kyoto', address: 'Kamogawa' },
-  { id: 'pl-nakano', name: 'Nakanoshima Riverside', coordinates: { lat: 34.69, lng: 135.5 }, city: 'Osaka' },
+  { id: 'pl-dadaocheng', name: 'Danshui Riverside Café', coordinates: { lat: 25.1670, lng: 121.4425 }, city: 'New Taipei', address: 'Danshui' },
+  { id: 'pl-riverside', name: 'Dadaocheng Riverside', coordinates: { lat: 25.0565, lng: 121.5085 }, city: 'Taipei' },
 ]
 
 export function fakeTrips(initial: TripView) {

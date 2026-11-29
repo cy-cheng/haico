@@ -8,16 +8,16 @@ const inside = (point: { x: number; y: number }) => point.x >= frame.insets.left
   && point.y >= frame.insets.top - 1e-6 && point.y <= frame.height - frame.insets.bottom + 1e-6
 
 test('project keeps north up and every point inside the inner box', () => {
-  const kyoto = { lat: 35.0116, lng: 135.7681 }
-  const osaka = { lat: 34.6937, lng: 135.5023 }
-  const [k, o] = project([kyoto, osaka], frame)
-  assert.ok(k.y < o.y, 'Kyoto is drawn above Osaka')
-  assert.ok(k.x > o.x, 'Kyoto is drawn east of Osaka')
-  assert.ok(inside(k) && inside(o))
+  const tamsui = { lat: 25.1689, lng: 121.4441 }
+  const taipei = { lat: 25.0478, lng: 121.5170 }
+  const [t, p] = project([tamsui, taipei], frame)
+  assert.ok(t.y < p.y, 'Tamsui is drawn above Taipei')
+  assert.ok(t.x < p.x, 'Tamsui is drawn west of Taipei')
+  assert.ok(inside(t) && inside(p))
 })
 
 test('project centres a single point', () => {
-  const [only] = project([{ lat: 34.69, lng: 135.5 }], frame)
+  const [only] = project([{ lat: 25.05, lng: 121.52 }], frame)
   assert.deepEqual(only, { x: 195, y: 300 })
 })
 
@@ -39,14 +39,14 @@ test('spread leaves well separated pins where they are', () => {
 
 test('city labels sit beyond each city, away from the other city', () => {
   const labels = cityLabels([
-    { x: 250, y: 100, city: 'Kyoto' }, { x: 270, y: 140, city: 'Kyoto' },
-    { x: 120, y: 420, city: 'Osaka' }, { x: 140, y: 480, city: 'Osaka' },
+    { x: 250, y: 100, city: 'New Taipei' }, { x: 270, y: 140, city: 'New Taipei' },
+    { x: 120, y: 420, city: 'Taipei' }, { x: 140, y: 480, city: 'Taipei' },
   ], frame)
-  const kyoto = labels.find((label) => label.text === 'Kyoto')!
-  const osaka = labels.find((label) => label.text === 'Osaka')!
-  assert.ok(kyoto.y < 100)
-  assert.ok(osaka.y > 480)
-  assert.deepEqual(cityLabels([{ x: 1, y: 1, city: 'Osaka' }], frame), [])
+  const newTaipei = labels.find((label) => label.text === 'New Taipei')!
+  const taipei = labels.find((label) => label.text === 'Taipei')!
+  assert.ok(newTaipei.y < 100)
+  assert.ok(taipei.y > 480)
+  assert.deepEqual(cityLabels([{ x: 1, y: 1, city: 'Taipei' }], frame), [])
 })
 
 test('line helpers measure a segment and step back from its end', () => {

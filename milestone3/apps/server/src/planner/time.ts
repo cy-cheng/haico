@@ -12,7 +12,7 @@ export function localClock(iso: string, timezone: string): string {
   return ['hour', 'minute'].map(key => parts.find(part => part.type === key)?.value).join(':')
 }
 
-// "+09:00" for a trip-local date, taken at noon so a daylight-saving change at midnight cannot confuse it.
+// "+08:00" for a trip-local date, taken at noon so a daylight-saving change at midnight cannot confuse it.
 export function offsetFor(date: string, timezone: string): string {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, timeZoneName: 'longOffset' })
     .formatToParts(new Date(date + 'T12:00:00Z'))

@@ -110,7 +110,7 @@ export function listTrips(db: DatabaseSync, memberId: string): TripInfo[] {
 }
 
 export function isDemoTrip(db: DatabaseSync): boolean {
-  return Boolean(db.prepare('SELECT 1 FROM demo_seeds WHERE trip_id = ?').get('osaka'))
+  return Boolean(db.prepare('SELECT 1 FROM demo_seeds WHERE trip_id = ?').get('taipei'))
 }
 
 export function seedDemo(db: DatabaseSync): boolean {

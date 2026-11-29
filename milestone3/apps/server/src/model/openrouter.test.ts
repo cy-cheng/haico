@@ -6,8 +6,8 @@ import {
 } from './index.js'
 import type { ProviderAttempt, Validator } from './index.js'
 import {
-  fixtureModels, nishikiExtraction, openAiTranscript, openRouterFixtureModels, openRouterInvalidMentions,
-  openRouterNishikiExtraction, openRouterNoCost, openRouterRateLimited, openRouterRefusal, openRouterReply,
+  fixtureModels, tamsuiExtraction, openAiTranscript, openRouterFixtureModels, openRouterInvalidMentions,
+  openRouterTamsuiExtraction, openRouterNoCost, openRouterRateLimited, openRouterRefusal, openRouterReply,
   openRouterRepairedMentions, openRouterTranscript, replayFetch, replayOpenRouter, waveSample,
 } from './fixtures.js'
 
@@ -22,7 +22,7 @@ const schema = {
   additionalProperties: false,
 }
 const input = { task: 'extract' as const, instruction: 'Extract places with source IDs.',
-  text: 'm1 and ky1 mention Nishiki Market.', jsonSchema: schema }
+  text: 'm1 and ky1 mention Tamsui Old Street.', jsonSchema: schema }
 
 type Mentions = { mentions: { label: string; sourceIds: string[] }[] }
 const validateMentions: Validator<Mentions> = output => {
@@ -32,7 +32,7 @@ const validateMentions: Validator<Mentions> = output => {
     Array.isArray(mention.sourceIds) ? [] : [`mentions[${index}].sourceIds must be an array`])
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: output as Mentions }
 }
-const nishiki = { mentions: [{ label: 'Nishiki Market', city: 'Kyoto', sourceIds: ['m1', 'ky1'] }] }
+const tamsui = { mentions: [{ label: 'Tamsui Old Street', city: 'New Taipei', sourceIds: ['m1', 'ky1'] }] }
 
 function adapter(...steps: Parameters<typeof replayFetch>) {
   const requests: { url: string; init: RequestInit; body: Record<string, unknown> }[] = []
@@ -49,8 +49,8 @@ function adapter(...steps: Parameters<typeof replayFetch>) {
 }
 
 test('OpenRouter sends strict json_schema with require_parameters and reads usage and cost', async () => {
-  const { model, requests, attempts } = adapter(openRouterNishikiExtraction)
-  assert.deepEqual(await model.generate({ ...input, images: ['https://example.test/n.webp', 'data:image/jpeg;base64,/9j/'] }), nishiki)
+  const { model, requests, attempts } = adapter(openRouterTamsuiExtraction)
+  assert.deepEqual(await model.generate({ ...input, images: ['https://example.test/n.webp', 'data:image/jpeg;base64,/9j/'] }), tamsui)
 
   const [{ url, init, body }] = requests
   assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions')
@@ -91,7 +91,7 @@ test('OpenRouter uses the planning model for draft and revise', async () => {
 })
 
 test('OpenRouter maps refusals, truncation, in-body errors, bad bodies and HTTP errors to ProviderError', async () => {
-  const ok = openRouterReply('m', nishiki)
+  const ok = openRouterReply('m', tamsui)
   const choice = ok.choices[0]
   const { model, attempts } = adapter(
     openRouterRefusal,
@@ -125,16 +125,16 @@ test('OpenRouter reports transport failures and timeouts without leaking details
 })
 
 test('generateValidated returns valid output without extra calls', async () => {
-  const { model, requests } = adapter(openRouterNishikiExtraction)
+  const { model, requests } = adapter(openRouterTamsuiExtraction)
   const result = await generateValidated({ model, input, validate: validateMentions })
-  assert.deepEqual(result, { value: nishiki, repairs: 0, retries: 0 })
+  assert.deepEqual(result, { value: tamsui, repairs: 0, retries: 0 })
   assert.equal(requests.length, 1)
 })
 
 test('generateValidated makes one repair call that carries the validation errors', async () => {
   const { model, requests, attempts } = adapter(openRouterInvalidMentions, openRouterRepairedMentions)
   const result = await generateValidated({ model, input, validate: validateMentions })
-  assert.deepEqual(result, { value: nishiki, repairs: 1, retries: 0 })
+  assert.deepEqual(result, { value: tamsui, repairs: 1, retries: 0 })
   assert.equal(requests.length, 2)
   const repairText = JSON.stringify(requests[1].body.messages)
   assert.ok(repairText.includes(input.text))
@@ -147,7 +147,7 @@ test('generateValidated makes one repair call that carries the validation errors
 })
 
 test('generateValidated stops after a second validation failure or unparseable output', async () => {
-  const first = adapter(openRouterInvalidMentions, openRouterInvalidMentions, openRouterNishikiExtraction)
+  const first = adapter(openRouterInvalidMentions, openRouterInvalidMentions, openRouterTamsuiExtraction)
   await assert.rejects(generateValidated({ model: first.model, input, validate: validateMentions }),
     { code: 'UPSTREAM_UNAVAILABLE', reason: 'invalid_response', provider: 'openrouter' })
   assert.equal(first.requests.length, 2)
@@ -161,12 +161,12 @@ test('generateValidated stops after a second validation failure or unparseable o
 test('generateValidated retries a transient failure once, then gives up', async () => {
   const delays: number[] = []
   const sleep = async (ms: number) => { delays.push(ms) }
-  const recovered = adapter(openRouterRateLimited, openRouterNishikiExtraction)
+  const recovered = adapter(openRouterRateLimited, openRouterTamsuiExtraction)
   assert.deepEqual(await generateValidated({ model: recovered.model, input, validate: validateMentions, sleep }),
-    { value: nishiki, repairs: 0, retries: 1 })
+    { value: tamsui, repairs: 0, retries: 1 })
   assert.deepEqual(delays, [1000])
 
-  const exhausted = adapter(openRouterRateLimited, replayOpenRouter({ error: { message: 'down' } }, 503), openRouterNishikiExtraction)
+  const exhausted = adapter(openRouterRateLimited, replayOpenRouter({ error: { message: 'down' } }, 503), openRouterTamsuiExtraction)
   await assert.rejects(generateValidated({ model: exhausted.model, input, validate: validateMentions, sleep }),
     { code: 'UPSTREAM_UNAVAILABLE', reason: 'http', httpStatus: 503 })
   assert.equal(exhausted.requests.length, 2)
@@ -178,7 +178,7 @@ test('generateValidated retries a transient failure once, then gives up', async 
 
 test('generateValidated does not retry refusals, client errors or incomplete output', async () => {
   for (const step of [openRouterRefusal, replayOpenRouter({ error: { code: 401, message: 'bad key' } }, 401)]) {
-    const { model, requests } = adapter(step, openRouterNishikiExtraction)
+    const { model, requests } = adapter(step, openRouterTamsuiExtraction)
     await assert.rejects(generateValidated({ model, input, validate: validateMentions, retryDelayMs: 0 }),
       { code: 'UPSTREAM_UNAVAILABLE' })
     assert.equal(requests.length, 1)
@@ -190,20 +190,20 @@ test('generateValidated allows one repair and one retry, never more than three c
   const result = await generateValidated({ model, input, validate: validateMentions, retryDelayMs: 0 })
   assert.deepEqual([result.repairs, result.retries, requests.length], [1, 1, 3])
 
-  const capped = adapter(openRouterRateLimited, openRouterRateLimited, openRouterNishikiExtraction)
+  const capped = adapter(openRouterRateLimited, openRouterRateLimited, openRouterTamsuiExtraction)
   await assert.rejects(generateValidated({ model: capped.model, input, validate: validateMentions, retryDelayMs: 0 }),
     { reason: 'http', httpStatus: 429 })
   assert.equal(capped.requests.length, 2)
 })
 
 test('generateValidated works with the Anthropic adapter too', async () => {
-  const replay = replayFetch(nishikiExtraction)
+  const replay = replayFetch(tamsuiExtraction)
   const model = createAnthropicModel({ models: fixtureModels, fetch: replay })
   assert.equal((await generateValidated({ model, input, validate: validateMentions, provider: 'anthropic' })).repairs, 0)
 })
 
 test('sumAttempts adds tokens and reported costs and flags attempts with unknown cost', async () => {
-  const { model, attempts } = adapter(openRouterNishikiExtraction, openRouterNoCost, openRouterRateLimited)
+  const { model, attempts } = adapter(openRouterTamsuiExtraction, openRouterNoCost, openRouterRateLimited)
   await model.generate(input)
   await model.generate(input)
   await assert.rejects(model.generate(input))
@@ -222,11 +222,11 @@ test('transcription defaults to OpenRouter, reports cost and still works against
 
   const openrouter = createWhisperTranscription({ model: 'fixture/stt-model', observe, fetch: wrap(replayFetch(openRouterTranscript)) })
   assert.deepEqual(await openrouter.transcribe({ sourceId: 'm1', audio: waveSample() }),
-    { sourceId: 'm1', text: '錦市場でお昼を食べよう。' })
+    { sourceId: 'm1', text: '我們去淡水老街吃午餐吧。' })
   assert.deepEqual(attempts[0].usage, { audioSeconds: 2, inputTokens: 83, outputTokens: 30, costUsd: 0.000508 })
 
   const openai = createWhisperTranscription({ model: 'whisper-1', url: OPENAI_TRANSCRIPTIONS_URL,
     fetch: wrap(replayFetch(openAiTranscript)) })
-  assert.equal((await openai.transcribe({ sourceId: 'm1', audio: waveSample() })).text, '錦市場でお昼を食べよう。')
+  assert.equal((await openai.transcribe({ sourceId: 'm1', audio: waveSample() })).text, '我們去淡水老街吃午餐吧。')
   assert.deepEqual(urls, ['https://openrouter.ai/api/v1/audio/transcriptions', 'https://api.openai.com/v1/audio/transcriptions'])
 })

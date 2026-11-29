@@ -83,7 +83,7 @@ export type CityLabel = { text: string; x: number; y: number }
 
 /**
  * One label per city, placed just beyond its pins on the side away from the other cities (as in Map.dc.html,
- * where Kyoto sits above its pins and Osaka below). Only drawn when the pins span two or more cities.
+ * where New Taipei sits above its pins and Taipei below). Only drawn when the pins span two or more cities.
  */
 export function cityLabels(points: readonly (Point & { city?: string | null })[], frame: Frame, gap = 28): CityLabel[] {
   const groups = new Map<string, Point[]>()

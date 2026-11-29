@@ -19,7 +19,7 @@ try {
     seedReviewDemo(db)
     return true
   })
-  console.log(seeded ? 'Kansai Fall Trip demo available.' : 'A trip already uses the demo ID or channel. Use --fresh for a separate database.')
+  console.log(seeded ? 'Taipei Fall Trip demo available.' : 'A trip already uses the demo ID or channel. Use --fresh for a separate database.')
   console.log('Database:', path)
 } finally {
   db.close()

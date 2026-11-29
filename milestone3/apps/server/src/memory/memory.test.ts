@@ -9,14 +9,14 @@ import { openRouterFixtureModels, openRouterRefusal, openRouterTranscript, repla
 import { createOpenRouterModel } from '../model/openrouter.js'
 import { createWhisperTranscription } from '../model/whisper.js'
 import { createGooglePlaces } from '../places/index.js'
-import { nishikiSearch, riversideSearch } from '../places/fixtures.js'
+import { tamsuiSearch, riversideSearch } from '../places/fixtures.js'
 import { applyMemoryEdit } from './edit.js'
 import { createMemoryService, type MemoryAdapters } from './index.js'
 import { extraction, groundPick, noMentions, summaryReply } from './fixtures.js'
 import { recordEpoch } from './scope.js'
 import { readAttempts, recordProviderAttempts, tripUsage, usageMigration } from '../usage/index.js'
 
-const tripId = 'kansai'
+const tripId = 'taipei'
 const tokens = new Map([
   ['t-mia', { memberId: 'mia', expiresAt: Date.now() + 3_600_000 }],
   ['t-ben', { memberId: 'ben', expiresAt: Date.now() + 3_600_000 }],
@@ -24,7 +24,7 @@ const tokens = new Map([
 
 function emptyTrip(): TripView {
   return {
-    trip: { id: tripId, name: 'Kansai Fall Trip', channelId: 'ch1', timezone: 'Asia/Tokyo', firstDate: '2026-11-20', lastDate: '2026-11-22', creatorId: 'mia' },
+    trip: { id: tripId, name: 'Taipei Fall Trip', channelId: 'ch1', timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-22', creatorId: 'mia' },
     members: [{ id: 'mia', name: 'Mia' }, { id: 'ben', name: 'Ben' }, { id: 'alex', name: 'Alex' }],
     collection: 'inactive', epoch: 0, scope: null,
     memory: { revision: 0, summaries: [], candidates: [], preferences: [], sources: [] }, accepted: null, pending: [],
@@ -79,7 +79,7 @@ function message(author: string, text: string, extra: Partial<Source> = {}, medi
   return { source: { id, authorId: author, text, url: `https://discord.com/channels/1/2/${id}`, at: new Date(Date.now() + 60_000).toISOString(), origin: 'discord' as const, ...extra }, media }
 }
 
-const reel = { url: 'https://www.instagram.com/reel/nishiki/', platform: 'Instagram Reel', author: '@kyoto.eats', thumbnailUrl: null }
+const reel = { url: 'https://www.instagram.com/reel/tamsui/', platform: 'Instagram Reel', author: '@taipei.eats', thumbnailUrl: null }
 const collect = { kind: 'collect', scope: { mode: 'from_now' } }
 
 async function importOne(ctx: ReturnType<typeof setup>, m: ReturnType<typeof message>) {
@@ -89,14 +89,14 @@ async function importOne(ctx: ReturnType<typeof setup>, m: ReturnType<typeof mes
   return ref.jobId
 }
 
-test('Nishiki shared by Mia and again by Ben ends up as one candidate with two sources', async t => {
-  const first = message('mia', 'Lunch at Nishiki Market tomorrow? ' + reel.url, { sharedPost: reel }, [{ kind: 'link', url: reel.url }])
-  const second = message('ben', '錦市場に行きたい')
-  const third = message('mia', 'Nishiki Market again, so good')
+test('Tamsui shared by Mia and again by Ben ends up as one candidate with two sources', async t => {
+  const first = message('mia', 'Lunch at Tamsui Old Street tomorrow? ' + reel.url, { sharedPost: reel }, [{ kind: 'link', url: reel.url }])
+  const second = message('ben', '我想去淡水老街')
+  const third = message('mia', 'Tamsui Old Street again, so good')
   const ctx = setup(t, {
-    chat: [extraction(first.source.id, 'Nishiki Market', 'Kyoto'), groundPick('place-nishiki'),
-      extraction(second.source.id, '錦市場', 'Kyoto'), groundPick('place-nishiki'), extraction(third.source.id, 'Nishiki Market')],
-    places: [nishikiSearch, nishikiSearch],
+    chat: [extraction(first.source.id, 'Tamsui Old Street', 'New Taipei'), groundPick('ChIJkf3MYFilQjQRxSE-z1AbDKQ'),
+      extraction(second.source.id, '淡水老街', 'New Taipei'), groundPick('ChIJkf3MYFilQjQRxSE-z1AbDKQ'), extraction(third.source.id, 'Tamsui Old Street')],
+    places: [tamsuiSearch, tamsuiSearch],
   })
   assert.equal(await ctx.memory.ingestMessage(tripId, first), null, 'nothing is collected before collection is on')
   await ctx.run('mia', collect, 'collect-1')
@@ -104,7 +104,7 @@ test('Nishiki shared by Mia and again by Ben ends up as one candidate with two s
   const job = await importOne(ctx, first)
   let view = ctx.view()
   assert.equal(view.memory.candidates.length, 1)
-  assert.deepEqual(view.memory.candidates[0].place, { id: 'place-nishiki', name: 'Nishiki Market', city: 'Kyoto', address: 'Nakagyo Ward, Kyoto, Japan', coordinates: { lat: 35.005, lng: 135.765 } })
+  assert.deepEqual(view.memory.candidates[0].place, { id: 'ChIJkf3MYFilQjQRxSE-z1AbDKQ', name: 'Tamsui Old Street', city: 'New Taipei', address: 'Tamsui District, New Taipei, Taiwan', coordinates: { lat: 25.1689, lng: 121.4441 } })
   assert.equal(view.memory.candidates[0].state, 'resolved')
   assert.deepEqual(view.memory.sources[0].importState, { status: 'imported', jobId: job })
   assert.deepEqual(await ctx.server.trips.job({ memberId: 'mia' }, tripId, job), { id: job, status: 'succeeded', result: { kind: 'memory', revision: 1 } })
@@ -117,7 +117,7 @@ test('Nishiki shared by Mia and again by Ben ends up as one candidate with two s
   assert.equal(view.memory.revision, 1, 'attaching another source changes nothing a plan could use')
   // The model only saw Places results: the ground request lists exactly what Places returned.
   const ground = JSON.parse(String((ctx.calls.chat[1].messages as { content: { text: string }[] }[])[1].content[0].text))
-  assert.deepEqual(ground.results.map((r: { placeId: string }) => r.placeId), ['place-nishiki'])
+  assert.deepEqual(ground.results.map((r: { placeId: string }) => r.placeId), ['ChIJkf3MYFilQjQRxSE-z1AbDKQ'])
   // third message matched the known candidate by name: no search and no ground call (the replay has no step for them).
   assert.equal(ctx.calls.chat.length, 5)
 
@@ -138,18 +138,18 @@ test('a place with a vague name becomes needs-details and a member resolves it f
   let view = ctx.view()
   const candidate = view.memory.candidates[0]
   assert.equal(candidate.state, 'unresolved')
-  assert.deepEqual(candidate.choices.map(place => place.id), ['place-riverside-kyoto', 'place-riverside-osaka'])
+  assert.deepEqual(candidate.choices.map(place => place.id), ['place-riverside-newtaipei', 'place-riverside-taipei'])
   assert.deepEqual(view.memory.sources[0].importState, { status: 'needs_details', jobId: job })
   assert.equal(ctx.calls.chat.length, 1, 'two identically named results are not sent to the model to guess between')
 
   await assert.rejects(ctx.run('ben', { kind: 'edit_memory', memoryRevision: 1, edit: { kind: 'resolve', candidateId: candidate.id, placeId: 'made-up' } }, 'bad'),
     { status: 422, code: 'INVALID_INPUT' })
-  await assert.rejects(ctx.run('ben', { kind: 'edit_memory', memoryRevision: 0, edit: { kind: 'resolve', candidateId: candidate.id, placeId: 'place-riverside-kyoto' } }, 'old'),
+  await assert.rejects(ctx.run('ben', { kind: 'edit_memory', memoryRevision: 0, edit: { kind: 'resolve', candidateId: candidate.id, placeId: 'place-riverside-newtaipei' } }, 'old'),
     { status: 409, code: 'STALE_BASE' })
-  view = await ctx.run('ben', { kind: 'edit_memory', memoryRevision: 1, edit: { kind: 'resolve', candidateId: candidate.id, placeId: 'place-riverside-kyoto' } }, 'resolve')
+  view = await ctx.run('ben', { kind: 'edit_memory', memoryRevision: 1, edit: { kind: 'resolve', candidateId: candidate.id, placeId: 'place-riverside-newtaipei' } }, 'resolve')
   assert.equal(view.memory.candidates[0].id, candidate.id)
   assert.equal(view.memory.candidates[0].state, 'resolved')
-  assert.equal(view.memory.candidates[0].place?.id, 'place-riverside-kyoto')
+  assert.equal(view.memory.candidates[0].place?.id, 'place-riverside-newtaipei')
   assert.deepEqual(view.memory.candidates[0].sourceIds, [share.source.id])
   assert.equal(view.memory.sources[0].importState?.status, 'imported')
   assert.equal(view.memory.revision, 2)
@@ -157,7 +157,7 @@ test('a place with a vague name becomes needs-details and a member resolves it f
 
 test('a failed import can be retried once, and only while it is failed', async t => {
   const share = message('ben', 'Riverside café looks nice')
-  const ctx = setup(t, { chat: [openRouterRefusal, extraction(share.source.id, 'Nishiki Market'), groundPick('place-nishiki')], places: [nishikiSearch] })
+  const ctx = setup(t, { chat: [openRouterRefusal, extraction(share.source.id, 'Tamsui Old Street'), groundPick('ChIJkf3MYFilQjQRxSE-z1AbDKQ')], places: [tamsuiSearch] })
   await ctx.run('mia', collect, 'collect-1')
   const first = await importOne(ctx, share)
   assert.deepEqual((await ctx.server.trips.job({ memberId: 'mia' }, tripId, first)), {
@@ -189,8 +189,8 @@ test('a failed import can be retried once, and only while it is failed', async t
 })
 
 test('an import interrupted by a restart is failed with a reason and Re-analyze works again', async t => {
-  const share = message('ben', 'Nishiki Market tomorrow')
-  const ctx = setup(t, { chat: [extraction(share.source.id, 'Nishiki Market'), groundPick('place-nishiki')], places: [nishikiSearch] })
+  const share = message('ben', 'Tamsui Old Street tomorrow')
+  const ctx = setup(t, { chat: [extraction(share.source.id, 'Tamsui Old Street'), groundPick('ChIJkf3MYFilQjQRxSE-z1AbDKQ')], places: [tamsuiSearch] })
   await ctx.run('mia', collect, 'c1')
   const ref = await ctx.memory.ingestMessage(tripId, share)
   assert.ok(ref)
@@ -210,7 +210,7 @@ test('an import interrupted by a restart is failed with a reason and Re-analyze 
 })
 
 test('an import that times out is failed with a reason and can be re-analyzed', async t => {
-  const share = message('ben', 'Nishiki Market tomorrow')
+  const share = message('ben', 'Tamsui Old Street tomorrow')
   const hung = { generate: () => new Promise<never>(() => {}) }
   const ctx = setup(t, {}, { model: () => hung as never }, 25)
   await ctx.run('mia', collect, 'c1')
@@ -223,8 +223,8 @@ test('an import that times out is failed with a reason and can be re-analyzed', 
 })
 
 test('Re-analyze also takes over a "running" import whose job no longer exists, but not one that is still live', async t => {
-  const share = message('ben', 'Nishiki Market tomorrow')
-  const ctx = setup(t, { chat: [extraction(share.source.id, 'Nishiki Market'), groundPick('place-nishiki')], places: [nishikiSearch] })
+  const share = message('ben', 'Tamsui Old Street tomorrow')
+  const ctx = setup(t, { chat: [extraction(share.source.id, 'Tamsui Old Street'), groundPick('ChIJkf3MYFilQjQRxSE-z1AbDKQ')], places: [tamsuiSearch] })
   await ctx.run('mia', collect, 'c1')
   const ref = await ctx.memory.ingestMessage(tripId, share)
   assert.ok(ref)
@@ -241,8 +241,8 @@ test('Re-analyze also takes over a "running" import whose job no longer exists, 
 })
 
 test('an answer that arrives after the epoch moved on is discarded', async t => {
-  const share = message('mia', 'Nishiki Market tomorrow')
-  const ctx = setup(t, { chat: [extraction(share.source.id, 'Nishiki Market'), groundPick('place-nishiki')], places: [nishikiSearch] })
+  const share = message('mia', 'Tamsui Old Street tomorrow')
+  const ctx = setup(t, { chat: [extraction(share.source.id, 'Tamsui Old Street'), groundPick('ChIJkf3MYFilQjQRxSE-z1AbDKQ')], places: [tamsuiSearch] })
   await ctx.run('mia', collect, 'collect-1')
   // Collection restarts under the running job without going through pause, so only the epoch check can stop the write.
   ctx.calls.hook = () => {
@@ -261,9 +261,9 @@ test('an answer that arrives after the epoch moved on is discarded', async t => 
 })
 
 test('pause cancels queued and running imports and stops ingestion, and resume starts a new epoch', async t => {
-  const running = message('mia', 'Nishiki Market tomorrow')
+  const running = message('mia', 'Tamsui Old Street tomorrow')
   const queued = message('ben', 'Riverside café too')
-  const ctx = setup(t, { chat: [extraction(running.source.id, 'Nishiki Market')], places: [nishikiSearch] })
+  const ctx = setup(t, { chat: [extraction(running.source.id, 'Tamsui Old Street')], places: [tamsuiSearch] })
   assert.equal((await ctx.run('mia', collect, 'c1')).epoch, 1)
   assert.equal((await ctx.run('mia', collect, 'c1-again')).epoch, 1, 'the same scope while active changes nothing')
 
@@ -308,12 +308,12 @@ test('only messages inside the authorised range are collected', async t => {
 
 test('audio is transcribed and the transcript, not the audio, goes to the extraction model', async t => {
   const voice = message('ben', '', {}, [{ kind: 'audio', url: 'https://cdn.discordapp.com/voice.wav' }])
-  const ctx = setup(t, { chat: [extraction(voice.source.id, 'Nishiki Market'), groundPick('place-nishiki')], places: [nishikiSearch], audio: [openRouterTranscript] })
+  const ctx = setup(t, { chat: [extraction(voice.source.id, 'Tamsui Old Street'), groundPick('ChIJkf3MYFilQjQRxSE-z1AbDKQ')], places: [tamsuiSearch], audio: [openRouterTranscript] })
   await ctx.run('mia', collect, 'c1')
   await importOne(ctx, voice)
   const prompt = JSON.stringify(ctx.calls.chat[0])
-  assert.ok(prompt.includes('Audio transcript: 錦市場でお昼を食べよう。'))
-  assert.equal(ctx.view().memory.candidates[0].place?.id, 'place-nishiki')
+  assert.ok(prompt.includes('Audio transcript: 我們去淡水老街吃午餐吧。'))
+  assert.equal(ctx.view().memory.candidates[0].place?.id, 'ChIJkf3MYFilQjQRxSE-z1AbDKQ')
   const usage = tripUsage(ctx.db, tripId)
   assert.equal(usage.transcription.audioSeconds, 2)
   assert.equal(usage.transcription.costUsd, 0.000508)
@@ -336,12 +336,12 @@ test('a link-only share that names no place leaves a needs-details candidate; ch
 
 test('a summary lists decided and undecided notes with sources and a direction poll, and repairs unknown source IDs', async t => {
   const past = { at: new Date(Date.now() - 60_000).toISOString() }
-  const a = message('alex', 'After lunch we have 13:15-17:30 free. Yasaka Shrine and Gion?', past)
-  const b = message('ben', 'Or Arashiyama, or leave it free', past)
+  const a = message('alex', 'After lunch we have 13:15-17:30 free. Bopiliao Historic Block and Dadaocheng?', past)
+  const b = message('ben', 'Or Fisherman\'s Wharf, or leave it free', past)
   const bad = summaryReply({ notes: [{ state: 'undecided', text: 'Afternoon is open.', sourceIds: ['ghost'] }], poll: null })
   const good = summaryReply({
-    notes: [{ state: 'decided', text: 'Lunch at Nishiki.', sourceIds: [a.source.id] }, { state: 'undecided', text: 'Afternoon is open.', sourceIds: [a.source.id, b.source.id] }],
-    poll: { question: 'How should we spend the afternoon?', options: [{ label: 'Gion' }, { label: 'Arashiyama' }, { label: 'Keep time free' }] },
+    notes: [{ state: 'decided', text: 'Lunch at Tamsui.', sourceIds: [a.source.id] }, { state: 'undecided', text: 'Afternoon is open.', sourceIds: [a.source.id, b.source.id] }],
+    poll: { question: 'How should we spend the afternoon?', options: [{ label: 'Dadaocheng' }, { label: 'Fisherman\'s Wharf' }, { label: 'Keep time free' }] },
   })
   const ctx = setup(t, { chat: [noMentions(), noMentions(), bad, good] })
   await ctx.run('mia', { kind: 'collect', scope: { mode: 'history' } }, 'c1')
@@ -360,11 +360,11 @@ test('a summary lists decided and undecided notes with sources and a direction p
   assert.equal(summary.messageCount, 2)
   assert.deepEqual(summary.range, { mode: 'from_here', messageId: a.source.id })
   assert.deepEqual(summary.notes.map(note => note.state), ['decided', 'undecided'])
-  assert.deepEqual(summary.poll?.options.map(option => [option.id, option.voterIds]), [['gion', []], ['arashiyama', []], ['keep-time-free', []]])
+  assert.deepEqual(summary.poll?.options.map(option => [option.id, option.voterIds]), [['dadaocheng', []], ['fisherman-s-wharf', []], ['keep-time-free', []]])
   assert.equal(view.memory.revision, 0, 'a summary does not change what a plan could use')
   assert.equal(ctx.calls.chat.length, 4, 'one repair call after the unknown source ID')
   // A direction vote is recorded without moving the revision.
-  const voted = await ctx.run('ben', { kind: 'edit_memory', memoryRevision: 0, edit: { kind: 'vote_option', summaryId: summary.id, pollId: summary.poll!.id, optionId: 'gion' } }, 'v1')
+  const voted = await ctx.run('ben', { kind: 'edit_memory', memoryRevision: 0, edit: { kind: 'vote_option', summaryId: summary.id, pollId: summary.poll!.id, optionId: 'dadaocheng' } }, 'v1')
   assert.deepEqual(voted.memory.summaries[0].poll?.options[0].voterIds, ['ben'])
   assert.equal(voted.memory.revision, 0)
   // A summary range that selects nothing fails the job with a readable reason.
@@ -377,13 +377,13 @@ test('votes and personal notes keep the revision, planning edits raise it', () =
   const db = testDatabase()
   saveTrip(db, emptyTrip())
   const view = emptyTrip()
-  view.memory.candidates.push({ id: 'c', label: 'Castle', state: 'resolved', place: { id: 'p', name: 'Castle', coordinates: null }, choices: [], sourceIds: [], votes: [] })
+  view.memory.candidates.push({ id: 'c', label: 'Memorial', state: 'resolved', place: { id: 'p', name: 'Memorial', coordinates: null }, choices: [], sourceIds: [], votes: [] })
   view.memory.summaries.push({ id: 's', range: { mode: 'all_earlier' }, firstAt: '2026-11-19T00:00:00Z', lastAt: '2026-11-19T00:00:00Z', messageCount: 1,
     notes: [{ id: 'n', state: 'undecided', text: 'Open', sourceIds: [] }], poll: null })
   applyMemoryEdit(db, view, 'mia', 0, { kind: 'vote', candidateId: 'c', value: 'heart' })
   applyMemoryEdit(db, view, 'mia', 0, { kind: 'set_candidate_note', candidateId: 'c', text: 'Go early' })
   assert.equal(view.memory.revision, 0)
-  applyMemoryEdit(db, view, 'mia', 0, { kind: 'edit_note', summaryId: 's', noteId: 'n', text: 'Decided: Gion' })
+  applyMemoryEdit(db, view, 'mia', 0, { kind: 'edit_note', summaryId: 's', noteId: 'n', text: 'Decided: Dadaocheng' })
   assert.equal(view.memory.revision, 1)
   applyMemoryEdit(db, view, 'mia', 1, { kind: 'preference', preferenceId: 'pref', text: 'Less walking', confirmed: true })
   assert.equal(view.memory.revision, 2)
@@ -429,7 +429,7 @@ test('place search checks membership, caches results for resolve, and is off wit
   assert.equal((await outsider.app.inject({ url: `/api/v1/trips/${tripId}/places/search?q=x`, headers: { authorization: 'Bearer t-zed' } })).statusCode, 403)
   await outsider.app.close()
   // A place the client picked from a search can be added without a candidate to resolve.
-  const added = await ctx.run('ben', { kind: 'edit_memory', memoryRevision: 0, edit: { kind: 'add_place', label: 'Riverside café', placeId: 'place-riverside-kyoto' } }, 'add')
+  const added = await ctx.run('ben', { kind: 'edit_memory', memoryRevision: 0, edit: { kind: 'add_place', label: 'Riverside café', placeId: 'place-riverside-newtaipei' } }, 'add')
   assert.equal(added.memory.candidates[0].state, 'resolved')
   assert.equal(added.memory.revision, 1)
   assert.equal(tripUsage(ctx.db, tripId).places.attempts, 1)
@@ -452,7 +452,7 @@ test('without credentials the import commands stay unsupported', async t => {
   assert.equal(summarize.json().error.code, 'UNSUPPORTED_COMMAND')
   const search = await server.app.inject({ url: `/api/v1/trips/${tripId}/places/search?q=x`, headers })
   assert.equal(search.json().error.code, 'UNSUPPORTED_COMMAND')
-  assert.equal(await memory.ingestMessage(tripId, message('mia', 'Nishiki')), null)
+  assert.equal(await memory.ingestMessage(tripId, message('mia', 'Tamsui')), null)
   const start = await server.app.inject({ method: 'POST', url: `/api/v1/trips/${tripId}/commands`, headers: { ...headers, 'idempotency-key': 'k3' }, payload: collect })
   assert.equal(start.statusCode, 200, 'collect itself needs no credentials')
 })

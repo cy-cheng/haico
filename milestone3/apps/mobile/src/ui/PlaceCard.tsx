@@ -71,7 +71,7 @@ export type PlaceCardProps = {
   title: string
   tags?: readonly string[] | null
   category?: CategoryKey | Category
-  /** "Kyoto · Nakagyo" style line next to the chip. */
+  /** "Taipei · Datong" style line next to the chip. */
   area?: string | null
   thumbnailUrl?: string | null
   votes: Votes

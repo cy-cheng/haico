@@ -30,7 +30,7 @@ export type MapSegment = {
   color?: string
   /** Not yet scheduled / draft leg: drawn in the draft grey. */
   draft?: boolean
-  /** Accessibility label for the tappable line, e.g. "Transport from Nishiki Market to Fushimi Inari". */
+  /** Accessibility label for the tappable line, e.g. "Transport from Tamsui Old Street to Fisherman's Wharf". */
   label?: string
 }
 

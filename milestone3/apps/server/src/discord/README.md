@@ -59,7 +59,7 @@ The server also uses the bot token for REST calls that decide whether a person m
 
 ## Run it locally against a test guild
 
-1. Make a Discord server for testing with a text channel such as `#kansai-trip`. In Discord's settings turn on Developer Mode so you can copy IDs. Follow the portal steps above and invite the bot.
+1. Make a Discord server for testing with a text channel such as `#taipei-trip`. In Discord's settings turn on Developer Mode so you can copy IDs. Follow the portal steps above and invite the bot.
 2. Give the local server an https address. Start a tunnel, for example `cloudflared tunnel --url http://localhost:3000`, and use the address it prints as `WAYMARK_PUBLIC_URL`. Add `<that address>/api/v1/auth/discord/callback` as a redirect in the portal.
 3. Put the variables in `.env` at the repository root (`npm run dev:server` reads it). A public URL turns the demo sessions off, so there is nothing to seed:
 

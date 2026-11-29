@@ -25,7 +25,7 @@ function transport(app: FastifyInstance): typeof fetch {
   }
 }
 
-const cafe: Place = { id: 'places/cafe', name: 'Riverside Café', address: '1 Riverside, Osaka', coordinates: { lat: 34.7, lng: 135.5 } }
+const cafe: Place = { id: 'places/cafe', name: 'Riverside Café', address: '1 Riverside, Taipei', coordinates: { lat: 25.05, lng: 121.51 } }
 const route: RouteOption = { id: 'route-1', minutes: 12, steps: [{ mode: 'rail', label: 'JR', minutes: 12 }], transfers: 0, fare: null }
 
 function start(t: TestContext, features: { search?: boolean; routes?: boolean } = {}) {
@@ -64,32 +64,32 @@ test('capabilities need no session and match what the server registered', async 
 
 test('client.search and client.routes reach the live endpoints with the parameters the server reads', async t => {
   const { client, seen } = start(t, { search: true, routes: true })
-  assert.deepEqual(await client.search('osaka', 'Riverside café & bar'), [cafe])
+  assert.deepEqual(await client.search('taipei', 'Riverside café & bar'), [cafe])
   assert.equal(seen.query, 'Riverside café & bar')
-  assert.deepEqual(await client.routes('osaka', 1, 'o1', 'o2', ['rail', 'bus']), [route])
+  assert.deepEqual(await client.routes('taipei', 1, 'o1', 'o2', ['rail', 'bus']), [route])
   assert.deepEqual(seen.route, [1, 'o1', 'o2', ['rail', 'bus']])
 })
 
 test('without the Maps providers the endpoints answer in a way the app can tell apart from a crash', async t => {
   const { client } = start(t)
-  await assert.rejects(() => client.search('osaka', 'x'), (err: unknown) => err instanceof RequestError && err.status === 422 && err.detail.code === 'UNSUPPORTED_COMMAND')
-  await assert.rejects(() => client.routes('osaka', 1, 'o1', 'o2', ['rail']), (err: unknown) => err instanceof RequestError && err.status === 404)
+  await assert.rejects(() => client.search('taipei', 'x'), (err: unknown) => err instanceof RequestError && err.status === 422 && err.detail.code === 'UNSUPPORTED_COMMAND')
+  await assert.rejects(() => client.routes('taipei', 1, 'o1', 'o2', ['rail']), (err: unknown) => err instanceof RequestError && err.status === 404)
 })
 
 // The commands the chat, Map, Trip and Manage screens send (App.tsx), checked against the server's parser.
 test('every command the app sends is read by the server exactly as the app meant it', () => {
   const base = { planVersion: 1, memoryRevision: 4 }
   const context = {
-    date: '2026-11-21', window: { start: '2026-11-21T13:15:00+09:00', end: '2026-11-21T17:30:00+09:00' },
-    selectedOption: { summaryId: 'sum2', pollId: 'poll2', optionId: 'gion' },
+    date: '2026-11-21', window: { start: '2026-11-21T13:15:00+08:00', end: '2026-11-21T17:30:00+08:00' },
+    selectedOption: { summaryId: 'sum2', pollId: 'poll2', optionId: 'dadaocheng' },
   }
   const commands: (SyncCommand | AsyncCommand)[] = [
     { kind: 'plan', base, request: { kind: 'draft', instruction: 'Plan our 3 days' } },
     { kind: 'plan', base, request: { kind: 'draft', instruction: 'Plan Day 2', context } },
-    { kind: 'plan', base, request: { kind: 'revise', instruction: 'Switch to Gion instead.', context }, replacesProposalId: 'p8' },
+    { kind: 'plan', base, request: { kind: 'revise', instruction: 'Switch to Dadaocheng instead.', context }, replacesProposalId: 'p8' },
     { kind: 'plan', base, request: { kind: 'manual', changes: [{ kind: 'choose_route', fromStopId: 's1', toStopId: 's2', optionId: 'route-1' }] } },
-    { kind: 'answer', jobId: 'j1', optionId: 'gion' },
-    { kind: 'answer', jobId: 'j1', text: 'Gion please' },
+    { kind: 'answer', jobId: 'j1', optionId: 'dadaocheng' },
+    { kind: 'answer', jobId: 'j1', text: 'Dadaocheng please' },
     { kind: 'retry_import', sourceId: 'demo-failed' },
     { kind: 'collect', scope: { mode: 'from_now' } },
     { kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'resolve', candidateId: 'riverside', placeId: 'places/cafe' } },
@@ -107,11 +107,11 @@ test('every command the app sends is read by the server exactly as the app meant
 test('what the Create trip form sends creates the trip once, whatever the retries', async t => {
   const { client } = start(t)
   const trip = {
-    name: 'Kansai in 3 days', channelId: '700000000000000002', timezone: 'Asia/Tokyo', firstDate: '2026-12-05', lastDate: '2026-12-07',
-    details: { cities: ['Kyoto', 'Osaka'], stay: null, flights: null, pace: ['Relaxed'] },
+    name: 'Taipei in 3 days', channelId: '700000000000000002', timezone: 'Asia/Taipei', firstDate: '2026-12-05', lastDate: '2026-12-07',
+    details: { cities: ['New Taipei', 'Taipei'], stay: null, flights: null, pace: ['Relaxed'] },
   }
   const first = await client.create(trip, 'create-1')
-  assert.deepEqual([first.name, first.channelId, first.timezone, first.creatorId], ['Kansai in 3 days', '700000000000000002', 'Asia/Tokyo', 'alex'])
+  assert.deepEqual([first.name, first.channelId, first.timezone, first.creatorId], ['Taipei in 3 days', '700000000000000002', 'Asia/Taipei', 'alex'])
   assert.deepEqual(first.details, trip.details)
   // A retry after a dropped answer repeats the key and gets the same trip back.
   assert.equal((await client.create(trip, 'create-1')).id, first.id)

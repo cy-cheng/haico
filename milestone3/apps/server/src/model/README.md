@@ -90,7 +90,7 @@ Transport, HTTP and invalid-response failures use `ProviderError` with `code: 'U
 
 ## Offline replay
 
-Inject `replayFetch(...steps)` from `model/fixtures.ts`. It checks request order, URL and method and never reaches a live service. OpenRouter fixtures: `openRouterNishikiExtraction` (success with cost), `openRouterInvalidMentions` then `openRouterRepairedMentions`, `openRouterRefusal`, `openRouterRateLimited`, `openRouterNoCost`, `openRouterTranscript`. The sample values are synthetic, not live results or cost measurements. Use `placesFixtureNow` for the November 2026 Places schedules.
+Inject `replayFetch(...steps)` from `model/fixtures.ts`. It checks request order, URL and method and never reaches a live service. OpenRouter fixtures: `openRouterTamsuiExtraction` (success with cost), `openRouterInvalidMentions` then `openRouterRepairedMentions`, `openRouterRefusal`, `openRouterRateLimited`, `openRouterNoCost`, `openRouterTranscript`. The sample values are synthetic, not live results or cost measurements. Use `placesFixtureNow` for the November 2026 Places schedules.
 
 ```sh
 node --import tsx --test apps/server/src/model/openrouter.test.ts apps/server/src/model/providers.test.ts apps/server/src/places/places.test.ts apps/server/src/routes/routes.test.ts

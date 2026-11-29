@@ -71,5 +71,5 @@ export function clarifyItems(proposal: Proposal, candidates: readonly Candidate[
 export const wantsFullDraft = (text: string) =>
   /\b(whole|entire|full)\s+(trip|itinerary|plan)\b|\b(all|our|the|\d+|two|three|four|five|six|seven)\s+days\b|\bdraft\b/i.test(text)
 
-/** "Gion · Old-town stroll" → "Gion" (the short label in the user's pick bubble). */
+/** "Dadaocheng · Old-town stroll" → "Dadaocheng" (the short label in the user's pick bubble). */
 export const shortLabel = (label: string) => label.split(' · ')[0].trim() || label

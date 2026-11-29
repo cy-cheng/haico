@@ -57,7 +57,7 @@ export function readNewTrip(value: unknown): NewTrip {
   try {
     new Intl.DateTimeFormat('en', { timeZone: timezone })
   } catch {
-    invalid('Use an IANA timezone such as Asia/Tokyo.')
+    invalid('Use an IANA timezone such as Asia/Taipei.')
   }
   const firstDate = day(input.firstDate, 'firstDate')
   const lastDate = day(input.lastDate, 'lastDate')

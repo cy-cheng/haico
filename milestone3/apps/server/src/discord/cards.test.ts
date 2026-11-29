@@ -18,7 +18,7 @@ const blurple = 0x5865f2
 const red = 0xe4573d
 const amber = 0xf0b232
 const pollBlue = 0x3a62d6
-const react = (value: string) => `wm:place:${value}:${tripId}:nishiki`
+const react = (value: string) => `wm:place:${value}:${tripId}:tamsui`
 const forbidden = (error: unknown) => error instanceof TripError && error.code === 'FORBIDDEN'
 const anchor = '600000000000000010'
 const replied = '600000000000000005'
@@ -45,11 +45,11 @@ function limits(message: ReviewMessage) {
 }
 
 test('button IDs are wm:{card}:{action}:{tripId}:{target} and malformed ones are rejected', () => {
-  assert.deepEqual(parseCardComponent('wm:place:heart:kyoto:nishiki'), { kind: 'place', action: 'heart', tripId: 'kyoto', target: 'nishiki' })
-  assert.deepEqual(parseCardComponent('wm:poll:vote:kyoto:opt_1'), { kind: 'poll', action: 'vote', tripId: 'kyoto', target: 'opt_1' })
+  assert.deepEqual(parseCardComponent('wm:place:heart:taipei:tamsui'), { kind: 'place', action: 'heart', tripId: 'taipei', target: 'tamsui' })
+  assert.deepEqual(parseCardComponent('wm:poll:vote:taipei:opt_1'), { kind: 'poll', action: 'vote', tripId: 'taipei', target: 'opt_1' })
   for (const bad of [
-    'wm:place:heart:kyoto', 'wm:place:heart:kyoto:a:b', 'wm:place:vote:kyoto:a', 'wm:summary:vote:kyoto:a', 'wm:scope:now:kyoto:../x', 'wm:review:apply:kyoto:p1',
-    'wm:unknown:now:kyoto:1', 'wm:place:heart::a', `wm:place:heart:kyoto:${'x'.repeat(100)}`, 'x:place:heart:kyoto:a', 42, null,
+    'wm:place:heart:taipei', 'wm:place:heart:taipei:a:b', 'wm:place:vote:taipei:a', 'wm:summary:vote:taipei:a', 'wm:scope:now:taipei:../x', 'wm:review:apply:taipei:p1',
+    'wm:unknown:now:taipei:1', 'wm:place:heart::a', `wm:place:heart:taipei:${'x'.repeat(100)}`, 'x:place:heart:taipei:a', 42, null,
   ]) assert.equal(parseCardComponent(bad), null, String(bad))
 })
 
@@ -237,13 +237,13 @@ test('#18 summary buttons are refused when the trip is not collecting, and a pla
 
 test('#11 shows the post, sharer, map link and reactions, and each reaction sets or clears the clicker\'s vote', async () => {
   const { cards, sent, trips, click } = setupCards()
-  const address = await cards.postCandidateCard(mia, tripId, 'nishiki', channelId, guildId)
+  const address = await cards.postCandidateCard(mia, tripId, 'tamsui', channelId, guildId)
   const card = sent.shown.get(address.messageId)!
-  assert.equal(card.embeds[0].title, 'Nishiki Market')
+  assert.equal(card.embeds[0].title, 'Tamsui Old Street')
   assert.equal(card.embeds[0].color, red)
   assert.deepEqual(card.embeds[0].thumbnail, { url: 'https://img.example.test/t.jpg' })
-  assert.equal(description(card), '@kyoto.eats · Instagram Reel · Shared by Mia\n`Food` `District` `Kyoto`\n'
-    + 'A narrow lane packed with tamagoyaki and pickles.\n**Address** Nakagyo')
+  assert.equal(description(card), '@taipei.eats · Instagram Reel · Shared by Mia\n`Food` `District` `New Taipei`\n'
+    + 'A narrow lane packed with iron eggs and fish ball soup.\n**Address** Tamsui')
   assert.deepEqual(card.embeds[0].fields, [
     { name: 'Original post', value: 'How about this for Day 2 lunch? <https://www.instagram.com/reel/C9x2kQ>' },
     { name: 'Reactions', value: '❤️ Must go · Mia\n✅ Want to · Alex\n➖ No opinion · 0\n❌ Skip · 0' },
@@ -254,7 +254,7 @@ test('#11 shows the post, sharer, map link and reactions, and each reaction sets
   assert.deepEqual(card.components[1].components.map(item => 'custom_id' in item && item.custom_id),
     ['heart', 'check', 'minus', 'cross'].map(react))
   assert.deepEqual(card.components[0].components.map(item => 'url' in item && item.url), [
-    'https://www.google.com/maps/search/?api=1&query=35.005%2C135.7647',
+    'https://www.google.com/maps/search/?api=1&query=25.1689%2C121.4441',
     `https://discord.com/channels/${guildId}/${channelId}/600000000000000001`,
   ])
   limits(card)
@@ -263,7 +263,7 @@ test('#11 shows the post, sharer, map link and reactions, and each reaction sets
   const vote = click(ben, react('heart'), address)
   await cards.handle(vote)
   assert.deepEqual(trips.calls.map(call => [call.actor, call.key, call.cmd]), [
-    ['ben', vote.id, { kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'vote', candidateId: 'nishiki', value: 'heart' } }],
+    ['ben', vote.id, { kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'vote', candidateId: 'tamsui', value: 'heart' } }],
   ])
   assert.match(sent.edits.at(-1)!.message.embeds[0].fields![1].value, /^❤️ Must go · Mia, Ben\n/)
   assert.deepEqual(sent.edits.at(-1)!.message.components[1].components.map(item => item.label), ['2', '1', '0', '0'])
@@ -280,29 +280,29 @@ test('#11 shows the post, sharer, map link and reactions, and each reaction sets
 
 test('#11 retries once on a newer memory revision and keeps replies and edits tied to the real clicker', async () => {
   const { cards, sent, trips, click } = setupCards()
-  const address = await cards.postCandidateCard(mia, tripId, 'nishiki', channelId, guildId)
+  const address = await cards.postCandidateCard(mia, tripId, 'tamsui', channelId, guildId)
   trips.hooks.beforeRun = () => { trips.view.memory.revision += 1 }
   await cards.handle(click(ben, react('cross'), address))
   assert.equal(trips.hooks.attempts, 2)
   assert.deepEqual(trips.calls.map(call => call.cmd), [
-    { kind: 'edit_memory', memoryRevision: 5, edit: { kind: 'vote', candidateId: 'nishiki', value: 'cross' } },
+    { kind: 'edit_memory', memoryRevision: 5, edit: { kind: 'vote', candidateId: 'tamsui', value: 'cross' } },
   ])
   assert.match(sent.edits.at(-1)!.message.embeds[0].fields![1].value, /❌ Skip · Ben$/)
 })
 
 test('#11 refuses copies, other cards\' buttons and non-members, and redraws a place that was removed meanwhile', async () => {
   const { cards, sent, trips, click } = setupCards()
-  const address = await cards.postCandidateCard(mia, tripId, 'nishiki', channelId, guildId)
+  const address = await cards.postCandidateCard(mia, tripId, 'tamsui', channelId, guildId)
   const heart = react('heart')
   // A button on a message the bot never posted as a card, or in another channel, is not one of its cards.
   assert.equal(await cards.handle(click(ben, heart, { channelId, messageId: snowflake() })), false)
   assert.equal(await cards.handle(click(ben, heart, { channelId: '700000000000000002', messageId: address.messageId })), false)
-  await assert.rejects(cards.handle(click(ben, 'wm:place:heart:other:nishiki', address)), forbidden)
+  await assert.rejects(cards.handle(click(ben, 'wm:place:heart:other:tamsui', address)), forbidden)
   await assert.rejects(cards.handle(click(ben, `wm:place:heart:${tripId}:riverside`, address)), forbidden)
   await assert.rejects(cards.handle(click(ben, `wm:summary:memory:${tripId}:s1`, address)), forbidden)
   await assert.rejects(cards.handle(click(stranger, heart, address)), forbidden)
-  assert.equal(await cards.handle(click(ben, 'wm:place:heart:kyoto', address)), false)
-  assert.equal(await cards.handle(click(ben, 'wm:review:apply:kyoto:p1', address)), false)
+  assert.equal(await cards.handle(click(ben, 'wm:place:heart:taipei', address)), false)
+  assert.equal(await cards.handle(click(ben, 'wm:review:apply:taipei:p1', address)), false)
   assert.equal(await cards.handle({ ...click(ben, heart, address), id: 'bad' }), false)
   assert.equal(trips.calls.length, 0)
 
@@ -349,7 +349,7 @@ test('#22 Needs details: Add place opens the dialog, a search shows Clarified, A
   const picker = sent.replies.at(-1)!
   assert.equal(picker.message.flags, 64)
   assert.equal(picker.message.embeds[0].title, 'Pick the place')
-  assert.deepEqual(labels(picker.message), [['1. Kamogawa Riverside Café', 2], ['2. Nakanoshima Riverside', 2]])
+  assert.deepEqual(labels(picker.message), [['1. Danshui Riverside Café', 2], ['2. Dadaocheng Riverside', 2]])
   const pick = click(mia, idOf(picker.message, /^1\./), picker.address)
   // Only the member who searched can pick, and only on their own private message.
   await assert.rejects(cards.handle({ ...pick, memberId: 'ben', id: snowflake() }), forbidden)
@@ -362,14 +362,14 @@ test('#22 Needs details: Add place opens the dialog, a search shows Clarified, A
   assert.deepEqual(clarified.address, address)
   assert.equal(clarified.message.embeds[0].title, '✓ Clarified')
   assert.equal(clarified.message.embeds[0].color, green)
-  assert.equal(description(clarified.message), '**Riverside café**\nKamogawa Riverside Café · Kyoto · Kamogawa · added by Mia')
+  assert.equal(description(clarified.message), '**Riverside café**\nDanshui Riverside Café · New Taipei · Danshui · added by Mia')
   assert.deepEqual(labels(clarified.message), [['Add to shortlist', 1], ['Not this time', 2]])
   assert.equal(trips.view.memory.candidates[1].state, 'unresolved')
 
   const add = click(alex, idOf(clarified.message, 'Add to shortlist'), address)
   await cards.handle(add)
   assert.deepEqual(trips.calls.map(call => [call.actor, call.key, call.cmd]), [
-    ['alex', add.id, { kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'resolve', candidateId: 'riverside', placeId: 'pl-kamo' } }],
+    ['alex', add.id, { kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'resolve', candidateId: 'riverside', placeId: 'pl-dadaocheng' } }],
   ])
   const added = sent.edits.at(-1)!.message
   assert.equal(added.embeds[0].title, '✓ Riverside café · added to shortlist')
@@ -387,7 +387,7 @@ test('#22 Needs details: Add place opens the dialog, a search shows Clarified, A
 test('#22 a single search result goes straight to Clarified, and a share resolved elsewhere is not overwritten', async () => {
   const { cards, sent, trips, click } = setupCards()
   const address = await cards.postCandidateCard(ben, tripId, 'riverside', channelId, guildId)
-  await cards.handle(click(mia, `wm:clarify:find:${tripId}:riverside`, address, { fields: { query: 'kamogawa' } }))
+  await cards.handle(click(mia, `wm:clarify:find:${tripId}:riverside`, address, { fields: { query: 'danshui' } }))
   assert.equal(sent.replies.length, 0)
   assert.equal(sent.edits.at(-1)!.message.embeds[0].title, '✓ Clarified')
   assert.equal(trips.calls.length, 0)
@@ -437,7 +437,7 @@ test('#22 lists the candidate\'s possible places and an unresolved place card sh
   const view = demoView()
   view.memory.candidates[1].choices = places
   const clarify = buildClarifyCard(view, view.memory.candidates[1], appOrigin)
-  assert.match(description(clarify), /Could be: Kamogawa Riverside Café · Nakanoshima Riverside$/)
+  assert.match(description(clarify), /Could be: Danshui Riverside Café · Dadaocheng Riverside$/)
   assert.equal(buildPlaceCard(view, view.memory.candidates[1], appOrigin).embeds[0].title, 'Needs details')
   assert.equal(buildClarifyCard(view, { ...view.memory.candidates[1], state: 'resolved' }, appOrigin).embeds[0].title,
     '✓ Riverside café · added to shortlist')
@@ -449,10 +449,10 @@ test('#12 lists Decided and Undecided with the covered range and time; the direc
   const card = sent.shown.get(address.messageId)!
   assert.deepEqual(card.embeds, [{
     title: 'Discussion summary', color: orange,
-    description: 'From Mia’s message · 23 msgs · 20:02–20:40\nSaved to trip memory · 2 new',
+    description: 'From Mia’s message · 23 msgs · 19:02–19:40\nSaved to trip memory · 2 new',
     fields: [
-      { name: 'Decided', value: '• Day 2 lunch at Nishiki Market' },
-      { name: 'Undecided', value: '• Afternoon: Gion or Arashiyama?' },
+      { name: 'Decided', value: '• Day 2 lunch at Tamsui Old Street' },
+      { name: 'Undecided', value: '• Afternoon: Dadaocheng or Fisherman\'s Wharf?' },
     ],
   }])
   assert.deepEqual(card.components.map(row => row.components.map(item => [item.label, item.style])),
@@ -464,17 +464,17 @@ test('#12 lists Decided and Undecided with the covered range and time; the direc
   const poll = sent.posts[1]
   assert.deepEqual(poll.message.embeds, [{ title: 'Day 2 afternoon', color: pollBlue }])
   assert.deepEqual(poll.message.components.map(row => row.components.map(item => item.label)),
-    [['A Stroll in Gion · 1 vote'], ['B Arashiyama bamboo · 0 votes']])
-  assert.equal(idOf(poll.message, /^A /), `wm:poll:vote:${tripId}:gion`)
+    [['A Stroll in Dadaocheng · 1 vote'], ['B Fisherman\'s Wharf · 0 votes']])
+  assert.equal(idOf(poll.message, /^A /), `wm:poll:vote:${tripId}:dadaocheng`)
   limits(poll.message)
 
   const vote = click(mia, idOf(poll.message, /^B /), poll.address)
   await cards.handle(vote)
   assert.deepEqual(trips.calls.map(call => [call.actor, call.key, call.cmd]), [
-    ['mia', vote.id, { kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'vote_option', summaryId: 's1', pollId: 'poll1', optionId: 'arashi' } }],
+    ['mia', vote.id, { kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'vote_option', summaryId: 's1', pollId: 'poll1', optionId: 'wharf' } }],
   ])
   assert.deepEqual(sent.edits.at(-1)!.address, poll.address)
-  assert.deepEqual(sent.edits.at(-1)!.message.components.map(row => row.components[0].label), ['A Stroll in Gion · 1 vote', 'B Arashiyama bamboo · 1 vote'])
+  assert.deepEqual(sent.edits.at(-1)!.message.components.map(row => row.components[0].label), ['A Stroll in Dadaocheng · 1 vote', 'B Fisherman\'s Wharf · 1 vote'])
   // A replay does not toggle the vote off. A fresh click on the same option clears it.
   await cards.handle(vote)
   assert.deepEqual(trips.view.memory.summaries[0].poll!.options[1].voterIds, ['mia'])
@@ -486,7 +486,7 @@ test('#12 lists Decided and Undecided with the covered range and time; the direc
   // A poll option that is gone redraws the card and tells the member. A vote button cannot act on the summary card.
   await cards.handle(click(mia, `wm:poll:vote:${tripId}:gone`, poll.address))
   assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'That option is gone')
-  await assert.rejects(cards.handle(click(mia, `wm:poll:vote:${tripId}:gion`, address)), forbidden)
+  await assert.rejects(cards.handle(click(mia, `wm:poll:vote:${tripId}:dadaocheng`, address)), forbidden)
   assert.equal(buildPollCard(trips.view, { ...trips.view.memory.summaries[0], poll: null }), null)
 })
 
@@ -512,7 +512,7 @@ test('#12 Memory only keeps the summary, and shows the range across days and wit
   view.memory.summaries[0] = { ...view.memory.summaries[0], poll: null, firstAt: '2026-11-18T14:50:00Z', lastAt: '2026-11-19T01:10:00Z',
     range: { mode: 'all_earlier' }, notes: [] }
   const plain = buildSummaryCard(view, view.memory.summaries[0], appOrigin)
-  assert.equal(description(plain), 'All earlier messages · 23 msgs · 11-18 23:50–11-19 10:10\nSaved to trip memory · 0 new')
+  assert.equal(description(plain), 'All earlier messages · 23 msgs · 11-18 22:50–11-19 09:10\nSaved to trip memory · 0 new')
   assert.deepEqual(plain.embeds[0].fields, [{ name: 'Decided', value: 'Nothing decided yet.' }, { name: 'Undecided', value: 'Nothing left open.' }])
   assert.deepEqual(plain.components.map(row => row.components.length), [3])
 })
@@ -559,13 +559,13 @@ test('#12 Generate plan retries once when a vote changed the memory revision fir
   assert.deepEqual((trips.calls[0].cmd as { base: unknown }).base, { planVersion: 0, memoryRevision: 5 })
 })
 
-const stop = (id: string, candidateId: string) => ({ id, candidateId, start: '2026-11-20T12:00:00+09:00', end: '2026-11-20T13:00:00+09:00', sourceIds: [] })
+const stop = (id: string, candidateId: string) => ({ id, candidateId, start: '2026-11-20T12:00:00+08:00', end: '2026-11-20T13:00:00+08:00', sourceIds: [] })
 const draft = (id = 'p1') => ({
   id, base: { planVersion: 0, memoryRevision: 4 }, status: 'pending' as const, warnings: [], sourceIds: ['m1'],
-  differences: ['Day 1: Nishiki Market at 12:00', 'Day 2: Riverside café'],
+  differences: ['Day 1: Tamsui Old Street at 12:00', 'Day 2: Riverside café'],
   preview: { days: [
-    { date: '2026-11-20', departAt: '2026-11-20T09:00:00+09:00', stops: [stop('s1', 'nishiki')], legs: [], split: null },
-    { date: '2026-11-21', departAt: '2026-11-21T09:00:00+09:00', stops: [stop('s2', 'riverside')], legs: [], split: null },
+    { date: '2026-11-20', departAt: '2026-11-20T09:00:00+08:00', stops: [stop('s1', 'tamsui')], legs: [], split: null },
+    { date: '2026-11-21', departAt: '2026-11-21T09:00:00+08:00', stops: [stop('s2', 'riverside')], legs: [], split: null },
   ] },
 })
 
@@ -592,7 +592,7 @@ test('#19 shows the Working steps, then the Draft itinerary linked to the #20 ca
   assert.deepEqual(ready.address, generate)
   assert.deepEqual(ready.message.embeds, [{
     title: 'Draft itinerary', color: orange, footer: { text: 'Review the proposal card, then Apply or Keep original.' },
-    description: '2 days · 11/20 – 11/21 · 2 places\n\n`DAY 1` Kyoto · Nishiki Market · 1\n`DAY 2` Riverside café · 1\n\n1 to clarify · Riverside café',
+    description: '2 days · 11/20 – 11/21 · 2 places\n\n`DAY 1` New Taipei · Tamsui Old Street · 1\n`DAY 2` Riverside café · 1\n\n1 to clarify · Riverside café',
   }])
   assert.deepEqual(buttons(ready.message).slice(0, 2), [
     { type: 2, style: 5, label: 'Review proposal', url: `https://discord.com/channels/${guildId}/${channelId}/${proposalPosts[0].address.messageId}` },
@@ -605,12 +605,12 @@ test('#19 shows the Working steps, then the Draft itinerary linked to the #20 ca
   await cards.handle(click(mia, idOf(ready.message, 'Edit'), generate))
   assert.equal(sent.modals.at(-1)!.modal.custom_id, `wm:generate:revise:${tripId}:p1`)
   assert.equal(sent.modals.at(-1)!.modal.title, 'Edit plan')
-  const revise = click(mia, `wm:generate:revise:${tripId}:p1`, generate, { fields: { instruction: 'Start Day 3 at 11:00 and skip Osaka Castle' } })
+  const revise = click(mia, `wm:generate:revise:${tripId}:p1`, generate, { fields: { instruction: 'Start Day 3 at 11:00 and skip Chiang Kai-shek Memorial Hall' } })
   await cards.handle(click(mia, `wm:generate:revise:${tripId}:p1`, generate, { fields: { instruction: ' ' } }))
   assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Say what should change')
   await cards.handle(revise)
   assert.deepEqual(trips.calls.at(-1)!.cmd, {
-    kind: 'plan', base: { planVersion: 0, memoryRevision: 4 }, request: { kind: 'revise', instruction: 'Start Day 3 at 11:00 and skip Osaka Castle' },
+    kind: 'plan', base: { planVersion: 0, memoryRevision: 4 }, request: { kind: 'revise', instruction: 'Start Day 3 at 11:00 and skip Chiang Kai-shek Memorial Hall' },
     replacesProposalId: 'p1',
   })
   assert.equal(trips.calls.at(-1)!.key, revise.id)
@@ -645,16 +645,16 @@ test('#19 a failed draft offers Try again once, and a planning question is answe
   assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Already retried')
 
   trips.finish('job2', { status: 'succeeded', result: { kind: 'clarify', question: 'Which area for Day 2 afternoon?',
-    options: [{ id: 'gion', label: 'Gion', sourceIds: ['m1'] }, { id: 'arashi', label: 'Arashiyama', sourceIds: [] }] } })
+    options: [{ id: 'dadaocheng', label: 'Dadaocheng', sourceIds: ['m1'] }, { id: 'wharf', label: 'Fisherman\'s Wharf', sourceIds: [] }] } })
   await cards.onJobFinished('job2')
   const question = sent.edits.at(-1)!.message
-  assert.deepEqual(labels(question), [['Gion', 2], ['Arashiyama', 2], ['Open in app', 5]])
-  const answer = click(alex, idOf(question, 'Gion'), generate)
+  assert.deepEqual(labels(question), [['Dadaocheng', 2], ['Fisherman\'s Wharf', 2], ['Open in app', 5]])
+  const answer = click(alex, idOf(question, 'Dadaocheng'), generate)
   await cards.handle(answer)
-  assert.deepEqual(trips.calls.at(-1)!.cmd, { kind: 'answer', jobId: 'job2', optionId: 'gion' })
+  assert.deepEqual(trips.calls.at(-1)!.cmd, { kind: 'answer', jobId: 'job2', optionId: 'dadaocheng' })
   assert.equal(trips.calls.at(-1)!.key, answer.id)
   assert.equal(sent.edits.at(-1)!.message.embeds[0].title, 'Working')
-  await cards.handle(click(ben, idOf(question, 'Arashiyama'), generate))
+  await cards.handle(click(ben, idOf(question, 'Fisherman\'s Wharf'), generate))
   assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'That question was already answered')
 
   trips.finish('job3', { status: 'cancelled' })

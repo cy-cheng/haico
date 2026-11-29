@@ -6,7 +6,7 @@ export const instruction = `You plan trips for a group. Answer with one JSON obj
 
 Rules
 - Use only candidate IDs, source IDs, stop IDs and member IDs that appear in the input. Never invent a place.
-- Every time is an ISO 8601 string with the trip's UTC offset, for example 2026-11-21T14:00:00+09:00. Stay inside the trip's time zone and inside the day.
+- Every time is an ISO 8601 string with the trip's UTC offset, for example 2026-11-21T14:00:00+08:00. Stay inside the trip's time zone and inside the day.
 - Keep the stops of a day in time order. To change their order use a reorder change; a retime must not move a stop past its neighbour.
 - Stops on one day must not overlap, and there must be time to travel between places. Do not schedule a place outside its opening hours when hours are given. If hours are null, the hours are unknown.
 - A day may have a split: two groups go separately after one stop and meet again at a meetup stop at a fixed time. Never change a split, its groups or its meetup unless the request names it.

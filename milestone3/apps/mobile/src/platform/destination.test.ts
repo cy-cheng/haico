@@ -4,17 +4,17 @@ import { readAuthCallback } from './auth'
 import { readDestination, readLink } from './destination'
 
 test('an app link opens the same trip and proposal as its corresponding web link', () => {
-  const result = { tripId: 'osaka', proposalId: 'p7' }
-  assert.deepEqual(readDestination('waymark://trips/osaka/proposals/p7'), result)
-  assert.deepEqual(readDestination('https://waymark.example/trips/osaka/proposals/p7', 'https://waymark.example'), result)
-  assert.deepEqual(readDestination('waymark://trips/osaka?join=1'), { tripId: 'osaka', join: true })
+  const result = { tripId: 'taipei', proposalId: 'p7' }
+  assert.deepEqual(readDestination('waymark://trips/taipei/proposals/p7'), result)
+  assert.deepEqual(readDestination('https://waymark.example/trips/taipei/proposals/p7', 'https://waymark.example'), result)
+  assert.deepEqual(readDestination('waymark://trips/taipei?join=1'), { tripId: 'taipei', join: true })
 })
 
 test('opening a trip link cannot change the server, credentials or authority', () => {
   for (const link of [
-    'https://elsewhere.example/trips/osaka', 'waymark://auth/callback?code=one',
-    'waymark://trips/osaka?token=some-token', 'waymark://trips/osaka/proposals/%2Fother',
-    'waymark://trips/osaka/proposals/%', 'waymark://trips:777/osaka', 'waymark://user@trips/osaka',
+    'https://elsewhere.example/trips/taipei', 'waymark://auth/callback?code=one',
+    'waymark://trips/taipei?token=some-token', 'waymark://trips/taipei/proposals/%2Fother',
+    'waymark://trips/taipei/proposals/%', 'waymark://trips:777/taipei', 'waymark://user@trips/taipei',
   ]) assert.equal(readDestination(link, 'https://waymark.example'), null)
 })
 
@@ -23,7 +23,7 @@ test('the sign-in callback is read as a callback, never as a trip to open', () =
   assert.deepEqual(readLink(`waymark://auth/callback?state=${state}&code=one-time`), { kind: 'auth', callback: { state, code: 'one-time' } })
   assert.deepEqual(readLink(`waymark://auth/callback?state=${state}&error=access_denied`), { kind: 'auth', callback: { state, error: 'access_denied' } })
   assert.equal(readDestination(`waymark://auth/callback?state=${state}&code=one-time`), null)
-  assert.deepEqual(readLink('waymark://trips/osaka/proposals/p7?join=1'), { kind: 'destination', destination: { tripId: 'osaka', proposalId: 'p7', join: true } })
+  assert.deepEqual(readLink('waymark://trips/taipei/proposals/p7?join=1'), { kind: 'destination', destination: { tripId: 'taipei', proposalId: 'p7', join: true } })
   assert.equal(readLink('waymark://settings'), null)
   assert.equal(readLink(null), null)
 })
@@ -42,11 +42,11 @@ test('a callback with the wrong shape, host or extra fields is not accepted', ()
 
 test('https trip links open only on an origin the app trusts, whichever of several that is', () => {
   const trusted = [null, 'https://waymark.example', undefined, 'not a url']
-  assert.deepEqual(readDestination('https://waymark.example/trips/osaka?join=1', trusted), { tripId: 'osaka', join: true })
-  assert.deepEqual(readDestination('https://waymark.example/trips/osaka/proposals/p7/', trusted), { tripId: 'osaka', proposalId: 'p7' })
-  assert.equal(readDestination('https://waymark.example.evil.test/trips/osaka', trusted), null)
-  assert.equal(readDestination('https://waymark.example/trips/osaka', []), null)
-  assert.equal(readDestination('https://waymark.example/trips/osaka'), null)
+  assert.deepEqual(readDestination('https://waymark.example/trips/taipei?join=1', trusted), { tripId: 'taipei', join: true })
+  assert.deepEqual(readDestination('https://waymark.example/trips/taipei/proposals/p7/', trusted), { tripId: 'taipei', proposalId: 'p7' })
+  assert.equal(readDestination('https://waymark.example.evil.test/trips/taipei', trusted), null)
+  assert.equal(readDestination('https://waymark.example/trips/taipei', []), null)
+  assert.equal(readDestination('https://waymark.example/trips/taipei'), null)
 })
 
 test('the create-trip link opens the form for a channel, from the app link and from the trusted https page', () => {
@@ -65,7 +65,7 @@ test('a create-trip link needs a clean channel, and "new" is never read as a tri
     'waymark://trips/new', 'waymark://trips/new?guild=1', 'waymark://trips/new?channel=', 'waymark://trips/new?channel=a%20b',
     'waymark://trips/new?channel=1&channel=2', 'waymark://trips/new?channel=1&join=1', 'waymark://trips/new?channel=1&token=x',
     `waymark://trips/new?channel=${'x'.repeat(65)}`, 'waymark://trips/new?guild=a%2Fb&channel=1', 'waymark://trips/new?channel=1#frag',
-    'waymark://trips/new/proposals/p1', 'waymark://trips/new/proposals/p1?join=1', 'waymark://trips/osaka/proposals/new',
+    'waymark://trips/new/proposals/p1', 'waymark://trips/new/proposals/p1?join=1', 'waymark://trips/taipei/proposals/new',
     'waymark://user@trips/new?channel=1', 'waymark://trips:9/new?channel=1',
   ]) assert.equal(readDestination(link, 'https://waymark.example'), null, link)
   // The real trip links are unchanged, including a trip whose ID only starts with "new".

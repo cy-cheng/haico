@@ -126,7 +126,7 @@ export function ManageScreen({ view, actor, busy, preview, connection, onMemory,
       </View>
   const previewPanel = preview && onResetDemo && <Panel>
         <Heading>Preview data</Heading>
-        <Copy muted>These scenarios use the shared Kansai fixture. Restarting a scenario resets your preview changes.</Copy>
+        <Copy muted>These scenarios use the shared Taipei fixture. Restarting a scenario resets your preview changes.</Copy>
         <View style={common.row}>
           <Button label="Restart preview" kind="quiet" onPress={() => onResetDemo('standard')} />
           <Button label="Start without a poll" kind="quiet" onPress={() => onResetDemo('no-summary')} />

@@ -58,18 +58,18 @@ export function replayOpenRouter(body: unknown, status?: number): ReplayStep {
   return { url: OPENROUTER_CHAT_URL, method: 'POST', body, status }
 }
 
-const nishikiMentions = { mentions: [{ label: 'Nishiki Market', city: 'Kyoto', sourceIds: ['m1', 'ky1'] }] }
+const tamsuiMentions = { mentions: [{ label: 'Tamsui Old Street', city: 'New Taipei', sourceIds: ['m1', 'ky1'] }] }
 const returnedModel = 'fixture/extraction-model-20261101'
 
 /** Valid structured output, with the cost the provider reported in `usage.cost`. */
-export const openRouterNishikiExtraction = replayOpenRouter(openRouterReply(returnedModel, nishikiMentions))
+export const openRouterTamsuiExtraction = replayOpenRouter(openRouterReply(returnedModel, tamsuiMentions))
 
 /** Plausible JSON that violates the schema (a string where an array of source IDs is required). */
 export const openRouterInvalidMentions = replayOpenRouter(openRouterReply(returnedModel,
-  { mentions: [{ label: 'Nishiki Market', city: 'Kyoto', sourceIds: 'm1' }] },
+  { mentions: [{ label: 'Tamsui Old Street', city: 'New Taipei', sourceIds: 'm1' }] },
   { prompt_tokens: 210, completion_tokens: 30, total_tokens: 240, cost: 0.0002 }))
 
-export const openRouterRepairedMentions = replayOpenRouter(openRouterReply(returnedModel, nishikiMentions,
+export const openRouterRepairedMentions = replayOpenRouter(openRouterReply(returnedModel, tamsuiMentions,
   { prompt_tokens: 330, completion_tokens: 48, total_tokens: 378, cost: 0.00041 }))
 
 export const openRouterRefusal = replayOpenRouter({
@@ -82,44 +82,44 @@ export const openRouterRefusal = replayOpenRouter({
 export const openRouterRateLimited = replayOpenRouter({ error: { code: 429, message: 'Rate limit exceeded' } }, 429)
 
 /** Usage without a cost, as a provider that does not report one would return it. */
-export const openRouterNoCost = replayOpenRouter(openRouterReply(returnedModel, nishikiMentions,
+export const openRouterNoCost = replayOpenRouter(openRouterReply(returnedModel, tamsuiMentions,
   { prompt_tokens: 210, completion_tokens: 48, total_tokens: 258 }))
 
-export const openRouterTranscript = replayWhisper({ text: ' 錦市場でお昼を食べよう。 ',
+export const openRouterTranscript = replayWhisper({ text: ' 我們去淡水老街吃午餐吧。 ',
   usage: { seconds: 2, input_tokens: 83, output_tokens: 30, total_tokens: 113, cost: 0.000508 } })
 
-export const openAiTranscript = replayWhisper({ text: ' 錦市場でお昼を食べよう。 ', usage: { type: 'duration', seconds: 2 } },
+export const openAiTranscript = replayWhisper({ text: ' 我們去淡水老街吃午餐吧。 ', usage: { type: 'duration', seconds: 2 } },
   undefined, OPENAI_TRANSCRIPTIONS_URL)
 
 // Synthetic wire responses. The text and source IDs match the milestone scenarios, not live recordings.
-export const nishikiExtraction = replayAnthropic(anthropicReply('claude-haiku-4-5-20251001', {
-  mentions: [{ label: 'Nishiki Market', city: 'Kyoto', sourceIds: ['m1', 'ky1'] }],
+export const tamsuiExtraction = replayAnthropic(anthropicReply('claude-haiku-4-5-20251001', {
+  mentions: [{ label: 'Tamsui Old Street', city: 'New Taipei', sourceIds: ['m1', 'ky1'] }],
 }))
 
 export const riversideExtraction = replayAnthropic(anthropicReply('claude-haiku-4-5-20251001', {
   mentions: [{ label: 'Riverside café', city: null, sourceIds: ['riverside-share'] }],
 }))
 
-export const gionRevision = replayAnthropic(anthropicReply(fixtureModels.planning, {
+export const dadaochengRevision = replayAnthropic(anthropicReply(fixtureModels.planning, {
   kind: 'patch',
   changes: [
-    { kind: 'add_stop', date: '2026-11-21', candidateId: 'yasaka',
-      start: '2026-11-21T14:00:00+09:00', end: '2026-11-21T14:40:00+09:00' },
-    { kind: 'add_stop', date: '2026-11-21', candidateId: 'hanamikoji',
-      start: '2026-11-21T15:00:00+09:00', end: '2026-11-21T15:45:00+09:00' },
+    { kind: 'add_stop', date: '2026-11-21', candidateId: 'bopiliao',
+      start: '2026-11-21T14:00:00+08:00', end: '2026-11-21T14:40:00+08:00' },
+    { kind: 'add_stop', date: '2026-11-21', candidateId: 'dihua',
+      start: '2026-11-21T15:00:00+08:00', end: '2026-11-21T15:45:00+08:00' },
   ],
   sourceIds: ['ky1'], warnings: [],
 } satisfies DraftResult))
 
-export const osakaRevision = replayAnthropic(anthropicReply(fixtureModels.planning, {
+export const taipeiRevision = replayAnthropic(anthropicReply(fixtureModels.planning, {
   kind: 'patch', changes: [
-    { kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T11:00:00+09:00' },
-    { kind: 'remove_stop', stopId: 'sCastle' },
+    { kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T11:00:00+08:00' },
+    { kind: 'remove_stop', stopId: 'sMemorial' },
   ],
   sourceIds: ['m3'], warnings: [],
 } satisfies DraftResult))
 
-export const nishikiTranscript = replayWhisper({ text: ' 錦市場でお昼を食べよう。 ', usage: { type: 'duration', seconds: 2 } })
+export const tamsuiTranscript = replayWhisper({ text: ' 我們去淡水老街吃午餐吧。 ', usage: { type: 'duration', seconds: 2 } })
 export const silentTranscript = replayWhisper({ text: '   ' })
 export const transcriptionUnavailable = replayWhisper({ error: { message: 'Service unavailable' } }, 503)
 

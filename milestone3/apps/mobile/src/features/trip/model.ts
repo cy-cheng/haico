@@ -39,7 +39,7 @@ export function dayTitle(dates: readonly string[], date: string) {
   return index >= 0 ? `Day ${index + 1} · ${label}` : label
 }
 
-/** Cities visited on the day, e.g. "Kyoto" or "Osaka · Kyoto". */
+/** Cities visited on the day, e.g. "New Taipei" or "Taipei · New Taipei". */
 export function dayCities(view: TripView, day: Day | undefined) {
   const cities = [...new Set((day ? allStops(day) : []).flatMap((stop) => candidateOf(view, stop.candidateId)?.place?.city ?? []))]
   return cities.length ? cities.join(' · ') : view.trip.details?.cities.join(' · ') ?? ''
@@ -54,6 +54,7 @@ export function durationText(minutes: number | null | undefined) {
 export function fareText(fare: RouteOption['fare'] | null | undefined) {
   if (!fare) return null
   if (fare.currency === 'JPY') return `¥${Math.round(fare.amount).toLocaleString('en-US')}`
+  if (fare.currency === 'TWD') return `NT$${Math.round(fare.amount).toLocaleString('en-US')}`
   try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: fare.currency }).format(fare.amount) }
   catch { return `${fare.amount} ${fare.currency}` }
 }

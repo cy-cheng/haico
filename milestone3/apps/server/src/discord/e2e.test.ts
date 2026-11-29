@@ -31,9 +31,9 @@ let counter = 0
 const fresh = () => String(BigInt(snowflakeAt(Date.now())) + BigInt(++counter))
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-const nishiki: Place = { id: 'place-nishiki', name: 'Nishiki Market', coordinates: { lat: 35.005, lng: 135.765 }, city: 'Kyoto', address: 'Nakagyo Ward, Kyoto' }
-const riversideKyoto: Place = { id: 'place-riverside-kyoto', name: 'Riverside café', coordinates: { lat: 35.006, lng: 135.772 }, city: 'Kyoto', address: 'Higashiyama, Kyoto' }
-const riversideOsaka: Place = { id: 'place-riverside-osaka', name: 'Riverside café', coordinates: null, city: 'Osaka', address: 'Kita Ward, Osaka' }
+const tamsui: Place = { id: 'ChIJkf3MYFilQjQRxSE-z1AbDKQ', name: 'Tamsui Old Street', coordinates: { lat: 25.1689, lng: 121.4441 }, city: 'New Taipei', address: 'Tamsui District, New Taipei' }
+const riversideNewTaipei: Place = { id: 'place-riverside-newtaipei', name: 'Riverside café', coordinates: { lat: 25.1675, lng: 121.4430 }, city: 'New Taipei', address: 'Danshui Riverside, New Taipei' }
+const riversideTaipei: Place = { id: 'place-riverside-taipei', name: 'Riverside café', coordinates: null, city: 'Taipei', address: 'Kita Ward, Taipei' }
 
 // ---------------------------------------------------------------- the scripted outside world
 
@@ -46,7 +46,7 @@ function world() {
       switch (input.task) {
         case 'extract': {
           seenImages.push(input.images ?? [])
-          const mentions = /nishiki/i.test(input.text) ? [{ label: 'Nishiki Market', city: 'Kyoto', sourceIds: [id] }]
+          const mentions = /tamsui/i.test(input.text) ? [{ label: 'Tamsui Old Street', city: 'New Taipei', sourceIds: [id] }]
             : /riverside/i.test(input.text) ? [{ label: 'Riverside café', city: null, sourceIds: [id] }] : []
           return { mentions }
         }
@@ -58,10 +58,10 @@ function world() {
           const ids = [...input.text.matchAll(/^\[(\d+)\]/gm)].map(match => match[1])
           return {
             notes: [
-              { state: 'decided', text: 'Lunch at Nishiki Market on Day 2', sourceIds: [ids[0]] },
+              { state: 'decided', text: 'Lunch at Tamsui Old Street on Day 2', sourceIds: [ids[0]] },
               { state: 'undecided', text: 'Day 2 afternoon is still open', sourceIds: [ids.at(-1)] },
             ],
-            poll: { question: 'Day 2 afternoon', options: [{ label: 'Stroll in Gion' }, { label: 'Arashiyama bamboo' }] },
+            poll: { question: 'Day 2 afternoon', options: [{ label: 'Stroll in Dadaocheng' }, { label: 'Fisherman\'s Wharf' }] },
           }
         }
         default: throw new Error('Unexpected model task ' + input.task)
@@ -69,7 +69,7 @@ function world() {
     },
   }
   const search = async (_tripId: string, query: string): Promise<Place[]> =>
-    /kamogawa/i.test(query) ? [riversideKyoto] : /nishiki/i.test(query) ? [nishiki] : /riverside/i.test(query) ? [riversideKyoto, riversideOsaka] : []
+    /danshui/i.test(query) ? [riversideNewTaipei] : /tamsui/i.test(query) ? [tamsui] : /riverside/i.test(query) ? [riversideNewTaipei, riversideTaipei] : []
   const adapters: MemoryAdapters = {
     model: () => model,
     places: () => ({ searchPlaces: search, facts: async placeId => ({ placeId, openingIntervals: null }) }),
@@ -84,12 +84,12 @@ function planningModel(db: DatabaseSync): ModelPort {
   return {
     async generate() {
       const view = readTrip(db, String(db.prepare('SELECT id FROM trips').get()!.id))!
-      const place = view.memory.candidates.find(candidate => candidate.label === 'Nishiki Market')!
-      const day = (date: string, stops: unknown[]) => ({ date, departAt: `${date}T09:00:00+09:00`, stops, split: null })
+      const place = view.memory.candidates.find(candidate => candidate.label === 'Tamsui Old Street')!
+      const day = (date: string, stops: unknown[]) => ({ date, departAt: `${date}T09:00:00+08:00`, stops, split: null })
       return {
         kind: 'drafted', changes: [], question: null, options: [], reason: null, warnings: [], sourceIds: [place.sourceIds[0]],
         days: [day('2026-11-20', []), day('2026-11-21', [{
-          candidateId: place.id, start: '2026-11-21T12:00:00+09:00', end: '2026-11-21T13:00:00+09:00', sourceIds: [place.sourceIds[0]],
+          candidateId: place.id, start: '2026-11-21T12:00:00+08:00', end: '2026-11-21T13:00:00+08:00', sourceIds: [place.sourceIds[0]],
         }]), day('2026-11-22', [])],
       }
     },
@@ -263,7 +263,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   for (const [user, code] of [[mia, 'code-111'], [alex, 'code-222'], [ben, 'code-333']]) sessions[user] = await signIn(current.server, code)
   const made = await current.server.app.inject({
     method: 'POST', url: '/api/v1/trips', headers: { ...bearer(sessions[mia]), 'idempotency-key': 'create' },
-    payload: { name: 'Kansai Fall Trip', channelId, timezone: 'Asia/Tokyo', firstDate: '2026-11-20', lastDate: '2026-11-22' },
+    payload: { name: 'Taipei Fall Trip', channelId, timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-22' },
   })
   assert.equal(made.statusCode, 201, made.body)
   const tripId = made.json<{ id: string }>().id
@@ -292,39 +292,39 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
 
   // A message from before the scope is not collected, and nor is its audio downloaded.
   const old = Date.now() - 3_600_000
-  await bot.say(ben, 'Old plan: Nishiki Market', { createdTimestamp: old })
+  await bot.say(ben, 'Old plan: Tamsui Old Street', { createdTimestamp: old })
   await bot.settle()
   assert.equal((await http()).memory.sources.length, 0)
 
-  // ---- Scenario 1: Mia shares a Reel about Nishiki. The import runs, #11 appears, Alex votes with a button.
+  // ---- Scenario 1: Mia shares a Reel about Tamsui. The import runs, #11 appears, Alex votes with a button.
   const reel = 'https://www.instagram.com/reel/C9x2kQ/'
-  const shared = await bot.say(mia, `Lunch at Nishiki Market on Day 2? ${reel}`, {
+  const shared = await bot.say(mia, `Lunch at Tamsui Old Street on Day 2? ${reel}`, {
     attachments: new Map([['p', { url: 'https://cdn.discordapp.com/attachments/1/market.png', contentType: 'image/png' }]]),
-    embeds: [{ url: reel, author: { name: 'kyoto.eats' }, thumbnail: { url: 'https://img.example.test/t.jpg' } }],
+    embeds: [{ url: reel, author: { name: 'taipei.eats' }, thumbnail: { url: 'https://img.example.test/t.jpg' } }],
   })
   await bot.settle()
   let view = await http()
-  const nishikiCandidate = view.memory.candidates.find(candidate => candidate.label === 'Nishiki Market')!
-  assert.equal(nishikiCandidate.state, 'resolved')
-  assert.equal(nishikiCandidate.place?.id, 'place-nishiki')
-  assert.deepEqual(nishikiCandidate.sourceIds, [shared])
+  const tamsuiCandidate = view.memory.candidates.find(candidate => candidate.label === 'Tamsui Old Street')!
+  assert.equal(tamsuiCandidate.state, 'resolved')
+  assert.equal(tamsuiCandidate.place?.id, 'ChIJkf3MYFilQjQRxSE-z1AbDKQ')
+  assert.deepEqual(tamsuiCandidate.sourceIds, [shared])
   assert.equal(view.memory.sources.find(source => source.id === shared)?.importState?.status, 'imported')
   assert.deepEqual(outside.seenImages[0], ['https://cdn.discordapp.com/attachments/1/market.png'])
-  const placeCard = bot.latest('Nishiki Market')
-  assert.match(placeCard.body.embeds[0].description, /kyoto\.eats/)
+  const placeCard = bot.latest('Tamsui Old Street')
+  assert.match(placeCard.body.embeds[0].description, /taipei\.eats/)
 
-  const heart = `wm:place:heart:${tripId}:${nishikiCandidate.id}`
+  const heart = `wm:place:heart:${tripId}:${tamsuiCandidate.id}`
   const voted = await bot.press(alex, placeCard, heart)
   assert.deepEqual(voted.replies, [])
   // Ben reads it through the HTTP API: the vote is visible there.
-  assert.deepEqual((await http(ben)).memory.candidates.find(candidate => candidate.id === nishikiCandidate.id)!.votes, [{ memberId: alex, value: 'heart' }])
+  assert.deepEqual((await http(ben)).memory.candidates.find(candidate => candidate.id === tamsuiCandidate.id)!.votes, [{ memberId: alex, value: 'heart' }])
   assert.equal(buttonOf(placeCard, heart).label, '1')
 
   // A second share of the same place adds a source and redraws #11; it does not post another card.
   const postedBefore = discord.order.length
-  const second = await bot.say(ben, 'Yes! Nishiki Market is a must')
+  const second = await bot.say(ben, 'Yes! Tamsui Old Street is a must')
   await bot.settle()
-  assert.deepEqual((await http()).memory.candidates.find(candidate => candidate.label === 'Nishiki Market')!.sourceIds, [shared, second])
+  assert.deepEqual((await http()).memory.candidates.find(candidate => candidate.label === 'Tamsui Old Street')!.sourceIds, [shared, second])
   assert.equal(discord.order.length, postedBefore)
 
   // ---- Scenario 1 (Ben): a voice note about a riverside cafe. Waymark cannot tell which one and asks (#22).
@@ -338,7 +338,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   const needs = bot.latest('Needs details')
   const opened = await bot.press(ben, needs, 'Add place')
   assert.equal(opened.modals.length, 1, 'Add place opens a dialog')
-  const submit = interaction('modal', `wm:clarify:find:${tripId}:${riverside.id}`, { channelId, messageId: needs.id }, ben, { [venueField]: 'Riverside café Kamogawa' })
+  const submit = interaction('modal', `wm:clarify:find:${tripId}:${riverside.id}`, { channelId, messageId: needs.id }, ben, { [venueField]: 'Riverside café Danshui' })
   current.fake.emitter.emit('interactionCreate', submit.raw)
   await current.connection.idle()
   assert.equal(title(needs), '✓ Clarified')
@@ -346,7 +346,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   view = await http()
   const resolved = view.memory.candidates.find(candidate => candidate.id === riverside.id)!
   assert.equal(resolved.state, 'resolved')
-  assert.equal(resolved.place?.id, 'place-riverside-kyoto')
+  assert.equal(resolved.place?.id, 'place-riverside-newtaipei')
   assert.deepEqual(resolved.sourceIds, [voice], 'the original share stays attached')
   assert.match(title(needs)!, /Riverside café · added to shortlist/)
 
@@ -363,8 +363,8 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   assert.ok(buttonOf(summaryCard, 'Generate plan'))
   view = await http()
   assert.equal(view.memory.summaries.length, 1)
-  const gion = view.memory.summaries[0].poll!.options[0]
-  await bot.press(alex, poll, `wm:poll:vote:${tripId}:${gion.id}`)
+  const dadaocheng = view.memory.summaries[0].poll!.options[0]
+  await bot.press(alex, poll, `wm:poll:vote:${tripId}:${dadaocheng.id}`)
   assert.deepEqual((await http()).memory.summaries[0].poll!.options[0].voterIds, [alex])
 
   // A summary started from the app (no chooser) is announced by the job event alone, and only once.
@@ -411,8 +411,8 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   assert.deepEqual(log, [])
 
   // #11 still takes votes.
-  await bot.press(ben, placeCard, `wm:place:check:${tripId}:${nishikiCandidate.id}`)
-  assert.deepEqual((await http()).memory.candidates.find(candidate => candidate.id === nishikiCandidate.id)!.votes.map(vote => [vote.memberId, vote.value]),
+  await bot.press(ben, placeCard, `wm:place:check:${tripId}:${tamsuiCandidate.id}`)
+  assert.deepEqual((await http()).memory.candidates.find(candidate => candidate.id === tamsuiCandidate.id)!.votes.map(vote => [vote.memberId, vote.value]),
     [[alex, 'heart'], [ben, 'check']])
 
   // The Save & finish dialog survived: Save & finish pauses collection and redraws #21 as Saved.
@@ -434,7 +434,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   const file = await current.server.app.inject({ url: url.pathname + url.search })
   assert.equal(file.statusCode, 200, file.body)
   assert.match(String(file.headers['content-type']), /text\/calendar/)
-  assert.match(file.body, /BEGIN:VCALENDAR[\s\S]*SUMMARY:Nishiki Market[\s\S]*END:VCALENDAR/)
+  assert.match(file.body, /BEGIN:VCALENDAR[\s\S]*SUMMARY:Tamsui Old Street[\s\S]*END:VCALENDAR/)
   // The link is signed for Ben: it fails if it is changed to name someone else.
   const tampered = await current.server.app.inject({ url: url.pathname + url.search.replace(`member=${ben}`, `member=${alex}`) })
   assert.equal(tampered.statusCode, 401)
@@ -442,10 +442,10 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
 
   // Someone who can no longer read the channel gets 403, and nothing is written.
   readable[channelId] = [mia, ben]
-  const denied = await bot.press(alex, placeCard, `wm:place:cross:${tripId}:${nishikiCandidate.id}`)
+  const denied = await bot.press(alex, placeCard, `wm:place:cross:${tripId}:${tamsuiCandidate.id}`)
   assert.equal(denied.replies.length, 1)
   assert.equal(title(denied.replies[0]), 'You do not have access to this')
-  assert.deepEqual((await http()).memory.candidates.find(candidate => candidate.id === nishikiCandidate.id)!.votes.map(vote => vote.memberId), [alex, ben])
+  assert.deepEqual((await http()).memory.candidates.find(candidate => candidate.id === tamsuiCandidate.id)!.votes.map(vote => vote.memberId), [alex, ben])
   assert.equal(log.length, 1)
   assert.match(String((log[0] as unknown[])[1]), /read this channel/)
 })
@@ -465,7 +465,7 @@ async function startTrip(t: TestContext) {
   for (const [user, code] of [[mia, 'code-111'], [alex, 'code-222'], [ben, 'code-333']]) sessions[user] = await signIn(current.server, code)
   const made = await current.server.app.inject({
     method: 'POST', url: '/api/v1/trips', headers: { ...bearer(sessions[mia]), 'idempotency-key': 'create' },
-    payload: { name: 'Kansai Fall Trip', channelId, timezone: 'Asia/Tokyo', firstDate: '2026-11-20', lastDate: '2026-11-22' },
+    payload: { name: 'Taipei Fall Trip', channelId, timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-22' },
   })
   const tripId = made.json<{ id: string }>().id
   for (const user of [alex, ben]) await current.server.app.inject({ method: 'POST', url: `/api/v1/trips/${tripId}/join`, headers: { ...bearer(sessions[user]), 'idempotency-key': 'join' } })
@@ -481,7 +481,7 @@ async function startTrip(t: TestContext) {
 test('Include earlier messages reads the channel back, bounded and without collecting anything twice', async t => {
   const trip = await startTrip(t)
   const { bot, http, discord } = trip
-  const first = bot.sayQuietly(ben, 'Nishiki Market looks great')
+  const first = bot.sayQuietly(ben, 'Tamsui Old Street looks great')
   const second = bot.sayQuietly(alex, 'Riverside café maybe?')
   await bot.say(mia, `<@${botId}> catch up`)
   await bot.press(mia, bot.latest('Which messages should I read?'), /^Include earlier messages/)
@@ -490,7 +490,7 @@ test('Include earlier messages reads the channel back, bounded and without colle
   assert.equal(view.collection, 'active')
   assert.deepEqual(view.scope, { mode: 'history' })
   assert.deepEqual(view.memory.sources.map(source => source.id), [first, second], 'oldest first; the mention itself and the bot cards are not messages to read')
-  assert.deepEqual(view.memory.candidates.map(candidate => candidate.label).sort(), ['Nishiki Market', 'Riverside café'])
+  assert.deepEqual(view.memory.candidates.map(candidate => candidate.label).sort(), ['Riverside café', 'Tamsui Old Street'])
 
   // Reading the channel again returns the jobs it already has.
   const jobs = () => Number(trip.db.prepare('SELECT count(*) AS n FROM job_queue WHERE kind = ?').get('ingest')!.n)
@@ -521,9 +521,9 @@ test('a summary range reads the messages the bot never saw: From here starts at 
   const trip = await startTrip(t)
   const { bot, http } = trip
   assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
-  const before = bot.sayQuietly(alex, 'Gion walk after lunch?')
-  const anchor = bot.sayQuietly(ben, 'Or Arashiyama?')
-  const after = bot.sayQuietly(mia, 'Nishiki Market first')
+  const before = bot.sayQuietly(alex, 'Dadaocheng walk after lunch?')
+  const anchor = bot.sayQuietly(ben, 'Or Fisherman\'s Wharf?')
+  const after = bot.sayQuietly(mia, 'Tamsui Old Street first')
   // A message from before collection started is outside the scope and is not read, wherever it is asked from.
   const outside = bot.sayQuietly(ben, 'Old idea', { createdTimestamp: Date.now() - 3_600_000 })
   const here = await trip.command({ kind: 'summarize', range: { mode: 'from_here', messageId: anchor } }, 's1')
@@ -546,7 +546,7 @@ test('after a restart the bot catches up on messages posted while it was down, i
   const trip = await startTrip(t)
   const { bot, http } = trip
   assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
-  const live = await bot.say(mia, 'Lunch at Nishiki Market?')
+  const live = await bot.say(mia, 'Lunch at Tamsui Old Street?')
   await bot.settle()
   await trip.restart()
   const missed = bot.sayQuietly(ben, 'Riverside café on Day 3')
@@ -569,33 +569,33 @@ test('edited and deleted messages: edits are imported again, deletions redact th
   const trip = await startTrip(t)
   const { bot, http } = trip
   assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
-  const a = await bot.say(mia, 'Lunch at Nishiki Market')
-  const b = await bot.say(ben, 'Nishiki Market is great')
+  const a = await bot.say(mia, 'Lunch at Tamsui Old Street')
+  const b = await bot.say(ben, 'Tamsui Old Street is great')
   await bot.settle()
   let view = await http()
-  const nishiki = view.memory.candidates.find(candidate => candidate.label === 'Nishiki Market')!
-  assert.deepEqual(nishiki.sourceIds, [a, b])
+  const tamsui = view.memory.candidates.find(candidate => candidate.label === 'Tamsui Old Street')!
+  assert.deepEqual(tamsui.sourceIds, [a, b])
   assert.equal(view.memory.revision, 1)
   const importOf = (id: string) => view.memory.sources.find(source => source.id === id)!
 
   // The same words again (an embed arriving, an echo) change nothing and import nothing.
   const jobs = () => Number(trip.db.prepare('SELECT count(*) AS n FROM job_queue').get()!.n)
   const jobsBefore = jobs()
-  await bot.edit(b, { content: 'Nishiki Market is great' })
+  await bot.edit(b, { content: 'Tamsui Old Street is great' })
   assert.equal(jobs(), jobsBefore)
 
   // A new wording of the same place is read again and attaches again; nothing a plan could use changed.
   const firstJob = (importOf(b).importState as { jobId: string }).jobId
-  await bot.edit(b, { content: 'Nishiki Market is great, go early' })
+  await bot.edit(b, { content: 'Tamsui Old Street is great, go early' })
   await bot.settle()
   view = await http()
-  assert.equal(importOf(b).text, 'Nishiki Market is great, go early')
+  assert.equal(importOf(b).text, 'Tamsui Old Street is great, go early')
   assert.equal(importOf(b).importState?.status, 'imported')
   assert.notEqual((importOf(b).importState as { jobId: string }).jobId, firstJob)
-  assert.deepEqual(view.memory.candidates.find(candidate => candidate.id === nishiki.id)!.sourceIds, [a, b])
+  assert.deepEqual(view.memory.candidates.find(candidate => candidate.id === tamsui.id)!.sourceIds, [a, b])
   assert.equal(view.memory.revision, 1)
   // The same edit delivered twice is read once.
-  await bot.edit(b, { content: 'Nishiki Market is great, go early' })
+  await bot.edit(b, { content: 'Tamsui Old Street is great, go early' })
   await bot.settle()
   assert.equal(jobs(), jobsBefore + 1)
 
@@ -603,7 +603,7 @@ test('edited and deleted messages: edits are imported again, deletions redact th
   await bot.edit(b, { content: 'Actually the Riverside café' })
   await bot.settle()
   view = await http()
-  assert.deepEqual(view.memory.candidates.find(candidate => candidate.id === nishiki.id)!.sourceIds, [a])
+  assert.deepEqual(view.memory.candidates.find(candidate => candidate.id === tamsui.id)!.sourceIds, [a])
   assert.deepEqual(view.memory.candidates.find(candidate => candidate.label === 'Riverside café')!.sourceIds, [b])
   assert.equal(view.memory.revision, 2)
 
@@ -614,10 +614,10 @@ test('edited and deleted messages: edits are imported again, deletions redact th
   view = await http()
   const reelJob = (importOf(c).importState as { jobId: string }).jobId
   const revision = view.memory.revision
-  await bot.edit(c, { embeds: [{ url: reel, author: { name: 'kyoto.eats' }, thumbnail: { url: 'https://img.example.test/t.jpg' } }] })
+  await bot.edit(c, { embeds: [{ url: reel, author: { name: 'taipei.eats' }, thumbnail: { url: 'https://img.example.test/t.jpg' } }] })
   await bot.settle()
   view = await http()
-  assert.equal(importOf(c).sharedPost?.author, 'kyoto.eats')
+  assert.equal(importOf(c).sharedPost?.author, 'taipei.eats')
   assert.equal((importOf(c).importState as { jobId: string }).jobId, reelJob)
   assert.equal(view.memory.revision, revision)
 
@@ -629,7 +629,7 @@ test('edited and deleted messages: edits are imported again, deletions redact th
   assert.equal(importOf(a).url, null)
   assert.equal(importOf(a).deleted, true)
   assert.equal(trip.db.prepare('SELECT count(*) AS n FROM memory_sources WHERE source_id = ?').get(a)!.n, 0)
-  assert.deepEqual(view.memory.candidates.find(candidate => candidate.id === nishiki.id)!.sourceIds, [a])
+  assert.deepEqual(view.memory.candidates.find(candidate => candidate.id === tamsui.id)!.sourceIds, [a])
   assert.equal(view.memory.revision, revision)
   const retry = await trip.command({ kind: 'retry_import', sourceId: a }, 'r1')
   assert.equal(retry.statusCode, 409)
@@ -639,7 +639,7 @@ test('edited and deleted messages: edits are imported again, deletions redact th
   assert.equal((await http()).memory.summaries[0].messageCount, 2, 'the deleted message is not summarized (b and c are)')
 
   // Several at once (a moderator clearing messages), and a message edited that the bot never saw is read as a new one.
-  const d = await bot.say(ben, 'Nishiki Market again')
+  const d = await bot.say(ben, 'Tamsui Old Street again')
   const e = await bot.say(ben, 'And the Riverside café again')
   await bot.remove(d, e)
   view = await http()
@@ -655,12 +655,12 @@ test('edited and deleted messages: edits are imported again, deletions redact th
 test('a collect sent from the app with a wider scope reads the channel back too, but From now on reads nothing earlier', async t => {
   const trip = await startTrip(t)
   const { bot, http } = trip
-  const earlier = bot.sayQuietly(ben, 'Nishiki Market, definitely')
+  const earlier = bot.sayQuietly(ben, 'Tamsui Old Street, definitely')
   assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
   await bot.settle()
   assert.equal((await http()).memory.sources.length, 0)
   const anchor = bot.sayQuietly(alex, 'Riverside café on Day 2')
-  const later = bot.sayQuietly(ben, 'Nishiki Market again')
+  const later = bot.sayQuietly(ben, 'Tamsui Old Street again')
   assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_message', messageId: anchor } }, 'c2')).statusCode, 200)
   await bot.settle()
   assert.deepEqual((await http()).memory.sources.map(source => source.id), [anchor, later])

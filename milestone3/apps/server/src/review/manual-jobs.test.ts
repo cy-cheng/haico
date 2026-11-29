@@ -8,7 +8,7 @@ import { openDatabase, seedDemo } from '../db/index.js'
 import { buildLocalServer } from '../http/server.js'
 import { seedReviewDemo } from './seed-proposal.js'
 
-const root = '/api/v1/trips/osaka'
+const root = '/api/v1/trips/taipei'
 const token = { authorization: 'Bearer member' }
 const base = { planVersion: 1, memoryRevision: 4 }
 
@@ -52,18 +52,18 @@ test('a replacement compares its final schedule with the accepted itinerary and 
   const first = await api.get('')
   const original = first.json<TripView>()
   const request = manual([
-    { kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T08:30:00+09:00' },
-    { kind: 'add_stop', date: '2026-11-21', candidateId: 'yasaka', start: '2026-11-21T14:15:00+09:00', end: '2026-11-21T14:45:00+09:00' },
-    { kind: 'retime', stopId: 'sTsuten', start: '2026-11-22T13:05:00+09:00', end: '2026-11-22T14:05:00+09:00' },
+    { kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T08:30:00+08:00' },
+    { kind: 'add_stop', date: '2026-11-21', candidateId: 'bopiliao', start: '2026-11-21T14:15:00+08:00', end: '2026-11-21T14:45:00+08:00' },
+    { kind: 'retime', stopId: 'sLongshan', start: '2026-11-22T13:05:00+08:00', end: '2026-11-22T14:05:00+08:00' },
   ], 'p7')
   const job = await api.plan(request, 'edit')
   assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal')
   const proposal = (await api.get('/proposals/' + job.result.proposalId)).json<Proposal>()
   assert.equal(proposal.differences.length, 3)
   const changes = proposal.differences.join('\n')
-  assert.match(changes, /Remove Osaka Castle/)
-  assert.match(changes, /Add Yasaka Shrine/)
-  assert.match(changes, /Change Tsutenkaku/)
+  assert.match(changes, /Remove Chiang Kai-shek Memorial Hall/)
+  assert.match(changes, /Add Bopiliao Historic Block/)
+  assert.match(changes, /Change Longshan Temple/)
   assert.doesNotMatch(changes, /Departure/)
   const view = (await api.get('')).json<TripView>()
   assert.deepEqual(view.accepted, original.accepted)
@@ -90,17 +90,17 @@ test('a replacement compares its final schedule with the accepted itinerary and 
 
 test('editing out an intermediate stop still discloses the direct travel leg removed by the first edit', async t => {
   const api = server(t)
-  const first = await api.plan(manual([{ kind: 'add_stop', date: '2026-11-22', candidateId: 'yasaka',
-    start: '2026-11-22T11:35:00+09:00', end: '2026-11-22T11:45:00+09:00' }]), 'intermediate')
+  const first = await api.plan(manual([{ kind: 'add_stop', date: '2026-11-22', candidateId: 'bopiliao',
+    start: '2026-11-22T11:35:00+08:00', end: '2026-11-22T11:45:00+08:00' }]), 'intermediate')
   assert.ok(first.status === 'succeeded' && first.result.kind === 'proposal')
   const proposal = (await api.get('/proposals/' + first.result.proposalId)).json<Proposal>()
-  const intermediate = proposal.preview.days[2].stops.find(stop => stop.candidateId === 'yasaka')
+  const intermediate = proposal.preview.days[2].stops.find(stop => stop.candidateId === 'bopiliao')
   assert.ok(intermediate)
   const edited = await api.plan(manual([{ kind: 'remove_stop', stopId: intermediate.id }], proposal.id), 'undo-stop')
   assert.ok(edited.status === 'succeeded' && edited.result.kind === 'proposal')
   const final = (await api.get('/proposals/' + edited.result.proposalId)).json<Proposal>()
   assert.equal(final.differences.length, 1)
-  assert.match(final.differences[0], /direct travel leg from Osaka Castle to Shinsekai/)
+  assert.match(final.differences[0], /direct travel leg from Chiang Kai-shek Memorial Hall to Ximending/)
 })
 
 test('an infeasible edit keeps its predecessor pending and its failed job survives a restart', async t => {
@@ -149,7 +149,7 @@ test('the command boundary validates nested manual inputs before recording a job
     { ...valid, request: { kind: 'manual', changes: [null] } },
     { ...valid, request: { kind: 'manual', changes: [{ kind: 'remove_stop', stopId: 's1', authorId: 'mia' }] } },
     { ...valid, request: { kind: 'manual', changes: [{ kind: 'retime_day', date: '2026-11-20', departAt: '10:00' }] } },
-    { ...valid, request: { kind: 'manual', changes: [{ kind: 'add_stop', date: '2026-11-21', candidateId: 'yasaka' }] } },
+    { ...valid, request: { kind: 'manual', changes: [{ kind: 'add_stop', date: '2026-11-21', candidateId: 'bopiliao' }] } },
   ]) {
     const result = await api.post(payload, 'check-format')
     assert.equal(result.statusCode, 422, result.body)

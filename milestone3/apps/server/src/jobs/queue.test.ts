@@ -9,7 +9,7 @@ import { TripError } from '../review/service.js'
 import { JobCancelled, JobFailure, JobQueue, type JobQueueOptions } from './queue.js'
 
 const trip = (id: string) => ({
-  trip: { id, name: id, channelId: 'ch-' + id, timezone: 'Asia/Tokyo', firstDate: '2026-12-01', lastDate: '2026-12-02' },
+  trip: { id, name: id, channelId: 'ch-' + id, timezone: 'Asia/Taipei', firstDate: '2026-12-01', lastDate: '2026-12-02' },
   members: [{ id: 'mia', name: 'Mia' }], collection: 'inactive', epoch: 0, scope: null,
   memory: { revision: 0, summaries: [], candidates: [], preferences: [], sources: [] }, accepted: null, pending: [],
 } as const)

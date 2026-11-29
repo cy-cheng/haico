@@ -9,12 +9,12 @@ import { openRouterFixtureModels, openRouterRefusal, replayFetch, type ReplaySte
 import { createOpenRouterModel } from '../model/openrouter.js'
 import type { ProviderFetch } from '../model/provider.js'
 import { seedReviewDemo } from '../review/seed-proposal.js'
-import { answer, change, day3, day3Request, gion, gionChanges, gionClarify, gionRequest } from './fixtures.js'
+import { answer, change, day3, day3Request, dadaocheng, dadaochengChanges, dadaochengClarify, dadaochengRequest } from './fixtures.js'
 import { registerPlanner, type PlannerServices } from './handlers.js'
 
-const root = '/api/v1/trips/osaka'
+const root = '/api/v1/trips/taipei'
 const headers = { authorization: 'Bearer member' }
-const at = (date: string, time: string) => `${date}T${time}:00+09:00`
+const at = (date: string, time: string) => `${date}T${time}:00+08:00`
 
 type Kit = ReturnType<typeof kit>
 
@@ -61,21 +61,21 @@ function kit(t: TestContext, options: { steps?: ReplayStep[]; model?: ModelPort 
 }
 
 const hours = (open: string, close: string, date = '2026-11-21') =>
-  ({ start: new Date(`${date}T${open}:00+09:00`).toISOString(), end: new Date(`${date}T${close}:00+09:00`).toISOString() })
+  ({ start: new Date(`${date}T${open}:00+08:00`).toISOString(), end: new Date(`${date}T${close}:00+08:00`).toISOString() })
 
-// Yasaka is open 06:00-18:00 on Day 2. Hanamikoji's lookup fails, which means unknown.
-const gionFacts: PlannerServices['facts'] = async (placeId): Promise<PlaceFacts> => {
-  if (placeId === 'place-yasaka') return { placeId, openingIntervals: [hours('06:00', '18:00')] }
-  if (placeId === 'place-hanamikoji') throw new Error('Places timed out')
+// Bopiliao is open 06:00-18:00 on Day 2. Dihua Street's lookup fails, which means unknown.
+const dadaochengFacts: PlannerServices['facts'] = async (placeId): Promise<PlaceFacts> => {
+  if (placeId === 'ChIJ3bYX0KipQjQR6Q_UrbthM_8') return { placeId, openingIntervals: [hours('06:00', '18:00')] }
+  if (placeId === 'ChIJeXELiROpQjQR1REJMdOO8Xo') throw new Error('Places timed out')
   return { placeId, openingIntervals: null }
 }
 
-test('scenario 2: choosing Gion yields a pending Day 2 afternoon preview and changes nothing until Apply', async t => {
-  const api = kit(t, { steps: [gion], facts: gionFacts })
+test('scenario 2: choosing Dadaocheng yields a pending Day 2 afternoon preview and changes nothing until Apply', async t => {
+  const api = kit(t, { steps: [dadaocheng], facts: dadaochengFacts })
   const before = await api.view()
-  const jobId = await api.start(gionRequest, 'gion')
+  const jobId = await api.start(dadaochengRequest, 'dadaocheng')
   // The same Idempotency-Key is the same job, and it is not planned twice.
-  assert.equal(await api.start(gionRequest, 'gion'), jobId)
+  assert.equal(await api.start(dadaochengRequest, 'dadaocheng'), jobId)
   await api.queue.drain()
   const done = await api.job(jobId)
   assert.equal(done.status, 'succeeded', JSON.stringify(done))
@@ -89,7 +89,7 @@ test('scenario 2: choosing Gion yields a pending Day 2 afternoon preview and cha
   assert.deepEqual(proposal.preview.days[0], original.days[0])
   assert.deepEqual(proposal.preview.days[2], original.days[2])
   const afternoon = proposal.preview.days[1]
-  assert.deepEqual(afternoon.stops.map(stop => stop.candidateId), ['nishiki', 'yasaka', 'hanamikoji'])
+  assert.deepEqual(afternoon.stops.map(stop => stop.candidateId), ['tamsui', 'bopiliao', 'dihua'])
   assert.deepEqual(afternoon.stops[0], original.days[1].stops[0])
   assert.deepEqual(afternoon.stops.slice(1).map(stop => [stop.start, stop.end]), [
     [at('2026-11-21', '14:00'), at('2026-11-21', '14:40')], [at('2026-11-21', '15:00'), at('2026-11-21', '15:45')],
@@ -98,8 +98,8 @@ test('scenario 2: choosing Gion yields a pending Day 2 afternoon preview and cha
   // The two new stops get legs so Transport has something to show. Their time is unknown until a route is chosen.
   assert.deepEqual(afternoon.legs.map(leg => [leg.fromStopId, leg.toStopId, leg.minutes]),
     [[afternoon.stops[0].id, afternoon.stops[1].id, null], [afternoon.stops[1].id, afternoon.stops[2].id, null]])
-  assert.deepEqual(proposal.differences.map(line => line.replace(/ from .*/, '')), ['Add Yasaka Shrine', 'Add Hanamikoji'])
-  // The failed Hanamikoji lookup is a warning, not a failure.
+  assert.deepEqual(proposal.differences.map(line => line.replace(/ from .*/, '')), ['Add Bopiliao Historic Block', 'Add Dihua Street'])
+  // The failed Dihua Street lookup is a warning, not a failure.
   assert.deepEqual(proposal.warnings.map(warning => [warning.code, warning.stopId]), [['HOURS_UNKNOWN', afternoon.stops[2].id]])
   const sources = (await api.view()).memory.sources
   const request = sources.find(source => source.origin === 'app')!
@@ -117,11 +117,11 @@ test('scenario 2: choosing Gion yields a pending Day 2 afternoon preview and cha
   assert.deepEqual(api.bodies[0].response_format.json_schema, { ...api.bodies[0].response_format.json_schema, name: 'waymark_revise', strict: true })
   const { data } = api.shown(0)
   assert.equal(data.requestSourceId, request.id)
-  assert.equal(data.answers[0].selectedOption.id, 'gion')
-  assert.deepEqual(data.request.context.window, gionRequest.request.context.window)
-  assert.deepEqual(data.candidates.find((c: any) => c.id === 'yasaka').openingHours, { '2026-11-21': ['06:00-18:00'] })
-  assert.deepEqual(data.candidates.find((c: any) => c.id === 'hanamikoji').openingHours, { '2026-11-21': null })
-  assert.deepEqual(data.trip.utcOffsets, { '2026-11-21': '+09:00' })
+  assert.equal(data.answers[0].selectedOption.id, 'dadaocheng')
+  assert.deepEqual(data.request.context.window, dadaochengRequest.request.context.window)
+  assert.deepEqual(data.candidates.find((c: any) => c.id === 'bopiliao').openingHours, { '2026-11-21': ['06:00-18:00'] })
+  assert.deepEqual(data.candidates.find((c: any) => c.id === 'dihua').openingHours, { '2026-11-21': null })
+  assert.deepEqual(data.trip.utcOffsets, { '2026-11-21': '+08:00' })
 
   const applied = await api.post({ kind: 'decide', proposalId: proposal.id, action: 'apply' }, 'apply')
   assert.equal(applied.statusCode, 200)
@@ -130,38 +130,38 @@ test('scenario 2: choosing Gion yields a pending Day 2 afternoon preview and cha
 })
 
 test('scenario 2 from the app: an unanswered question comes back as options, and answering one gives the preview', async t => {
-  const api = kit(t, { steps: [gionClarify, gion], facts: gionFacts })
-  const asked = await api.run({ ...gionRequest, request: { ...gionRequest.request, context: { date: '2026-11-21', window: gionRequest.request.context.window } } }, 'ask')
+  const api = kit(t, { steps: [dadaochengClarify, dadaocheng], facts: dadaochengFacts })
+  const asked = await api.run({ ...dadaochengRequest, request: { ...dadaochengRequest.request, context: { date: '2026-11-21', window: dadaochengRequest.request.context.window } } }, 'ask')
   assert.equal(asked.status, 'succeeded')
   assert.equal(asked.result.kind, 'clarify')
-  assert.deepEqual(asked.result.options.map((option: any) => option.id), ['arashiyama', 'gion', 'rest'])
+  assert.deepEqual(asked.result.options.map((option: any) => option.id), ['wharf', 'dadaocheng', 'rest'])
   assert.equal((await api.view()).pending.length, 1)
 
   // An option that is not one of the question's options, a job that asked nothing, and a missing job are all refused.
   for (const [payload, status, code] of [
     [{ kind: 'answer', jobId: asked.id, optionId: 'kinkakuji' }, 422, 'INVALID_INPUT'],
-    [{ kind: 'answer', jobId: 'missing', optionId: 'gion' }, 404, 'NOT_FOUND'],
+    [{ kind: 'answer', jobId: 'missing', optionId: 'dadaocheng' }, 404, 'NOT_FOUND'],
   ] as const) {
     const refused = await api.post(payload, 'bad-' + payload.jobId + payload.optionId)
     assert.equal(refused.statusCode, status)
     assert.equal(refused.json().error.code, code)
   }
-  const picked = await api.run({ kind: 'answer', jobId: asked.id, optionId: 'gion' }, 'pick')
+  const picked = await api.run({ kind: 'answer', jobId: asked.id, optionId: 'dadaocheng' }, 'pick')
   assert.equal(picked.status, 'succeeded', JSON.stringify(picked))
   assert.notEqual(picked.id, asked.id)
-  assert.deepEqual((await api.proposal(picked.result.proposalId)).preview.days[1].stops.map(stop => stop.candidateId), ['nishiki', 'yasaka', 'hanamikoji'])
+  assert.deepEqual((await api.proposal(picked.result.proposalId)).preview.days[1].stops.map(stop => stop.candidateId), ['tamsui', 'bopiliao', 'dihua'])
   const { data } = api.shown(1)
-  assert.equal(data.answers[0].selectedOption.label, 'Gion · Old-town stroll')
+  assert.equal(data.answers[0].selectedOption.label, 'Dadaocheng · Old-town stroll')
   assert.equal(data.request.context.date, '2026-11-21')
   // A job that succeeded with a proposal asked nothing to answer.
-  const noQuestion = await api.post({ kind: 'answer', jobId: picked.id, optionId: 'gion' }, 'again')
+  const noQuestion = await api.post({ kind: 'answer', jobId: picked.id, optionId: 'dadaocheng' }, 'again')
   assert.equal(noQuestion.statusCode, 422)
   // A free-text answer is accepted when the question had no options to pick from.
-  const text = await api.post({ kind: 'answer', jobId: asked.id, text: 'Something quiet near Gion' }, 'typed')
+  const text = await api.post({ kind: 'answer', jobId: asked.id, text: 'Something quiet near Dadaocheng' }, 'typed')
   assert.equal(text.statusCode, 202)
 })
 
-test('scenario 3: Day 3 starts at 11:00 without Osaka Castle, and Days 1 and 2, the split and the meetup stay', async t => {
+test('scenario 3: Day 3 starts at 11:00 without Chiang Kai-shek Memorial Hall, and Days 1 and 2, the split and the meetup stay', async t => {
   const api = kit(t, { steps: [day3] })
   const before = await api.view()
   const done = await api.run(day3Request, 'day3')
@@ -171,18 +171,18 @@ test('scenario 3: Day 3 starts at 11:00 without Osaka Castle, and Days 1 and 2, 
   assert.deepEqual(proposal.preview.days[0], original.days[0])
   assert.deepEqual(proposal.preview.days[1], original.days[1])
   const third = proposal.preview.days[2]
-  assert.equal(third.departAt, '2026-11-22T11:00:00+09:00')
+  assert.equal(third.departAt, '2026-11-22T11:00:00+08:00')
   assert.deepEqual(third.stops.map(stop => stop.id), ['sLunch', 'sMeet'])
   assert.deepEqual(third.split, original.days[2].split)
   assert.deepEqual(third.stops[1], original.days[2].stops[2])
   assert.deepEqual(third.split!.branches.map(branch => branch.memberIds), [['mia', 'yuki'], ['alex', 'ben']])
   // The same preview the seeded fixture proposal p7 holds, which is the review flow's reference for this change.
   assert.deepEqual(proposal.preview, (await api.proposal('p7')).preview)
-  assert.match(proposal.differences.join('\n'), /Remove Osaka Castle/)
-  // Osaka Castle returns to the drafts: it is still a candidate, and no longer a stop.
+  assert.match(proposal.differences.join('\n'), /Remove Chiang Kai-shek Memorial Hall/)
+  // Chiang Kai-shek Memorial Hall returns to the drafts: it is still a candidate, and no longer a stop.
   const after = await api.view()
-  assert.ok(after.memory.candidates.some(candidate => candidate.id === 'castle' && candidate.state === 'resolved'))
-  assert.ok(!JSON.stringify(proposal.preview).includes('"castle"'))
+  assert.ok(after.memory.candidates.some(candidate => candidate.id === 'memorial' && candidate.state === 'resolved'))
+  assert.ok(!JSON.stringify(proposal.preview).includes('"memorial"'))
   assert.deepEqual(after.accepted, before.accepted)
   // The model was told the rule about splits, and was shown the split.
   assert.match(String(api.bodies[0].messages[0].content), /Never change a split/)
@@ -202,11 +202,11 @@ test('a revise that moves the meetup is repaired once and then refused', async t
 
 test('invalid model output is repaired once: the second call carries the errors and its answer is used', async t => {
   const overlapping = answer({ kind: 'patch', sourceIds: ['ky1'], changes: [
-    change({ kind: 'add_stop', date: '2026-11-21', candidateId: 'yasaka', start: at('2026-11-21', '12:30'), end: at('2026-11-21', '13:00') }),
+    change({ kind: 'add_stop', date: '2026-11-21', candidateId: 'bopiliao', start: at('2026-11-21', '12:30'), end: at('2026-11-21', '13:00') }),
     change({ kind: 'add_stop', date: '2026-11-21', candidateId: 'nowhere', start: at('2026-11-21', '15:00'), end: at('2026-11-21', '15:45') }),
   ] })
-  const api = kit(t, { steps: [overlapping, gion] })
-  const done = await api.run(gionRequest, 'repair')
+  const api = kit(t, { steps: [overlapping, dadaocheng] })
+  const done = await api.run(dadaochengRequest, 'repair')
   assert.equal(done.status, 'succeeded', JSON.stringify(done))
   assert.equal(api.bodies.length, 2)
   const repair = api.shown(1).text
@@ -220,45 +220,45 @@ test('invalid model output is repaired once: the second call carries the errors 
 
 test('the window and the day are enforced, with the reason sent back for the repair', async t => {
   const outside = answer({ kind: 'patch', sourceIds: ['ky1'], changes: [
-    change({ kind: 'add_stop', date: '2026-11-21', candidateId: 'yasaka', start: at('2026-11-21', '17:00'), end: at('2026-11-21', '18:00') }),
-    change({ kind: 'add_stop', date: '2026-11-22', candidateId: 'hanamikoji', start: at('2026-11-22', '17:00'), end: at('2026-11-22', '17:30') }),
+    change({ kind: 'add_stop', date: '2026-11-21', candidateId: 'bopiliao', start: at('2026-11-21', '17:00'), end: at('2026-11-21', '18:00') }),
+    change({ kind: 'add_stop', date: '2026-11-22', candidateId: 'dihua', start: at('2026-11-22', '17:00'), end: at('2026-11-22', '17:30') }),
   ] })
-  const api = kit(t, { steps: [outside, gion] })
-  const done = await api.run(gionRequest, 'window')
+  const api = kit(t, { steps: [outside, dadaocheng] })
+  const done = await api.run(dadaochengRequest, 'window')
   assert.equal(done.status, 'succeeded')
   const repair = api.shown(1).text
-  assert.match(repair, /Yasaka Shrine \(17:00–18:00\) is outside the requested window 13:15–17:30/)
+  assert.match(repair, /Bopiliao Historic Block \(17:00–18:00\) is outside the requested window 13:15–17:30/)
   assert.match(repair, /2026-11-22 must stay as it is/)
 })
 
 test('a request that cannot be scheduled fails as INFEASIBLE with the concrete conflict, and stores no proposal', async t => {
   const lunchtime = { kind: 'plan', base: { planVersion: 1, memoryRevision: 4 },
-    request: { kind: 'revise', instruction: 'Add Yasaka at lunchtime', context: { date: '2026-11-21' } } }
+    request: { kind: 'revise', instruction: 'Add Bopiliao at lunchtime', context: { date: '2026-11-21' } } }
   const overlapping = answer({ kind: 'patch', sourceIds: ['ky1'], changes: [
-    change({ kind: 'add_stop', date: '2026-11-21', candidateId: 'yasaka', start: at('2026-11-21', '12:30'), end: at('2026-11-21', '13:00') })] })
+    change({ kind: 'add_stop', date: '2026-11-21', candidateId: 'bopiliao', start: at('2026-11-21', '12:30'), end: at('2026-11-21', '13:00') })] })
   const api = kit(t, { steps: [overlapping, overlapping] })
   const done = await api.run(lunchtime, 'lunch')
   assert.equal(done.status, 'failed')
   assert.equal(done.error.code, 'INFEASIBLE')
-  assert.match(done.error.message, /Yasaka Shrine 12:30–13:00 starts before Nishiki Market 12:00–13:15 ends/)
+  assert.match(done.error.message, /Bopiliao Historic Block 12:30–13:00 starts before Tamsui Old Street 12:00–13:15 ends/)
   assert.equal(api.bodies.length, 2)
   assert.deepEqual((await api.view()).pending.map(item => item.id), ['p7'])
 
   // A closed place is a conflict too.
-  const closed = kit(t, { steps: [gion, gion], facts: async placeId => ({ placeId, openingIntervals: placeId === 'place-yasaka' ? [] : null }) })
-  const shut = await closed.run(gionRequest, 'closed')
+  const closed = kit(t, { steps: [dadaocheng, dadaocheng], facts: async placeId => ({ placeId, openingIntervals: placeId === 'ChIJ3bYX0KipQjQR6Q_UrbthM_8' ? [] : null }) })
+  const shut = await closed.run(dadaochengRequest, 'closed')
   assert.equal(shut.error.code, 'INFEASIBLE')
-  assert.match(shut.error.message, /Yasaka Shrine is closed on 2026-11-21/)
+  assert.match(shut.error.message, /Bopiliao Historic Block is closed on 2026-11-21/)
 
   // Hours that do not cover the stop name what they do cover.
-  const early = kit(t, { steps: [gion, gion], facts: async placeId => ({ placeId, openingIntervals: placeId === 'place-yasaka' ? [hours('09:00', '14:30')] : null }) })
-  assert.match((await early.run(gionRequest, 'early')).error.message, /Yasaka Shrine is open 09:00–14:30 on 2026-11-21, not 14:00–14:40/)
+  const early = kit(t, { steps: [dadaocheng, dadaocheng], facts: async placeId => ({ placeId, openingIntervals: placeId === 'ChIJ3bYX0KipQjQR6Q_UrbthM_8' ? [hours('09:00', '14:30')] : null }) })
+  assert.match((await early.run(dadaochengRequest, 'early')).error.message, /Bopiliao Historic Block is open 09:00–14:30 on 2026-11-21, not 14:00–14:40/)
 
   // The model may also say so itself.
-  const declined = kit(t, { steps: [answer({ kind: 'infeasible', reason: 'Day 2 has 4 hours 15 minutes free, not enough for Arashiyama and Gion.' })] })
-  const told = await declined.run(gionRequest, 'declined')
+  const declined = kit(t, { steps: [answer({ kind: 'infeasible', reason: 'Day 2 has 4 hours 15 minutes free, not enough for Fisherman\'s Wharf and Dadaocheng.' })] })
+  const told = await declined.run(dadaochengRequest, 'declined')
   assert.equal(told.error.code, 'INFEASIBLE')
-  assert.equal(told.error.message, 'Day 2 has 4 hours 15 minutes free, not enough for Arashiyama and Gion.')
+  assert.equal(told.error.message, 'Day 2 has 4 hours 15 minutes free, not enough for Fisherman\'s Wharf and Dadaocheng.')
   assert.equal(declined.bodies.length, 1)
 })
 
@@ -266,27 +266,27 @@ test('output that stays invalid, or a refusal, fails as UPSTREAM_UNAVAILABLE wit
   const unknownPlace = answer({ kind: 'patch', sourceIds: ['ghost'], changes: [
     change({ kind: 'add_stop', date: '2026-11-21', candidateId: 'invented', start: at('2026-11-21', '14:00'), end: at('2026-11-21', '14:40') })] })
   const api = kit(t, { steps: [unknownPlace, unknownPlace] })
-  const done = await api.run(gionRequest, 'garbage')
+  const done = await api.run(dadaochengRequest, 'garbage')
   assert.equal(done.status, 'failed')
   assert.equal(done.error.code, 'UPSTREAM_UNAVAILABLE')
   assert.match(done.error.message, /did not return a valid plan/)
   assert.ok(!JSON.stringify(done).includes('invented'))
   const refused = kit(t, { steps: [openRouterRefusal] })
-  const stopped = await refused.run(gionRequest, 'refusal')
+  const stopped = await refused.run(dadaochengRequest, 'refusal')
   assert.equal(stopped.error.code, 'UPSTREAM_UNAVAILABLE')
   assert.equal(refused.bodies.length, 1)
   assert.deepEqual((await refused.view()).pending.map(item => item.id), ['p7'])
 })
 
 test('a stale base is refused at the command, and a job that finds the trip changed fails as STALE_BASE', async t => {
-  const api = kit(t, { steps: [gion] })
-  const stale = await api.post({ ...gionRequest, base: { planVersion: 1, memoryRevision: 3 } }, 'stale')
+  const api = kit(t, { steps: [dadaocheng] })
+  const stale = await api.post({ ...dadaochengRequest, base: { planVersion: 1, memoryRevision: 3 } }, 'stale')
   assert.equal(stale.statusCode, 409)
   assert.equal(stale.json().error.code, 'STALE_BASE')
   assert.deepEqual(stale.json().error.current, { planVersion: 1, memoryRevision: 4 })
-  assert.equal((await api.post({ ...gionRequest, base: { planVersion: 2, memoryRevision: 4 } }, 'stale-2')).statusCode, 409)
+  assert.equal((await api.post({ ...dadaochengRequest, base: { planVersion: 2, memoryRevision: 4 } }, 'stale-2')).statusCode, 409)
 
-  const jobId = await api.start(gionRequest, 'queued')
+  const jobId = await api.start(dadaochengRequest, 'queued')
   // While the job waits, Alex applies p7 and the accepted version moves on.
   assert.equal((await api.post({ kind: 'decide', proposalId: 'p7', action: 'apply' }, 'apply-p7')).statusCode, 200)
   await api.queue.drain()
@@ -302,9 +302,9 @@ test('the model answers while the trip moves on: the commit checks the base agai
   const reached = new Promise<void>(resolve => { entered = resolve })
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
-  const model: ModelPort = { async generate() { entered(); await gate; return gionOutput() } }
+  const model: ModelPort = { async generate() { entered(); await gate; return dadaochengOutput() } }
   const api = kit(t, { model })
-  const jobId = await api.start(gionRequest, 'race')
+  const jobId = await api.start(dadaochengRequest, 'race')
   const draining = api.queue.drain()
   await reached
   // The job is waiting on the model. Another member applies the seeded proposal now.
@@ -321,35 +321,35 @@ test('the model answers while the trip moves on: the commit checks the base agai
 test('replacesProposalId: the edit starts from the earlier preview, the earlier one goes stale, and the diff is against the accepted plan', async t => {
   const calls: { text: string }[] = []
   const replies: ((input: { text: string }) => unknown)[] = [
-    () => gionOutput(),
+    () => dadaochengOutput(),
     input => {
       const data = JSON.parse(input.text.slice(input.text.indexOf('\n') + 1))
-      const yasaka = data.itinerary[1].stops.find((stop: any) => stop.candidateId === 'yasaka')
-      return patchOutput([change({ kind: 'retime', stopId: yasaka.id, start: at('2026-11-21', '14:10'), end: at('2026-11-21', '14:50') })], ['ky1'])
+      const bopiliao = data.itinerary[1].stops.find((stop: any) => stop.candidateId === 'bopiliao')
+      return patchOutput([change({ kind: 'retime', stopId: bopiliao.id, start: at('2026-11-21', '14:10'), end: at('2026-11-21', '14:50') })], ['ky1'])
     },
   ]
   const model: ModelPort = { async generate(input) { calls.push(input); return replies.shift()!(input) } }
   const api = kit(t, { model })
-  const first = await api.run(gionRequest, 'first')
+  const first = await api.run(dadaochengRequest, 'first')
   assert.equal(first.status, 'succeeded', JSON.stringify(first))
   const earlier = await api.proposal(first.result.proposalId)
 
   const edit = { kind: 'plan', base: earlier.base, replacesProposalId: earlier.id,
-    request: { kind: 'revise', instruction: 'Put Yasaka later', context: { date: '2026-11-21' } } }
+    request: { kind: 'revise', instruction: 'Put Bopiliao later', context: { date: '2026-11-21' } } }
   const second = await api.run(edit, 'second')
   assert.equal(second.status, 'succeeded', JSON.stringify(second))
   assert.deepEqual(JSON.parse(calls[1].text.slice(calls[1].text.indexOf('\n') + 1)).editingProposal.id, earlier.id)
   const later = await api.proposal(second.result.proposalId)
   assert.equal(later.status, 'pending')
   assert.deepEqual(later.preview.days[1].stops.map(stop => [stop.candidateId, stop.start]), [
-    ['nishiki', at('2026-11-21', '12:00')], ['yasaka', at('2026-11-21', '14:10')], ['hanamikoji', at('2026-11-21', '15:00')],
+    ['tamsui', at('2026-11-21', '12:00')], ['bopiliao', at('2026-11-21', '14:10')], ['dihua', at('2026-11-21', '15:00')],
   ])
   assert.equal((await api.proposal(earlier.id)).status, 'stale')
   const view = await api.view()
   assert.deepEqual(view.pending.map(item => item.id), ['p7', later.id])
-  // Both Gion additions are still listed, because the difference is against the accepted plan.
-  assert.match(later.differences.join('\n'), /Add Yasaka Shrine from 2026-11-21T14:10:00\+09:00/)
-  assert.match(later.differences.join('\n'), /Add Hanamikoji/)
+  // Both Dadaocheng additions are still listed, because the difference is against the accepted plan.
+  assert.match(later.differences.join('\n'), /Add Bopiliao Historic Block from 2026-11-21T14:10:00\+08:00/)
+  assert.match(later.differences.join('\n'), /Add Dihua Street/)
   // A proposal that is no longer pending cannot be edited again.
   const again = await api.post({ ...edit }, 'third')
   assert.equal(again.statusCode, 409)
@@ -359,20 +359,20 @@ test('replacesProposalId: the edit starts from the earlier preview, the earlier 
 function patchOutput(changes: object[], sourceIds: string[]) {
   return { kind: 'patch', changes, days: [], question: null, options: [], reason: null, sourceIds, warnings: [] }
 }
-function gionOutput() {
-  return patchOutput(gionChanges, ['ky1'])
+function dadaochengOutput() {
+  return patchOutput(dadaochengChanges, ['ky1'])
 }
 
 test('a first plan is drafted from nothing: Apply gives v1 with the split and the meetup', async t => {
   const stop = (candidateId: string, start: string, end: string, sourceIds: string[]) => ({ candidateId, start, end, sourceIds })
   const drafted = answer({ kind: 'drafted', sourceIds: ['m1', 'm2'], days: [
-    { date: '2026-11-20', departAt: at('2026-11-20', '10:00'), stops: [stop('namba', at('2026-11-20', '10:00'), at('2026-11-20', '10:15'), ['m2'])], split: null },
-    { date: '2026-11-21', departAt: at('2026-11-21', '12:00'), stops: [stop('nishiki', at('2026-11-21', '12:00'), at('2026-11-21', '13:15'), ['m0', 'm1'])], split: null },
+    { date: '2026-11-20', departAt: at('2026-11-20', '10:00'), stops: [stop('station', at('2026-11-20', '10:00'), at('2026-11-20', '10:15'), ['m2'])], split: null },
+    { date: '2026-11-21', departAt: at('2026-11-21', '12:00'), stops: [stop('tamsui', at('2026-11-21', '12:00'), at('2026-11-21', '13:15'), ['m0', 'm1'])], split: null },
     { date: '2026-11-22', departAt: at('2026-11-22', '11:00'), stops: [
-      stop('lunch', at('2026-11-22', '12:15'), at('2026-11-22', '12:45'), ['m2']), stop('namba', at('2026-11-22', '16:00'), at('2026-11-22', '16:15'), ['m2'])],
+      stop('lunch', at('2026-11-22', '12:15'), at('2026-11-22', '12:45'), ['m2']), stop('station', at('2026-11-22', '16:00'), at('2026-11-22', '16:15'), ['m2'])],
     split: { afterIndex: 0, meetingIndex: 1, branches: [
-      { memberIds: ['mia', 'yuki'], stops: [stop('umeda', at('2026-11-22', '13:25'), at('2026-11-22', '14:30'), ['m2'])] },
-      { memberIds: ['alex', 'ben'], stops: [stop('tsuten', at('2026-11-22', '13:00'), at('2026-11-22', '14:00'), ['m2'])] }] } },
+      { memberIds: ['mia', 'yuki'], stops: [stop('taipei101', at('2026-11-22', '13:25'), at('2026-11-22', '14:30'), ['m2'])] },
+      { memberIds: ['alex', 'ben'], stops: [stop('longshan', at('2026-11-22', '13:00'), at('2026-11-22', '14:00'), ['m2'])] }] } },
   ] })
   const api = kit(t, { steps: [drafted] })
   const empty = await api.view()
@@ -390,7 +390,7 @@ test('a first plan is drafted from nothing: Apply gives v1 with the split and th
   assert.equal(proposal.differences.filter(line => line.startsWith('Add')).length, 6)
   const applied = await api.post({ kind: 'decide', proposalId: proposal.id, action: 'apply' }, 'apply-draft')
   assert.equal(applied.json<TripView>().accepted?.version, 1)
-  assert.deepEqual(readTrip(api.db, 'osaka')!.accepted!.itinerary, proposal.preview)
+  assert.deepEqual(readTrip(api.db, 'taipei')!.accepted!.itinerary, proposal.preview)
 
   // A drafted plan with no days is not a plan.
   const missing = kit(t, { steps: [answer({ kind: 'drafted', days: [] }), answer({ kind: 'drafted', days: [] })] })
@@ -415,43 +415,43 @@ test('travel times from Routes are written to the new legs when they fit, and wa
     calls.push(args)
     return [{ id: 'x', minutes: minutes + 10, fare: null, transfers: null, steps: [] }, { id: 'y', minutes, fare: null, transfers: 0, steps: [] }]
   } })
-  const fits = kit(t, { steps: [gion], routes: routes(15) })
-  const done = await fits.run(gionRequest, 'fits')
+  const fits = kit(t, { steps: [dadaocheng], routes: routes(15) })
+  const done = await fits.run(dadaochengRequest, 'fits')
   const proposal = await fits.proposal(done.result.proposalId)
-  // Nishiki ends 13:15 and Yasaka starts 14:00; Yasaka ends 14:40 and Hanamikoji starts 15:00 (a 20 minute gap).
+  // Tamsui ends 13:15 and Bopiliao starts 14:00; Bopiliao ends 14:40 and Dihua Street starts 15:00 (a 20 minute gap).
   assert.deepEqual(proposal.preview.days[1].legs.map(leg => leg.minutes), [15, 15])
-  assert.deepEqual(calls[0], ['place-nishiki', 'place-yasaka', at('2026-11-21', '13:15'), ['rail', 'bus', 'walk']])
+  assert.deepEqual(calls[0], ['ChIJkf3MYFilQjQRxSE-z1AbDKQ', 'ChIJ3bYX0KipQjQR6Q_UrbthM_8', at('2026-11-21', '13:15'), ['rail', 'bus', 'walk']])
   assert.deepEqual(proposal.warnings, [])
 
-  const tight = kit(t, { steps: [gion], routes: routes(30) })
-  const late = await tight.run(gionRequest, 'tight')
+  const tight = kit(t, { steps: [dadaocheng], routes: routes(30) })
+  const late = await tight.run(dadaochengRequest, 'tight')
   const squeezed = await tight.proposal(late.result.proposalId)
   assert.deepEqual(squeezed.preview.days[1].legs.map(leg => leg.minutes), [30, null])
   assert.deepEqual(squeezed.warnings.map(warning => warning.code), ['TRAVEL_TIGHT'])
-  assert.match(squeezed.warnings[0].message, /Yasaka Shrine to Hanamikoji takes about 30 min, but 20 min are planned/)
+  assert.match(squeezed.warnings[0].message, /Bopiliao Historic Block to Dihua Street takes about 30 min, but 20 min are planned/)
 
-  const down = kit(t, { steps: [gion], routes: { async options() { throw new Error('Routes down') } } })
-  const still = await down.run(gionRequest, 'down')
+  const down = kit(t, { steps: [dadaocheng], routes: { async options() { throw new Error('Routes down') } } })
+  const still = await down.run(dadaochengRequest, 'down')
   assert.equal(still.status, 'succeeded')
 })
 
 test('the context is checked before a job exists, and only trip members can plan', async t => {
   const api = kit(t, { steps: [] })
-  const context = (value: object) => ({ ...gionRequest, request: { ...gionRequest.request, context: value } })
-  const window = gionRequest.request.context.window
+  const context = (value: object) => ({ ...dadaochengRequest, request: { ...dadaochengRequest.request, context: value } })
+  const window = dadaochengRequest.request.context.window
   for (const [name, payload] of [
     ['date outside the trip', context({ date: '2026-12-25' })],
     ['window on another day', context({ date: '2026-11-21', window: { start: at('2026-11-22', '13:00'), end: at('2026-11-22', '14:00') } })],
     ['window that ends first', context({ date: '2026-11-21', window: { start: window.end, end: window.start } })],
-    ['option of another poll', context({ date: '2026-11-21', selectedOption: { summaryId: 'sum2', pollId: 'poll9', optionId: 'gion' } })],
+    ['option of another poll', context({ date: '2026-11-21', selectedOption: { summaryId: 'sum2', pollId: 'poll9', optionId: 'dadaocheng' } })],
     ['unknown option', context({ date: '2026-11-21', selectedOption: { summaryId: 'sum2', pollId: 'poll2', optionId: 'kinkakuji' } })],
   ] as const) {
     const response = await api.post(payload, name)
     assert.equal(response.statusCode, 422, name)
     assert.equal(response.json().error.code, 'INVALID_INPUT', name)
   }
-  assert.equal(api.queue.get('osaka', 'none'), null)
+  assert.equal(api.queue.get('taipei', 'none'), null)
   assert.equal((await api.view()).memory.sources.filter(source => source.origin === 'app').length, 0)
-  const outsider = await api.post(gionRequest, 'outsider', { authorization: 'Bearer outsider' })
+  const outsider = await api.post(dadaochengRequest, 'outsider', { authorization: 'Bearer outsider' })
   assert.equal(outsider.statusCode, 403)
 })

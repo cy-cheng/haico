@@ -10,7 +10,7 @@ test('the client limits cleartext HTTP to loopback and private numeric addresses
     assert.throws(() => serverOrigin(url), /HTTPS/)
   }
   assert.throws(() => serverOrigin('https://tester:secret@waymark.example'), /credentials/)
-  assert.throws(() => serverOrigin('https://waymark.example/trips/osaka'), /trip path/)
+  assert.throws(() => serverOrigin('https://waymark.example/trips/taipei'), /trip path/)
   assert.equal(serverOrigin('http://10.0.2.2:3000/api/v1/'), 'http://10.0.2.2:3000')
   assert.equal(serverOrigin('https://waymark.example/api/v1'), 'https://waymark.example')
 })
@@ -42,40 +42,40 @@ test('unauthorized and stale API errors stay machine-readable', async () => {
 
 test('Day 3 review changes no accepted data before Apply and preserves the meetup', async () => {
   const client = createDemoClient()
-  const before = await client.view('osaka')
-  const preview = await client.proposal('osaka', 'p7')
+  const before = await client.view('taipei')
+  const preview = await client.proposal('taipei', 'p7')
   assert.equal(preview.status, 'pending')
   assert.equal(before.accepted?.version, 1)
   assert.deepEqual(preview.preview.days.slice(0, 2), before.accepted?.itinerary.days.slice(0, 2))
   const originalDay = before.accepted?.itinerary.days[2]
   const revised = preview.preview.days[2]
   assert.equal(revised.departAt.slice(11, 16), '11:00')
-  assert.ok(!revised.stops.some((stop) => stop.candidateId === 'castle'))
+  assert.ok(!revised.stops.some((stop) => stop.candidateId === 'memorial'))
   assert.deepEqual(revised.split, originalDay?.split)
-  const result = await client.command('osaka', { kind: 'decide', action: 'apply', proposalId: 'p7' }, 'decide-1')
+  const result = await client.command('taipei', { kind: 'decide', action: 'apply', proposalId: 'p7' }, 'decide-1')
   assert.equal(result.accepted?.version, 2)
   assert.deepEqual(result.accepted?.confirmedBy, [])
-  assert.deepEqual(await client.command('osaka', { kind: 'decide', action: 'apply', proposalId: 'p7' }, 'decide-1'), result)
-  const confirmed = await client.command('osaka', { kind: 'confirm', planVersion: 2 }, 'confirm-1')
+  assert.deepEqual(await client.command('taipei', { kind: 'decide', action: 'apply', proposalId: 'p7' }, 'decide-1'), result)
+  const confirmed = await client.command('taipei', { kind: 'confirm', planVersion: 2 }, 'confirm-1')
   assert.deepEqual(confirmed.accepted?.confirmedBy, ['alex'])
-  assert.match(await client.calendar('osaka', 2), /BEGIN:VCALENDAR/)
+  assert.match(await client.calendar('taipei', 2), /BEGIN:VCALENDAR/)
 })
 
-test('Gion preview and Keep original leave the saved poll and accepted plan unchanged', async () => {
+test('Dadaocheng preview and Keep original leave the saved poll and accepted plan unchanged', async () => {
   const client = createDemoClient()
-  const before = await client.view('osaka')
-  const { jobId } = await client.command('osaka', {
+  const before = await client.view('taipei')
+  const { jobId } = await client.command('taipei', {
     kind: 'plan',
     base: { planVersion: 1, memoryRevision: 4 },
-    request: { kind: 'revise', instruction: 'Plan Gion', context: { date: '2026-11-21', selectedOption: { summaryId: 'sum2', pollId: 'poll2', optionId: 'gion' } } },
+    request: { kind: 'revise', instruction: 'Plan Dadaocheng', context: { date: '2026-11-21', selectedOption: { summaryId: 'sum2', pollId: 'poll2', optionId: 'dadaocheng' } } },
   }, 'plan-1')
-  const job = await client.job('osaka', jobId)
+  const job = await client.job('taipei', jobId)
   assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal')
-  const proposal: Proposal = await client.proposal('osaka', job.result.proposalId)
+  const proposal: Proposal = await client.proposal('taipei', job.result.proposalId)
   assert.deepEqual(proposal.preview.days[0], before.accepted?.itinerary.days[0])
   assert.deepEqual(proposal.preview.days[2], before.accepted?.itinerary.days[2])
-  assert.deepEqual((await client.view('osaka')).accepted, before.accepted)
-  const rejected = await client.command('osaka', { kind: 'decide', action: 'reject', proposalId: proposal.id }, 'reject-1')
+  assert.deepEqual((await client.view('taipei')).accepted, before.accepted)
+  const rejected = await client.command('taipei', { kind: 'decide', action: 'reject', proposalId: proposal.id }, 'reject-1')
   assert.deepEqual(rejected.accepted, before.accepted)
   assert.deepEqual(rejected.memory.summaries, before.memory.summaries)
 })
@@ -92,8 +92,8 @@ function recorder(body: unknown = {}, status = 200) {
 test('joining sends an empty POST with the same Idempotency-Key and bearer token', async () => {
   const { seen, http } = recorder({})
   const client = createApiClient('https://waymark.example', { accessToken: () => 'session-1' }, http)
-  await client.join('osaka', 'join-key-1')
-  assert.equal(seen[0].url, 'https://waymark.example/api/v1/trips/osaka/join')
+  await client.join('taipei', 'join-key-1')
+  assert.equal(seen[0].url, 'https://waymark.example/api/v1/trips/taipei/join')
   assert.equal(seen[0].init?.method, 'POST')
   assert.equal(seen[0].init?.body, undefined)
   const headers = new Headers(seen[0].init?.headers)
@@ -104,12 +104,12 @@ test('joining sends an empty POST with the same Idempotency-Key and bearer token
 test('place search and routes use the live endpoints with encoded query values', async () => {
   const { seen, http } = recorder([])
   const client = createApiClient('https://waymark.example', { accessToken: () => 'session-1' }, http)
-  await client.search('osaka', 'Café & bar?')
-  await client.routes('osaka', 2, 's1', 's/2', ['rail', 'bus'])
-  assert.equal(seen[0].url, 'https://waymark.example/api/v1/trips/osaka/places/search?q=Caf%C3%A9%20%26%20bar%3F')
+  await client.search('taipei', 'Café & bar?')
+  await client.routes('taipei', 2, 's1', 's/2', ['rail', 'bus'])
+  assert.equal(seen[0].url, 'https://waymark.example/api/v1/trips/taipei/places/search?q=Caf%C3%A9%20%26%20bar%3F')
   assert.equal(seen[0].init?.method, 'GET')
   const url = new URL(seen[1].url)
-  assert.equal(url.pathname, '/api/v1/trips/osaka/routes')
+  assert.equal(url.pathname, '/api/v1/trips/taipei/routes')
   assert.deepEqual(Object.fromEntries(url.searchParams), { version: '2', from: 's1', to: 's/2', modes: 'rail,bus' })
 })
 

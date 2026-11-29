@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createAnthropicModel, createWhisperTranscription, ProviderError } from './index.js'
 import type { ProviderAttempt } from './index.js'
 import {
-  anthropicReply, fixtureModels, gionRevision, nishikiExtraction, nishikiTranscript, replayAnthropic,
+  anthropicReply, fixtureModels, dadaochengRevision, tamsuiExtraction, tamsuiTranscript, replayAnthropic,
   replayFetch, riversideExtraction, silentTranscript, transcriptionUnavailable, waveSample,
 } from './fixtures.js'
 
@@ -18,10 +18,10 @@ const schema = {
   additionalProperties: false,
 }
 const extraction = { task: 'extract' as const, instruction: 'Extract places with source IDs.',
-  text: 'm1 and ky1 mention Nishiki Market.', jsonSchema: schema }
+  text: 'm1 and ky1 mention Tamsui Old Street.', jsonSchema: schema }
 
 test('Anthropic replays extraction and revision using separate model tiers and structured output', async () => {
-  const replay = replayFetch(nishikiExtraction, riversideExtraction, gionRevision)
+  const replay = replayFetch(tamsuiExtraction, riversideExtraction, dadaochengRevision)
   const requests: Record<string, unknown>[] = []
   const attempts: ProviderAttempt[] = []
   const model = createAnthropicModel({ models: fixtureModels, observe: attempt => { attempts.push(attempt) },
@@ -32,21 +32,21 @@ test('Anthropic replays extraction and revision using separate model tiers and s
     },
   })
 
-  assert.deepEqual(await model.generate({ ...extraction, images: ['https://example.test/nishiki.webp',
+  assert.deepEqual(await model.generate({ ...extraction, images: ['https://example.test/tamsui.webp',
     'data:image/jpeg;base64,/9j/'] }), {
-    mentions: [{ label: 'Nishiki Market', city: 'Kyoto', sourceIds: ['m1', 'ky1'] }],
+    mentions: [{ label: 'Tamsui Old Street', city: 'New Taipei', sourceIds: ['m1', 'ky1'] }],
   })
   assert.deepEqual(await model.generate({ ...extraction, text: 'riverside-share: Riverside café' }), {
     mentions: [{ label: 'Riverside café', city: null, sourceIds: ['riverside-share'] }],
   })
   const revisionSchema = { type: 'object', additionalProperties: false }
-  assert.deepEqual(await model.generate({ ...extraction, task: 'revise', text: 'Schedule Yasaka Shrine on day 2.',
+  assert.deepEqual(await model.generate({ ...extraction, task: 'revise', text: 'Schedule Bopiliao Historic Block on day 2.',
     jsonSchema: revisionSchema }), {
     kind: 'patch', changes: [
-      { kind: 'add_stop', date: '2026-11-21', candidateId: 'yasaka',
-        start: '2026-11-21T14:00:00+09:00', end: '2026-11-21T14:40:00+09:00' },
-      { kind: 'add_stop', date: '2026-11-21', candidateId: 'hanamikoji',
-        start: '2026-11-21T15:00:00+09:00', end: '2026-11-21T15:45:00+09:00' },
+      { kind: 'add_stop', date: '2026-11-21', candidateId: 'bopiliao',
+        start: '2026-11-21T14:00:00+08:00', end: '2026-11-21T14:40:00+08:00' },
+      { kind: 'add_stop', date: '2026-11-21', candidateId: 'dihua',
+        start: '2026-11-21T15:00:00+08:00', end: '2026-11-21T15:45:00+08:00' },
     ], sourceIds: ['ky1'], warnings: [],
   })
 
@@ -54,7 +54,7 @@ test('Anthropic replays extraction and revision using separate model tiers and s
     model: fixtureModels.extraction, max_tokens: 4096, system: extraction.instruction,
     messages: [{ role: 'user', content: [
       { type: 'text', text: extraction.text },
-      { type: 'image', source: { type: 'url', url: 'https://example.test/nishiki.webp' } },
+      { type: 'image', source: { type: 'url', url: 'https://example.test/tamsui.webp' } },
       { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: '/9j/' } },
     ] }],
     output_config: { format: { type: 'json_schema', schema } },
@@ -90,7 +90,7 @@ test('network errors are distinct from timeouts and do not expose transport deta
 })
 
 test('Whisper retains source ID, detects the audio file format and reports duration when available', async () => {
-  const replay = replayFetch(nishikiTranscript)
+  const replay = replayFetch(tamsuiTranscript)
   const attempts: ProviderAttempt[] = []
   const whisper = createWhisperTranscription({ model: 'whisper-1', observe: attempt => { attempts.push(attempt) },
     fetch: async (url, init) => {
@@ -106,7 +106,7 @@ test('Whisper retains source ID, detects the audio file format and reports durat
     },
   })
   assert.deepEqual(await whisper.transcribe({ sourceId: 'm1', audio: waveSample() }),
-    { sourceId: 'm1', text: '錦市場でお昼を食べよう。' })
+    { sourceId: 'm1', text: '我們去淡水老街吃午餐吧。' })
   assert.equal(attempts[0].provider === 'whisper' && attempts[0].sourceId, 'm1')
   assert.equal(attempts[0].usage?.audioSeconds, 2)
 })

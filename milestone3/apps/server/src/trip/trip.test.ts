@@ -8,8 +8,8 @@ import { calendarLinks, signCalendarUrl, verifyCalendarLink } from './calendar-l
 import { jobKind } from './service.js'
 
 const newTrip = {
-  name: 'Kyoto autumn', channelId: '9001', timezone: 'Asia/Tokyo', firstDate: '2026-12-10', lastDate: '2026-12-13',
-  details: { cities: ['Kyoto'], stay: null, flights: null, pace: ['relaxed'] },
+  name: 'New Taipei autumn', channelId: '9001', timezone: 'Asia/Taipei', firstDate: '2026-12-10', lastDate: '2026-12-13',
+  details: { cities: ['New Taipei'], stay: null, flights: null, pace: ['relaxed'] },
 }
 
 async function twoPeople(t: import('node:test').TestContext, readable: Readable = { '9001': ['111', '222'], '9002': ['111'] }) {
@@ -67,7 +67,7 @@ test('creating a trip needs channel access, a free channel and a valid body', as
   for (const body of [
     { ...newTrip, name: '  ' }, { ...newTrip, timezone: 'Mars/Base' }, { ...newTrip, firstDate: '2026-02-30' },
     { ...newTrip, lastDate: '2026-12-01' }, { ...newTrip, extra: true }, { ...newTrip, channelId: 'a b' },
-    { ...newTrip, lastDate: '2027-12-13' }, { ...newTrip, details: { cities: 'Kyoto' } },
+    { ...newTrip, lastDate: '2027-12-13' }, { ...newTrip, details: { cities: 'New Taipei' } },
   ]) {
     const result = await api.create(api.mia, { ...body, channelId: body.channelId === 'a b' ? 'a b' : '9002' }, 'bad-' + JSON.stringify(body).length)
     assert.equal(result.statusCode, 422, JSON.stringify(body))
@@ -133,11 +133,11 @@ test('several trips live side by side, and the seeded demo trip keeps working fo
   const mia = bearer(await signIn(api, 'code-111'))
   const own = (await api.app.inject({ method: 'POST', url: '/api/v1/trips', headers: { ...mia, 'idempotency-key': 'k' }, payload: newTrip })).json<TripInfo>()
   const alex = { authorization: 'Bearer demo-alex' }
-  assert.deepEqual((await api.app.inject({ url: '/api/v1/trips', headers: alex })).json<TripInfo[]>().map(trip => trip.id), ['osaka'])
+  assert.deepEqual((await api.app.inject({ url: '/api/v1/trips', headers: alex })).json<TripInfo[]>().map(trip => trip.id), ['taipei'])
   assert.deepEqual((await api.app.inject({ url: '/api/v1/trips', headers: mia })).json<TripInfo[]>().map(trip => trip.id), [own.id])
-  assert.equal((await api.app.inject({ url: '/api/v1/trips/osaka', headers: alex })).statusCode, 200)
-  assert.equal((await api.app.inject({ url: '/api/v1/trips/osaka', headers: mia })).statusCode, 403)
-  assert.equal((await api.app.inject({ url: '/api/v1/trips/osaka/proposals/p7', headers: mia })).statusCode, 403)
+  assert.equal((await api.app.inject({ url: '/api/v1/trips/taipei', headers: alex })).statusCode, 200)
+  assert.equal((await api.app.inject({ url: '/api/v1/trips/taipei', headers: mia })).statusCode, 403)
+  assert.equal((await api.app.inject({ url: '/api/v1/trips/taipei/proposals/p7', headers: mia })).statusCode, 403)
   assert.deepEqual((await api.app.inject({ url: '/api/v1/me', headers: alex })).json(), { id: 'alex', name: 'Alex' })
 })
 
@@ -218,38 +218,38 @@ test('a signed calendar link downloads one accepted version for one member until
   const api = testServer(t, { db })
   t.after(() => db.close())
   const links = calendarLinks(db, api.config)
-  const link = links('osaka', 1, 'alex')
-  assert.ok(link.url.startsWith(publicUrl + '/calendar/osaka.ics?'))
+  const link = links('taipei', 1, 'alex')
+  assert.ok(link.url.startsWith(publicUrl + '/calendar/taipei.ics?'))
   assert.ok(Date.parse(link.expiresAt) > Date.now())
   const path = link.url.slice(publicUrl.length)
   const download = await api.app.inject({ url: path })
   assert.equal(download.statusCode, 200, download.body)
   assert.match(download.headers['content-type'] as string, /^text\/calendar/)
   assert.match(download.headers['content-disposition'] as string, /attachment; filename="waymark-v1\.ics"/)
-  assert.match(download.body, /BEGIN:VCALENDAR[\s\S]*SUMMARY:Osaka Castle/)
+  assert.match(download.body, /BEGIN:VCALENDAR[\s\S]*SUMMARY:Chiang Kai-shek Memorial Hall/)
   assert.equal(download.headers['access-control-allow-origin'], undefined)
 
   const tamper = (from: string, to: string) => api.app.inject({ url: path.replace(from, to) })
   for (const result of [
-    await tamper('version=1', 'version=2'), await tamper('member=alex', 'member=mia'), await tamper('osaka.ics', 'other.ics'),
+    await tamper('version=1', 'version=2'), await tamper('member=alex', 'member=mia'), await tamper('taipei.ics', 'other.ics'),
     await tamper(/sig=.*/.exec(path)![0], 'sig=AAAA'), await tamper(/exp=\d+/.exec(path)![0], 'exp=9999999999'),
-    await api.app.inject({ url: '/calendar/osaka.ics' }), await api.app.inject({ url: '/calendar/osaka?version=1' }),
+    await api.app.inject({ url: '/calendar/taipei.ics' }), await api.app.inject({ url: '/calendar/taipei?version=1' }),
   ]) {
     assert.equal(result.statusCode, 401)
     assert.equal(result.json().error.code, 'UNAUTHENTICATED')
   }
-  const expired = signCalendarUrl({ publicUrl, secret: 'x', tripId: 'osaka', version: 1, memberId: 'alex', now: 0, ttlSeconds: 10 })
+  const expired = signCalendarUrl({ publicUrl, secret: 'x', tripId: 'taipei', version: 1, memberId: 'alex', now: 0, ttlSeconds: 10 })
   assert.equal(expired.expiresAt, '1970-01-01T00:00:10.000Z')
-  assert.equal(verifyCalendarLink('x', { tripId: 'osaka', version: 1, memberId: 'alex', exp: 10, sig: new URL(expired.url).searchParams.get('sig')!, now: 9_999 }), true)
-  assert.equal(verifyCalendarLink('x', { tripId: 'osaka', version: 1, memberId: 'alex', exp: 10, sig: new URL(expired.url).searchParams.get('sig')!, now: 10_000 }), false)
-  assert.equal(verifyCalendarLink('y', { tripId: 'osaka', version: 1, memberId: 'alex', exp: 10, sig: new URL(expired.url).searchParams.get('sig')!, now: 0 }), false)
-  assert.throws(() => signCalendarUrl({ publicUrl, secret: 'x', tripId: 'osaka', version: 0, memberId: 'alex' }))
-  assert.throws(() => signCalendarUrl({ publicUrl, secret: 'x', tripId: 'osaka', version: 1, memberId: 'alex', ttlSeconds: 7 * 24 * 3600 }))
+  assert.equal(verifyCalendarLink('x', { tripId: 'taipei', version: 1, memberId: 'alex', exp: 10, sig: new URL(expired.url).searchParams.get('sig')!, now: 9_999 }), true)
+  assert.equal(verifyCalendarLink('x', { tripId: 'taipei', version: 1, memberId: 'alex', exp: 10, sig: new URL(expired.url).searchParams.get('sig')!, now: 10_000 }), false)
+  assert.equal(verifyCalendarLink('y', { tripId: 'taipei', version: 1, memberId: 'alex', exp: 10, sig: new URL(expired.url).searchParams.get('sig')!, now: 0 }), false)
+  assert.throws(() => signCalendarUrl({ publicUrl, secret: 'x', tripId: 'taipei', version: 0, memberId: 'alex' }))
+  assert.throws(() => signCalendarUrl({ publicUrl, secret: 'x', tripId: 'taipei', version: 1, memberId: 'alex', ttlSeconds: 7 * 24 * 3600 }))
 
   // A version that was never accepted is 404, and a member who left the trip is refused even with a valid signature.
-  assert.equal((await api.app.inject({ url: links('osaka', 5, 'alex').url.slice(publicUrl.length) })).statusCode, 404)
-  assert.equal((await api.app.inject({ url: links('osaka', 1, 'stranger').url.slice(publicUrl.length) })).statusCode, 403)
+  assert.equal((await api.app.inject({ url: links('taipei', 5, 'alex').url.slice(publicUrl.length) })).statusCode, 404)
+  assert.equal((await api.app.inject({ url: links('taipei', 1, 'stranger').url.slice(publicUrl.length) })).statusCode, 403)
   // The same secret survives a restart because it lives in SQLite.
-  assert.equal(calendarLinks(db, api.config)('osaka', 1, 'alex', 600).url.split('sig=')[1].length > 20, true)
-  assert.equal((await api.app.inject({ url: calendarLinks(db, api.config)('osaka', 1, 'alex').url.slice(publicUrl.length) })).statusCode, 200)
+  assert.equal(calendarLinks(db, api.config)('taipei', 1, 'alex', 600).url.split('sig=')[1].length > 20, true)
+  assert.equal((await api.app.inject({ url: calendarLinks(db, api.config)('taipei', 1, 'alex').url.slice(publicUrl.length) })).statusCode, 200)
 })

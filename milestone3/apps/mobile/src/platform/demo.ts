@@ -7,30 +7,20 @@ import day3Patch from '../../../../fixtures/day3-patch.json'
 import { allCapabilities, RequestError, type WaymarkClient } from './api'
 
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
-const asTime = (date: string, time: string) => `${date}T${time}:00+09:00`
+const asTime = (date: string, time: string) => `${date}T${time}:00+08:00`
 const stop = (day: Day, id: string, candidate: Candidate, start: string, end: string): Stop => ({
   id, candidateId: candidate.id, start: asTime(day.date, start), end: asTime(day.date, end), sourceIds: [...candidate.sourceIds],
 })
 
-const extraPlaces: Record<string, [string, number, number, string]> = {
-  castle: ['Osaka', 34.6873, 135.5262, '1-1 Osakajo, Chuo Ward'],
-  lunch: ['Osaka', 34.6528, 135.5062, 'Shinsekai, Naniwa Ward'],
-  namba: ['Osaka', 34.6674, 135.5003, 'Namba, Chuo Ward'],
-  umeda: ['Osaka', 34.7053, 135.4906, '1-1-88 Oyodonaka, Kita Ward'],
-  tsuten: ['Osaka', 34.6525, 135.5063, '1-18-6 Ebisuhigashi, Naniwa Ward'],
-  bamboo: ['Kyoto', 35.0171, 135.6714, 'Sagaogurayama Tabuchiyamacho, Ukyo Ward'],
-  nishiki: ['Kyoto', 35.005, 135.765, 'Nishikikoji-dori, Nakagyo Ward, Kyoto'],
-}
-
 const café: Place = {
-  id: 'place-cafe', name: 'Riverside Café (sample)', city: 'Kyoto', address: 'Kamogawa, Kyoto (sample)',
-  coordinates: { lat: 35.006, lng: 135.770 },
+  id: 'place-cafe', name: 'Riverside Café (sample)', city: 'New Taipei', address: 'Danshui Riverside, Tamsui District, New Taipei (sample)',
+  coordinates: { lat: 25.1675, lng: 121.4430 },
 }
 
 const sampleRoutes: RouteOption[] = [
-  { id: 'demo-rail', minutes: 22, fare: { amount: 240, currency: 'JPY' }, transfers: 1, steps: [
+  { id: 'demo-rail', minutes: 22, fare: { amount: 25, currency: 'TWD' }, transfers: 1, steps: [
     { mode: 'walk', label: 'Walk to the station', minutes: 6 },
-    { mode: 'rail', label: 'Take the local train', minutes: 11 },
+    { mode: 'rail', label: 'Take the MRT', minutes: 11 },
     { mode: 'walk', label: 'Walk to the next stop', minutes: 5 },
   ] },
   { id: 'demo-bus', minutes: 31, fare: null, transfers: 0, steps: [
@@ -41,23 +31,17 @@ const sampleRoutes: RouteOption[] = [
 
 const baseFixture = (): TripView => {
   const trip = copy(data as TripView)
-  for (const candidate of trip.memory.candidates) {
-    const entry = extraPlaces[candidate.id]
-    if (!entry || !candidate.place) continue
-    const [city, lat, lng, address] = entry
-    candidate.place = { ...candidate.place, city, address, coordinates: { lat, lng } }
+  const tamsui = trip.memory.candidates.find((candidate) => candidate.id === 'tamsui')
+  if (tamsui) {
+    tamsui.tags = ['Food']
+    tamsui.description = 'A riverside old street with fish ball soup, iron eggs, and A-gei.'
   }
-  const nishiki = trip.memory.candidates.find((candidate) => candidate.id === 'nishiki')
-  if (nishiki) {
-    nishiki.tags = ['Food']
-    nishiki.description = 'A narrow market street with tamagoyaki, pickles, and seafood skewers.'
-  }
-  for (const candidate of trip.memory.candidates) if (!candidate.tags?.length) candidate.tags = [candidate.id === 'lunch' ? 'Food' : candidate.id === 'namba' ? 'Transit' : 'Sights']
+  for (const candidate of trip.memory.candidates) if (!candidate.tags?.length) candidate.tags = [candidate.id === 'lunch' ? 'Food' : candidate.id === 'station' ? 'Transit' : 'Sights']
   // Group reactions from the design's sample data (members in order Mia, Alex, Ben, Yuki; null = not yet).
   const demoVotes: Record<string, (Reaction | null)[]> = {
-    nishiki: ['heart', 'check', 'check', 'check'], castle: ['check', 'check', 'heart', 'check'],
-    bamboo: ['heart', 'heart', 'check', null], hanamikoji: ['check', 'check', 'heart', 'check'],
-    umeda: ['heart', null, 'check', 'heart'], tsuten: ['check', 'minus', 'check', null], lunch: ['check', 'heart', 'check', 'check'],
+    tamsui: ['heart', 'check', 'check', 'check'], memorial: ['check', 'check', 'heart', 'check'],
+    wharf: ['heart', 'heart', 'check', null], dihua: ['check', 'check', 'heart', 'check'],
+    taipei101: ['heart', null, 'check', 'heart'], longshan: ['check', 'minus', 'check', null], lunch: ['check', 'heart', 'check', 'check'],
   }
   for (const candidate of trip.memory.candidates) {
     const values = demoVotes[candidate.id]
@@ -66,19 +50,19 @@ const baseFixture = (): TripView => {
   }
   if (!trip.memory.candidates.some((candidate) => candidate.id === 'riverside')) {
     trip.memory.candidates.push({ id: 'riverside', label: 'Riverside café', state: 'unresolved', place: null, choices: [café], sourceIds: ['demo-cafe'], votes: [], tags: ['Food'] })
-    trip.memory.sources.push({ id: 'demo-cafe', origin: 'discord', authorId: 'ben', url: null, at: '2026-11-19T18:07:00+09:00',
+    trip.memory.sources.push({ id: 'demo-cafe', origin: 'discord', authorId: 'ben', url: null, at: '2026-11-19T18:07:00+08:00',
       text: 'Could we stop at the Riverside café?', importState: { status: 'needs_details', jobId: 'demo-cafe' } })
   }
   if (!trip.memory.sources.some((source) => source.importState?.status === 'failed')) {
-    trip.memory.sources.push({ id: 'demo-failed', origin: 'discord', authorId: 'yuki', url: null, at: '2026-11-19T18:08:00+09:00',
+    trip.memory.sources.push({ id: 'demo-failed', origin: 'discord', authorId: 'yuki', url: null, at: '2026-11-19T18:08:00+08:00',
       text: 'Shared a clip with no accessible location.', importState: { status: 'failed', jobId: 'demo-failed', reason: 'The original clip was not accessible.' } })
   }
   for (const source of trip.memory.sources) {
     if (source.id === 'm0' || source.id === 'm1' || source.id === 'ky1') source.importState ??= { status: 'imported', jobId: source.id }
   }
   if (!trip.memory.sources.some((source) => source.id === 'm3')) trip.memory.sources.push({
-    id: 'm3', origin: 'discord', authorId: 'mia', url: null, at: '2026-11-19T18:09:00+09:00',
-    text: 'On Day 3, leave at 11:00 and skip Osaka Castle.',
+    id: 'm3', origin: 'discord', authorId: 'mia', url: null, at: '2026-11-19T18:09:00+08:00',
+    text: 'On Day 3, leave at 11:00 and skip Chiang Kai-shek Memorial Hall.',
   })
   return trip
 }
@@ -182,8 +166,8 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
   }
 
   const directions = [
-    { id: 'arashiyama', label: 'Arashiyama · Bamboo Grove', sourceIds: ['ky2'] },
-    { id: 'gion', label: 'Gion · Old-town stroll', sourceIds: ['ky1'] },
+    { id: 'wharf', label: "Fisherman's Wharf", sourceIds: ['ky2'] },
+    { id: 'dadaocheng', label: 'Dadaocheng · Old-town stroll', sourceIds: ['ky1'] },
     { id: 'rest', label: 'Keep time free', sourceIds: ['ky2'] },
   ]
 
@@ -191,20 +175,20 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
     const day = preview.days.find((day) => day.date === '2026-11-21')
     if (!day) return ['Preview the trip draft']
     if (option === 'rest') return ['Keep Day 2 from 13:15 to 17:30 free']
-    if (option === 'arashiyama') {
-      day.stops.push(stop(day, `s-demo-${++sequence}`, candidate('bamboo'), '14:30', '16:30'))
+    if (option === 'wharf') {
+      day.stops.push(stop(day, `s-demo-${++sequence}`, candidate('wharf'), '14:30', '16:30'))
       const from = day.stops.at(-2)
       if (from) day.legs.push({ fromStopId: from.id, toStopId: day.stops.at(-1)!.id, mode: 'transit', minutes: null })
-      return ['Day 2 · Add Arashiyama Bamboo Grove from 14:30 to 16:30']
+      return ['Day 2 · Add Fisherman\'s Wharf from 14:30 to 16:30']
     }
-    if (option !== 'gion') fail(422, 'INVALID_INPUT', 'Choose one of the afternoon options.')
+    if (option !== 'dadaocheng') fail(422, 'INVALID_INPUT', 'Choose one of the afternoon options.')
     const previous = day.stops.at(-1)
-    const yasaka = stop(day, `s-demo-${++sequence}`, candidate('yasaka'), '14:00', '14:45')
-    const hanamikoji = stop(day, `s-demo-${++sequence}`, candidate('hanamikoji'), '15:00', '16:30')
-    if (previous) day.legs.push({ fromStopId: previous.id, toStopId: yasaka.id, mode: 'transit', minutes: null })
-    day.legs.push({ fromStopId: yasaka.id, toStopId: hanamikoji.id, mode: 'walk', minutes: 10 })
-    day.stops.push(yasaka, hanamikoji)
-    return ['Day 2 · Add Yasaka Shrine from 14:00 to 14:45', 'Day 2 · Add Hanamikoji from 15:00 to 16:30']
+    const bopiliao = stop(day, `s-demo-${++sequence}`, candidate('bopiliao'), '14:00', '14:45')
+    const dihua = stop(day, `s-demo-${++sequence}`, candidate('dihua'), '15:00', '16:30')
+    if (previous) day.legs.push({ fromStopId: previous.id, toStopId: bopiliao.id, mode: 'transit', minutes: null })
+    day.legs.push({ fromStopId: bopiliao.id, toStopId: dihua.id, mode: 'walk', minutes: 10 })
+    day.stops.push(bopiliao, dihua)
+    return ['Day 2 · Add Bopiliao Historic Block from 14:00 to 14:45', 'Day 2 · Add Dihua Street from 15:00 to 16:30']
   }
 
   function run(command: Command): TripView | JobRef {
@@ -216,8 +200,8 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
         const replacing = command.kind === 'plan' && command.replacesProposalId ? proposal(command.replacesProposalId) : null
         const request = command.kind === 'plan' ? command.request : null
         const instruction = request && request.kind !== 'manual' ? request.instruction ?? '' : ''
-        const named = (text: string) => /gion|祇園/i.test(text) ? 'gion' : /arashiyama/i.test(text) ? 'arashiyama' : /free|rest|easy/i.test(text) ? 'rest' : undefined
-        // A typed answer names a direction; a revise that replaces an earlier pick ("Switch to Gion instead") names the new one.
+        const named = (text: string) => /dadaocheng|大稻埕/i.test(text) ? 'dadaocheng' : /wharf|fisherman|漁人碼頭/i.test(text) ? 'wharf' : /free|rest|easy/i.test(text) ? 'rest' : undefined
+        // A typed answer names a direction; a revise that replaces an earlier pick ("Switch to Dadaocheng instead") names the new one.
         const selected = command.kind === 'answer'
           ? command.optionId ?? named(command.text ?? '') ?? 'rest'
           : request?.kind !== 'manual' ? request?.context?.selectedOption?.optionId ?? (replacing && request?.kind === 'revise' ? named(instruction) : undefined) : undefined
@@ -225,7 +209,7 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
         // from the proposal it replaces. Nothing here touches the accepted itinerary until Apply.
         const fresh = (data as TripView).accepted!.itinerary
         const preview = copy(request?.kind === 'draft' ? fresh : selected ? state.accepted?.itinerary ?? fresh : replacing?.preview ?? state.accepted?.itinerary ?? fresh)
-        const day3 = /day 3|third day|castle|大阪城|第三天/i.test(instruction) || (request?.kind === 'revise' && request.context?.date === '2026-11-22')
+        const day3 = /day 3|third day|memorial|中正紀念堂|第三天/i.test(instruction) || (request?.kind === 'revise' && request.context?.date === '2026-11-22')
         if (command.kind === 'answer') {
           const previous = job(command.jobId)
           if (previous.status !== 'succeeded' || previous.result.kind !== 'clarify') fail(422, 'INVALID_INPUT', 'That prompt is no longer available.')
@@ -233,11 +217,11 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
         if (request?.kind === 'revise' && !selected && !day3 && !replacing) {
           return finish({ kind: 'clarify', question: 'How should we spend Day 2 from 13:15 to 17:30?', options: directions })
         }
-        if (selected && preview.days.find((day) => day.date === '2026-11-21')?.stops.some((s) => ['yasaka', 'hanamikoji', 'bamboo'].includes(s.candidateId))) {
+        if (selected && preview.days.find((day) => day.date === '2026-11-21')?.stops.some((s) => ['bopiliao', 'dihua', 'wharf'].includes(s.candidateId))) {
           fail(422, 'INVALID_INPUT', 'There is already a plan for this afternoon.')
         }
         const differences = request?.kind === 'manual' ? manual(preview, request.changes)
-          : selected ? afternoon(preview, selected) : day3 && request?.kind !== 'draft' ? seedDay3(preview) : [`Draft ${preview.days.length} days in Osaka and Kyoto`]
+          : selected ? afternoon(preview, selected) : day3 && request?.kind !== 'draft' ? seedDay3(preview) : [`Draft ${preview.days.length} days in Taipei and New Taipei`]
         const id = makeProposal(preview, differences, selected ? directions.find((option) => option.id === selected)?.sourceIds ?? [] : day3 ? ['m3'] : ['m1', 'm2'])
         if (replacing) replacing.status = 'stale'
         return finish({ kind: 'proposal', proposalId: id })

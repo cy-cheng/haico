@@ -79,14 +79,14 @@ test('whoever cannot read the channel gets 403 from every trip call, and a comma
 test('the card store keeps bindings by message, job and candidate, and a job is announced once', async () => {
   const { db } = database()
   const store = createDiscordStore(db, () => 5_000)
-  const base = { channelId, tripId: 'kyoto', actorId: '111' }
+  const base = { channelId, tripId: 'taipei', actorId: '111' }
   await store.cards.save({ ...base, messageId: '1', kind: 'place', candidateId: 'c1' })
   await store.cards.save({ ...base, messageId: '2', kind: 'generate', jobId: 'job-9', by: '111' })
   await store.cards.save({ ...base, messageId: '3', kind: 'generate', jobId: 'job-8', by: '111', proposalId: 'p', reviewMessageId: '4' })
   assert.deepEqual((await store.cards.get({ channelId, messageId: '1' }))?.kind, 'place')
   assert.equal(await store.cards.get({ channelId: 'other', messageId: '1' }), null)
   assert.deepEqual((await store.cards.byJob('job-9')).map(card => card.messageId), ['2'])
-  assert.deepEqual((await store.cards.byCandidate('kyoto', 'c1')).map(card => card.messageId), ['1'])
+  assert.deepEqual((await store.cards.byCandidate('taipei', 'c1')).map(card => card.messageId), ['1'])
   assert.deepEqual(store.openJobs(), ['job-9'], 'a #19 that already shows its proposal no longer waits')
   // Saving again replaces the binding and clears what it no longer waits on.
   await store.cards.save({ ...base, messageId: '2', kind: 'generate', jobId: 'job-9', by: '111', proposalId: 'p2', reviewMessageId: '5' })
@@ -129,7 +129,7 @@ test('an announcement lost between the claim and the post is posted at the next 
     cards: { onJobFinished: async () => {}, refresh: async () => {}, postSummaryCard: async () => {}, postCandidateCard: async (_a: unknown, _t: unknown, id: string) => { posted.push(id) } } as never,
     store, log: () => {},
   })
-  const event = { tripId: 'kyoto', jobId: 'job-1', memberId: '111', kind: 'ingest', payload: { sourceId: 's1' }, status: 'succeeded' } as const
+  const event = { tripId: 'taipei', jobId: 'job-1', memberId: '111', kind: 'ingest', payload: { sourceId: 's1' }, status: 'succeeded' } as const
   // The first process claimed the job and died before it posted anything.
   assert.equal(store.claimJob('job-1'), true)
   await announce(event)
