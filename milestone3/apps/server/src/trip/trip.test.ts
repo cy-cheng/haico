@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Job, JobRef, TripInfo, TripView } from '@waymark/contracts'
 import { openDatabase, seedDemo } from '../db/index.js'
-import { bearer, fakeChannels, publicUrl, signIn, testServer, type Readable } from '../http/test-support.js'
+import { bearer, fakeChannels, inviteFor, publicUrl, signIn, testServer, type Readable } from '../http/test-support.js'
 import { seedReviewDemo } from '../review/seed-proposal.js'
 import { calendarLinks, signCalendarUrl, verifyCalendarLink } from './calendar-link.js'
 import { jobKind } from './service.js'
@@ -20,8 +20,8 @@ async function twoPeople(t: import('node:test').TestContext, readable: Readable 
   const create = (headers: object, payload: object, key = 'create-1') => api.app.inject({
     method: 'POST', url: '/api/v1/trips', headers: { ...headers, 'idempotency-key': key }, payload,
   })
-  const join = (headers: object, id: string, key = 'join-1') => api.app.inject({
-    method: 'POST', url: `/api/v1/trips/${id}/join`, headers: { ...headers, 'idempotency-key': key },
+  const join = (headers: object, id: string, key = 'join-1', invite: string | undefined = inviteFor(api.db, id)) => api.app.inject({
+    method: 'POST', url: `/api/v1/trips/${id}/join`, headers: { ...headers, 'idempotency-key': key }, ...(invite && { payload: { invite } }),
   })
   return { ...api, mia, alex, ben, create, join }
 }
@@ -36,7 +36,7 @@ test('a member who can read the channel creates a trip, and only members can rea
   assert.equal(info.name, newTrip.name)
 
   const view = (await api.app.inject({ url: `/api/v1/trips/${info.id}`, headers: api.mia })).json<TripView>()
-  assert.deepEqual(view.members, [{ id: '111', name: 'Mia' }])
+  assert.deepEqual(view.members, [{ id: '111', name: 'Mia', role: 'organizer' }])
   assert.equal(view.collection, 'inactive')
   assert.equal(view.accepted, null)
   assert.equal(view.memory.revision, 0)

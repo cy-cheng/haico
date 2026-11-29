@@ -1,5 +1,7 @@
 import type { AcceptedPlan, Actor, CalendarLink, Id, Itinerary, Proposal, SyncCommand, TripPort, TripView } from '@waymark/contracts'
 import { TripError } from '../review/service.js'
+import { explainGone } from './gone.js'
+import type { BotRun } from './ports.js'
 import {
   appHttpsOrigin, buildAlreadySavedNote, buildCalendarLinkNote, buildCancelledNote, buildChangeProposalCard, buildExpiredDialogNote, buildFinishDialog,
   buildSavedNote, buildVersionCard, knownBase,
@@ -50,7 +52,7 @@ export interface ReviewMessageTransport {
   updateReply(interaction: AuthenticatedReviewInteraction, message: ReviewMessage): Promise<void>
 }
 
-type ReviewTrips = Pick<TripPort, 'forChannel' | 'view' | 'proposal' | 'run'> & {
+type ReviewTrips = Pick<TripPort, 'forChannel' | 'view' | 'proposal'> & { run: BotRun } & {
   // Any accepted version of the trip, including archived ones, read with the actor's access.
   acceptedVersion(actor: Actor, tripId: Id, version: number): Promise<AcceptedPlan>
 }
@@ -112,7 +114,10 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
 
   async function checkChannel(actor: Actor, card: Card): Promise<void> {
     const trip = await trips.forChannel(actor, card.channelId)
-    if (trip?.id !== card.tripId || trip.channelId !== card.channelId) wrongCard()
+    if (trip?.id !== card.tripId || trip.channelId !== card.channelId) {
+      await explainGone(trips, actor, card.tripId)
+      wrongCard()
+    }
   }
 
   async function inMessageOrder<T>(messageId: Id, work: () => Promise<T>): Promise<T> {

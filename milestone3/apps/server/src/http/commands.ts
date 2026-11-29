@@ -290,8 +290,19 @@ export function readCommand(value: unknown, features: CommandFeatures = {}): Com
       return { kind: 'update_trip', ...readTripPatch(fields) }
     }
     case 'pause':
+    case 'rotate_invite':
+    case 'archive_trip':
+    case 'unarchive_trip':
+    case 'leave_trip':
       only(cmd, ['kind'])
       return { kind: cmd.kind }
+    case 'transfer_organizer':
+    case 'remove_member':
+      only(cmd, ['kind', 'memberId'])
+      return { kind: cmd.kind, memberId: string(cmd.memberId, 'memberId', 64) }
+    case 'delete_trip':
+      only(cmd, ['kind', 'confirmName'])
+      return { kind: cmd.kind, confirmName: string(cmd.confirmName, 'confirmName', 100) }
     case 'edit_memory':
       only(cmd, ['kind', 'memoryRevision', 'edit'])
       return { kind: cmd.kind, memoryRevision: number(cmd.memoryRevision, 'memoryRevision'), edit: memoryEdit(cmd.edit) }

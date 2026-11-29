@@ -160,7 +160,8 @@ function checkDay(day: Day, view: TripView, label: (id: string) => string, clock
     fail(`${day.date}: the meetup must be the whole-group stop right after the stop where the groups split.`)
     return
   }
-  const members = new Set(view.members.map(member => member.id))
+  // Someone who left stays in the groups of a day that was planned with them; only the people still in the trip are checked as members.
+  const members = new Set([...view.members, ...(view.formerMembers ?? [])].map(member => member.id))
   const seen = new Set<string>()
   for (const branch of split.branches) {
     for (const id of branch.memberIds) {

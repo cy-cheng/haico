@@ -96,7 +96,7 @@ export function createDiscordTransport(client: Pick<Client, 'channels'>) {
       }
       const memberId = await memberFor(raw.user.id, channelId)
       if (!memberId) {
-        await transport.replyPrivately(event, buildNote('Not a Waymark member', 'Open the trip in the app to join it, then try again.'))
+        await transport.replyPrivately(event, buildNote('Not a Waymark member', 'Ask a trip organizer for the invite link, open it in the app to join, then try again.'))
         return
       }
       event.memberId = memberId

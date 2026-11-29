@@ -6,7 +6,7 @@ import type { Client } from 'discord.js'
 import type { MobileSession, ModelPort, Place, TripView } from '@waymark/contracts'
 import { testDatabase, readTrip } from '../db/index.js'
 import { buildServer } from '../http/server.js'
-import { bearer, fakeChannels, fakeDiscord, signIn, testConfig, type Readable } from '../http/test-support.js'
+import { bearer, fakeChannels, fakeDiscord, inviteFor, signIn, testConfig, type Readable } from '../http/test-support.js'
 import { JobQueue } from '../jobs/queue.js'
 import { createMemoryService, type MemoryAdapters } from '../memory/index.js'
 import { registerPlanner } from '../planner/index.js'
@@ -268,7 +268,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   assert.equal(made.statusCode, 201, made.body)
   const tripId = made.json<{ id: string }>().id
   for (const user of [alex, ben]) {
-    const joined = await current.server.app.inject({ method: 'POST', url: `/api/v1/trips/${tripId}/join`, headers: { ...bearer(sessions[user]), 'idempotency-key': 'join' } })
+    const joined = await current.server.app.inject({ method: 'POST', url: `/api/v1/trips/${tripId}/join`, headers: { ...bearer(sessions[user]), 'idempotency-key': 'join' }, payload: { invite: inviteFor(db, tripId) } })
     assert.equal(joined.statusCode, 200, joined.body)
   }
   // What the app would read, through the HTTP API.
@@ -468,7 +468,7 @@ async function startTrip(t: TestContext) {
     payload: { name: 'Taipei Fall Trip', channelId, timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-22' },
   })
   const tripId = made.json<{ id: string }>().id
-  for (const user of [alex, ben]) await current.server.app.inject({ method: 'POST', url: `/api/v1/trips/${tripId}/join`, headers: { ...bearer(sessions[user]), 'idempotency-key': 'join' } })
+  for (const user of [alex, ben]) await current.server.app.inject({ method: 'POST', url: `/api/v1/trips/${tripId}/join`, headers: { ...bearer(sessions[user]), 'idempotency-key': 'join' }, payload: { invite: inviteFor(db, tripId) } })
   const http = async (user = mia): Promise<TripView> =>
     (await current.server.app.inject({ url: `/api/v1/trips/${tripId}`, headers: bearer(sessions[user]) })).json<TripView>()
   const command = (payload: object, key: string, user = mia) => current.server.app.inject({

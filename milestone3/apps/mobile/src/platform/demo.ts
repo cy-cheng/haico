@@ -377,6 +377,7 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
       case 'update_trip': {
         // The preview edits the name and details only; moving dates or the time zone needs the server.
         if (command.firstDate || command.lastDate || command.timezone) fail(422, 'UNSUPPORTED_COMMAND', 'Changing dates or the time zone needs a connected server.')
+        if (command.applyPolicy) fail(422, 'UNSUPPORTED_COMMAND', 'Changing who can apply changes needs a connected server.')
         if (command.name !== undefined) {
           if (!command.name.trim()) fail(422, 'INVALID_INPUT', 'A trip needs a name.')
           state.trip.name = command.name.trim()
@@ -384,6 +385,9 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
         if (command.details) state.trip.details = { ...(state.trip.details ?? { cities: [], stay: null, flights: null, pace: [] }), ...command.details }
         return snapshot()
       }
+      default:
+        // Roles, leaving, invites, archiving and deleting belong to a trip on a server.
+        return fail(422, 'UNSUPPORTED_COMMAND', 'This needs a connected server.')
     }
   }
 

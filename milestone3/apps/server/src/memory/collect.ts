@@ -8,7 +8,7 @@ export type JobCanceller = { cancelTrip(tripId: string, kinds?: string[]): numbe
 // Job kinds that read collected messages. Pause and a scope change cancel them.
 export const ingestionKinds = ['ingest', 'retry_import', 'summarize']
 
-function cancelInFlight(view: TripView, queue: JobCanceller | undefined): void {
+export function cancelInFlight(view: TripView, queue: JobCanceller | undefined): void {
   queue?.cancelTrip(view.trip.id, ingestionKinds)
   for (const source of view.memory.sources) {
     const state = source.importState

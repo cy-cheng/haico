@@ -1,4 +1,4 @@
-import type { Actor, Id, TripPort, TripView } from '@waymark/contracts'
+import type { Actor, AsyncCommand, Id, JobRef, Source, SyncCommand, TripPort, TripView } from '@waymark/contracts'
 import type { AuthenticatedReviewInteraction, ReviewCardBinding, ReviewMessageAddress, ReviewMessageTransport } from './review-adapter.js'
 import type { CardModal, ClarifyPending, EarlierInfo, SummaryChoice, SummaryDecision } from './cards.js'
 import type { ReviewMessage } from './review-cards.js'
@@ -8,7 +8,12 @@ import type { ReviewMessage } from './review-cards.js'
 // The slice of TripPort the cards call. `run` carries `collect`, `summarize`, `plan`, `answer` and `edit_memory` (vote, resolve, exclude,
 // vote_option) with the interaction ID as the Idempotency-Key, `job` feeds #19's progress and `searchPlaces` backs Add place.
 // TripPort must resolve the Discord clicker to a member and reject someone who cannot read the bound channel with 403 FORBIDDEN.
-export type CardTrips = Pick<TripPort, 'forChannel' | 'view' | 'proposal' | 'run' | 'job' | 'searchPlaces'>
+// The bot never leaves or deletes a trip for anyone (those commands answer with a TripExit), so its `run` has the two older shapes only.
+export type BotRun = {
+  (actor: Actor, tripId: Id, command: SyncCommand, key: Id): Promise<TripView>
+  (actor: Actor, tripId: Id, command: AsyncCommand, key: Id, discordSource?: Source): Promise<JobRef>
+}
+export type CardTrips = Pick<TripPort, 'forChannel' | 'view' | 'proposal' | 'job' | 'searchPlaces'> & { run: BotRun }
 
 // The slice of the #20/#21 adapter the generate card needs, so a finished draft shows up as a #20 card the review adapter owns.
 export interface ReviewCards {

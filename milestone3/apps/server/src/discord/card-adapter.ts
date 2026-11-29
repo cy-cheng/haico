@@ -1,5 +1,6 @@
 import type { Actor, AsyncCommand, Candidate, Id, JobRef, MemoryEdit, Place, Proposal, SavedSummary, Source, SyncCommand, TripView } from '@waymark/contracts'
 import { TripError } from '../review/service.js'
+import { explainGone } from './gone.js'
 import {
   buildClarifyCard, buildEditModal, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
   buildSummaryCard, buildVenueModal, instructionField, isBefore, parseCardComponent, pollOf, summaryRange, venueField, type CardComponent,
@@ -80,7 +81,10 @@ export function createCardAdapter(options: CardAdapterOptions) {
 
   async function checkChannel(actor: Actor, binding: CardBinding): Promise<void> {
     const trip = await trips.forChannel(actor, binding.channelId)
-    if (trip?.id !== binding.tripId || trip.channelId !== binding.channelId) wrongCard()
+    if (trip?.id !== binding.tripId || trip.channelId !== binding.channelId) {
+      await explainGone(trips, actor, binding.tripId)
+      wrongCard()
+    }
   }
 
   async function readView(actor: Actor, binding: CardBinding): Promise<TripView> {

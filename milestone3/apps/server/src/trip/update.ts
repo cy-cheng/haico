@@ -39,6 +39,7 @@ export function applyUpdateTrip(db: DatabaseSync, view: TripView, patch: TripPat
   view.trip = {
     ...before,
     ...(patch.name !== undefined && { name: patch.name }),
+    ...(patch.applyPolicy !== undefined && { applyPolicy: patch.applyPolicy }),
     firstDate, lastDate, timezone,
     ...(patch.details && { details: { cities: [], stay: null, flights: null, pace: [], ...before.details, ...patch.details } as TripDetails }),
   }

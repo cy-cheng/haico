@@ -51,7 +51,8 @@ export function scopeStart(db: DatabaseSync): ScopeStart {
 // ask Discord a dozen times; a command always asks again.
 export function discordTrips(db: DatabaseSync, base: ServerTrips, access: ChannelAccess, now: () => number = Date.now): BotTrips {
   if (!base.onMessage) throw new Error('The trip service has no onMessage. Build the server with the memory service.')
-  const channelOf = db.prepare('SELECT channel_id FROM trips WHERE id = ?')
+  // The real channel, also for an archived trip (whose `channel_id` column is released, see boundChannel).
+  const channelOf = db.prepare(`SELECT json_extract(snapshot, '$.trip.channelId') AS channel_id FROM trips WHERE id = ?`)
   const { mustRead } = createReadGuard(access, now)
 
   async function guarded<T>(actor: Actor, tripId: Id, work: () => Promise<T>, fresh = false): Promise<T> {

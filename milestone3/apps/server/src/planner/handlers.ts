@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type {
   AsyncCommand, GenerationInput, Itinerary, MemorySnapshot, ModelPort, Outcome, PlaceFacts, PlanningOption, PlanRequest, Proposal, RoutesPort,
 } from '@waymark/contracts'
+import { appendChat } from '../chat/index.js'
 import { readTrip, saveTrip } from '../db/index.js'
 import { JobFailure, type JobContext, type JobHandler, type JobQueue } from '../jobs/index.js'
 import { generateValidated, ProviderError } from '../model/index.js'
@@ -180,7 +181,10 @@ export function createPlannerHandlers(deps: PlannerDeps): {
     if (result.kind === 'infeasible') throw new JobFailure('INFEASIBLE', result.reason)
     if (result.kind === 'clarify') {
       const clarify: Clarify = { kind: 'clarify', question: result.question, ...(result.options.length > 0 && { options: result.options }) }
-      return ctx.commit(() => clarify)
+      return ctx.commit(() => {
+        appendChat(db, job.tripId, { kind: 'clarify', jobId: job.id, question: clarify.question, ...(clarify.options && { options: clarify.options }) })
+        return clarify
+      })
     }
 
     const travelWarnings = await estimateTravel(planned, start, result.preview, services.routes, signal)
@@ -205,6 +209,7 @@ export function createPlannerHandlers(deps: PlannerDeps): {
       }
       current.pending.push(proposal)
       saveTrip(db, current)
+      appendChat(db, job.tripId, { kind: 'proposal', jobId: job.id, proposalId: proposal.id })
       return { kind: 'proposal', proposalId: proposal.id }
     })
   }

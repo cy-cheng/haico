@@ -95,10 +95,17 @@ export function readTrip(db: DatabaseSync, tripId: string): TripView | null {
   return row ? JSON.parse(String(row.snapshot)) as TripView : null
 }
 
+// The column `channel_id` is what makes a Discord channel belong to one trip (it is UNIQUE). An archived trip gives the channel up: its
+// column holds a placeholder that no channel ID can equal, while the snapshot keeps the real `trip.channelId` for display and for the
+// access check. Unarchiving writes the real ID back, and the UNIQUE constraint refuses it if another trip has taken the channel meanwhile.
+export const archivedChannelPrefix = 'archived:'
+export const boundChannel = (trip: Pick<TripInfo, 'id' | 'channelId' | 'archived'>): string =>
+  trip.archived ? archivedChannelPrefix + trip.id : trip.channelId
+
 export function saveTrip(db: DatabaseSync, view: TripView): void {
   db.prepare(`INSERT INTO trips(id, channel_id, snapshot) VALUES (?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET channel_id = excluded.channel_id, snapshot = excluded.snapshot`)
-    .run(view.trip.id, view.trip.channelId, JSON.stringify(view))
+    .run(view.trip.id, boundChannel(view.trip), JSON.stringify(view))
 }
 
 export function listTrips(db: DatabaseSync, memberId: string): TripInfo[] {

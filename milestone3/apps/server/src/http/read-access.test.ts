@@ -4,7 +4,7 @@ import type { TripInfo } from '@waymark/contracts'
 import { testDatabase } from '../db/index.js'
 import { JobFailure, JobQueue } from '../jobs/queue.js'
 import { createMemoryService } from '../memory/index.js'
-import { bearer, demoTokens, fakeChannels, signIn, testConfig, testServer, type Readable } from './test-support.js'
+import { bearer, demoTokens, fakeChannels, inviteFor, signIn, testConfig, testServer, type Readable } from './test-support.js'
 
 const newTrip = {
   name: 'New Taipei autumn', channelId: '9001', timezone: 'Asia/Taipei', firstDate: '2026-12-10', lastDate: '2026-12-13',
@@ -19,7 +19,7 @@ test('every trip route re-checks channel read: a revoked member gets 403, a comm
   const mia = bearer(await signIn(api, 'code-111'))
   const alex = bearer(await signIn(api, 'code-222'))
   const info = (await api.app.inject({ method: 'POST', url: '/api/v1/trips', headers: { ...mia, 'idempotency-key': 'c1' }, payload: newTrip })).json<TripInfo>()
-  assert.equal((await api.app.inject({ method: 'POST', url: `/api/v1/trips/${info.id}/join`, headers: { ...alex, 'idempotency-key': 'j1' } })).statusCode, 200)
+  assert.equal((await api.app.inject({ method: 'POST', url: `/api/v1/trips/${info.id}/join`, headers: { ...alex, 'idempotency-key': 'j1' }, payload: { invite: inviteFor(api.db, info.id) } })).statusCode, 200)
 
   const get = (path: string, headers = alex) => api.app.inject({ url: `/api/v1/trips/${info.id}${path}`, headers })
   const command = (key: string) => api.app.inject({

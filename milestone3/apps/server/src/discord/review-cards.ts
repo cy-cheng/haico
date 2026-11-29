@@ -321,7 +321,8 @@ export function buildChangeProposalCard(view: TripView, proposal: Proposal, appO
   const current = view.accepted?.version ?? 0
   const details = {
     fields: [{ name: 'Source', value: sourceLines(view, proposal).join('\n') }],
-    footer: { text: `Based on v${proposal.base.planVersion} · memory revision ${proposal.base.memoryRevision}` },
+    footer: { text: `Based on v${proposal.base.planVersion} · memory revision ${proposal.base.memoryRevision}`
+      + (view.trip.applyPolicy === 'organizer' && proposal.status === 'pending' ? ' · Only the organizer can apply' : '') },
   }
   const title = `Change proposal${text.days ? ` · ${text.days}` : ''}`
   const proposalLink = (label: string) => appButton(appOrigin, label, tripId, { proposalId: proposal.id })

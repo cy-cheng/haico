@@ -81,7 +81,8 @@ export function createMemoryService({ db, queue, adapters, importTimeoutMs }: {
     if (!source.id || !source.authorId || !Number.isFinite(Date.parse(source.at))) return null
     return transaction(db, () => {
       const view = readTrip(db, tripId)
-      if (!view) return null
+      // An archived trip no longer collects. Its channel is released, so no message normally reaches here; this is the second lock.
+      if (!view || view.trip.archived) return null
       const earlier = view.memory.sources.find(item => item.id === source.id)
       if (earlier) return earlier.importState ? { jobId: earlier.importState.jobId } : null
       const window = currentWindow(db, view)

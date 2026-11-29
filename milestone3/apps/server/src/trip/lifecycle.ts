@@ -6,6 +6,7 @@ import type { ChannelAccess } from '../auth/discord.js'
 import { canonical } from '../jobs/canonical.js'
 import { maxTripDays } from '../planner/time.js'
 import { TripError } from '../review/service.js'
+import { ensureInvite, inviteMatches } from './invite.js'
 
 export const tripMigration: Migration = {
   id: 'trip-v1',
@@ -99,15 +100,19 @@ export function readNewTrip(value: unknown): NewTrip {
 // Validates the fields of an `update_trip` command (the caller has already removed `kind`). Whether the dates fit together with
 // the trip's current dates is checked when the command runs.
 export function readTripPatch(input: Record<string, unknown>): TripPatch {
-  const names = ['name', 'firstDate', 'lastDate', 'timezone', 'details']
+  const names = ['name', 'firstDate', 'lastDate', 'timezone', 'details', 'applyPolicy']
   if (Object.keys(input).some(key => !names.includes(key))) invalid('Unexpected command field.')
-  if (!names.some(key => key in input)) invalid('Send at least one of name, firstDate, lastDate, timezone or details.')
+  if (!names.some(key => key in input)) invalid('Send at least one of name, firstDate, lastDate, timezone, details or applyPolicy.')
   const patch: TripPatch = {}
   if ('name' in input) patch.name = text(input.name, 'name', 100)
   if ('firstDate' in input) patch.firstDate = day(input.firstDate, 'firstDate')
   if ('lastDate' in input) patch.lastDate = day(input.lastDate, 'lastDate')
   if ('timezone' in input) patch.timezone = timezoneName(input.timezone)
   if ('details' in input) patch.details = readDetails(input.details, true)
+  if ('applyPolicy' in input) {
+    if (input.applyPolicy !== 'anyone' && input.applyPolicy !== 'organizer') invalid('applyPolicy is anyone or organizer.')
+    patch.applyPolicy = input.applyPolicy
+  }
   return patch
 }
 
@@ -151,20 +156,30 @@ export async function createTrip(
     if (db.prepare('SELECT 1 FROM trips WHERE channel_id = ?').get(input.channelId)) {
       throw new TripError(409, 'CHANNEL_ALREADY_BOUND', 'This Discord channel already has a trip.')
     }
-    const info: TripInfo = { ...input, id: randomUUID(), creatorId: member.id, ...(channel.name && { channelName: channel.name }) }
+    const info: TripInfo = { ...input, id: randomUUID(), creatorId: member.id, organizerId: member.id, applyPolicy: 'anyone',
+      ...(channel.name && { channelName: channel.name }) }
     saveTrip(db, emptyView(info, member))
+    ensureInvite(db, info.id)
     remember(db, 'create', member.id, key, fingerprint, info.id)
     return info
   })
 }
 
+// Joining needs the trip's current invite token (`invite`, from the link). Someone who is already a member gets the trip back without one, so
+// opening an old link twice is harmless; someone who left can use a current link again. Order of the checks: the trip exists, a member is let through, the token, the trip is not archived,
+// and then the person can read the trip's Discord channel (a link alone never opens a channel the person is not in).
 export async function joinTrip(
-  db: DatabaseSync, access: ChannelAccess, member: Member, tripId: string, key: string,
+  db: DatabaseSync, access: ChannelAccess, member: Member, tripId: string, key: string, invite?: string,
 ): Promise<TripView> {
   const view = readTrip(db, tripId)
   if (!view) throw new TripError(404, 'NOT_FOUND', 'Trip not found.')
   const earlier = seen(db, 'join:' + tripId, member.id, key, 'join')
-  if (!earlier && !view.members.some(item => item.id === member.id)) {
+  const isMember = view.members.some(item => item.id === member.id)
+  if (!isMember) {
+    if (!inviteMatches(db, tripId, invite)) {
+      throw new TripError(403, 'INVITE_INVALID', 'This invite link is no longer valid. Ask a trip organizer for a new one.')
+    }
+    if (view.trip.archived) throw new TripError(409, 'TRIP_ARCHIVED', 'This trip is archived, so nobody can join it right now.')
     if (!await access.read(member.id, view.trip.channelId)) {
       throw new TripError(403, 'FORBIDDEN', 'You need to read the trip’s Discord channel to join it.')
     }
@@ -174,9 +189,18 @@ export async function joinTrip(
     if (!current) throw new TripError(404, 'NOT_FOUND', 'Trip not found.')
     seen(db, 'join:' + tripId, member.id, key, 'join')
     if (!current.members.some(item => item.id === member.id)) {
-      // A member who was removed after joining cannot rejoin on an old key: the receipt only covers the first join.
-      if (earlier) throw new TripError(403, 'FORBIDDEN', 'You are no longer a member of this trip.')
-      current.members.push(member)
+      // Someone who left or was removed gets in again only with a token that is valid now (removing a member replaces it), whatever key they send.
+      // The token may have been replaced while the channel was being checked.
+      if (!inviteMatches(db, tripId, invite)) {
+        throw new TripError(403, 'INVITE_INVALID', 'This invite link is no longer valid. Ask a trip organizer for a new one.')
+      }
+      if (current.trip.archived) throw new TripError(409, 'TRIP_ARCHIVED', 'This trip is archived, so nobody can join it right now.')
+      current.members.push({ id: member.id, name: member.name })
+      // Someone who left and comes back is a member again, not a former one.
+      if (current.formerMembers?.some(item => item.id === member.id)) {
+        current.formerMembers = current.formerMembers.filter(item => item.id !== member.id)
+        if (!current.formerMembers.length) delete current.formerMembers
+      }
       saveTrip(db, current)
     }
     if (!earlier) {

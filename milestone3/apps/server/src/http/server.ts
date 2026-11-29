@@ -13,9 +13,11 @@ import { toCalendar } from '../review/calendar.js'
 import { getAccepted, memberTrip, TripError } from '../review/service.js'
 import { readModes, type RouteService } from '../routes/service.js'
 import { verifyCalendarLink } from '../trip/calendar-link.js'
+import { appendChat } from '../chat/index.js'
 import { readTrip } from '../db/index.js'
 import type { FactsLookup } from '../planner/facts.js'
 import { readNewTrip } from '../trip/lifecycle.js'
+import { invitePattern } from '../trip/invite.js'
 import { createReadGuard } from '../trip/read-guard.js'
 import { createTripService, type LocalTripPort } from '../trip/service.js'
 import { readCapabilities, type Capabilities } from './capabilities.js'
@@ -111,6 +113,20 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   const queue = deps.queue ?? new JobQueue(db, { now })
   const channelAccess = deps.channelAccess ?? (config.devSessions ? allowAnyChannel
     : config.discord.botToken ? discordChannelAccess(config.discord.botToken, http) : channelCheckUnavailable)
+  // A planning job that ends without a result says so in the trip's chat (the ones that end with one write it themselves, in the same
+  // transaction as the result). A cancelled job after its trip was deleted writes nothing.
+  const planningKinds = ['plan.draft', 'plan.revise', 'answer']
+  queue.onFinished(event => {
+    if (!planningKinds.includes(event.kind) || event.status === 'succeeded') return
+    if (event.status === 'cancelled') {
+      appendChat(db, event.tripId, { kind: 'status', jobId: event.jobId, state: 'cancelled' }, now)
+      return
+    }
+    const row = db.prepare('SELECT error FROM job_queue WHERE trip_id = ? AND id = ?').get(event.tripId, event.jobId)
+    const error = row?.error ? JSON.parse(String(row.error)) as { code?: string; message?: string } : {}
+    appendChat(db, event.tripId, { kind: 'status', jobId: event.jobId, state: 'failed',
+      error: { code: error.code ?? 'INTERNAL', message: error.message ?? 'The planning request failed.' } }, now)
+  })
   const trips: WaymarkServer['trips'] = Object.assign(createTripService({ db, queue, channelAccess, now, facts: deps.facts }), deps.memory?.port)
   const runHooks: RunHooks = { before: new Set(), after: new Set() }
   const runCommand = trips.run
@@ -209,7 +225,8 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   // or every trip route answers 403 (spec §2, flow A-2). A recent yes is remembered briefly; a command always asks again.
   // The seeded demo tokens belong to no Discord account, so the local preview skips the check as it always has.
   const readGuard = createReadGuard(channelAccess, now)
-  const channelOf = db.prepare('SELECT channel_id FROM trips WHERE id = ?')
+  // The real channel, also for an archived trip (whose `channel_id` column is released, see boundChannel).
+  const channelOf = db.prepare(`SELECT json_extract(snapshot, '$.trip.channelId') AS channel_id FROM trips WHERE id = ?`)
   async function mustRead(req: FastifyRequest, tripId: string, fresh = false): Promise<void> {
     const token = bearer(req)
     if (token && deps.demoSessions?.has(token)) return
@@ -358,13 +375,30 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     const key = idempotencyKey(req)
     return reply.code(201).send(await trips.create(who, readNewTrip(req.body), key))
   })
-  app.post<{ Params: { id: string } }>(api + '/trips/:id/join', async req => {
+  // The invite token comes from the body (`{"invite": "…"}`) or the query (`?invite=…`). Without the current one the answer is 403 INVITE_INVALID.
+  app.post<{ Params: { id: string }; Querystring: { invite?: unknown } }>(api + '/trips/:id/join', async req => {
     const who = actor(req)
-    return trips.join(who, req.params.id, idempotencyKey(req))
+    const key = idempotencyKey(req)
+    const body = req.body
+    if (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(name => name !== 'invite'))) {
+      throw new TripError(422, 'INVALID_INPUT', 'Send the invite token as {"invite": "…"} or ?invite=….')
+    }
+    const invite = (body as { invite?: unknown } | undefined)?.invite ?? req.query.invite
+    if (invite !== undefined && typeof invite !== 'string') throw new TripError(422, 'INVALID_INPUT', 'The invite token must be a string.')
+    return trips.join(who, req.params.id, key, invite)
   })
   app.get<{ Params: { id: string } }>(api + '/trips/:id', async req => guardedRead(req, req.params.id, () => trips.view(actor(req), req.params.id)))
   app.get<{ Params: { id: string; proposal: string } }>(api + '/trips/:id/proposals/:proposal', async req =>
     guardedRead(req, req.params.id, () => trips.proposal(actor(req), req.params.id, req.params.proposal)))
+  // The shared AI chat, newest last: the newest `limit` entries (default 50, at most 100), or the ones just before the entry id in `before`.
+  app.get<{ Params: { id: string }; Querystring: { before?: string; limit?: string } }>(api + '/trips/:id/chat', async req =>
+    guardedRead(req, req.params.id, () => {
+      const { before, limit } = req.query
+      if ((before !== undefined && !/^[1-9]\d{0,12}$/.test(before)) || (limit !== undefined && !/^[1-9]\d{0,3}$/.test(limit))) {
+        throw new TripError(422, 'INVALID_INPUT', 'before is an entry id and limit is a number from 1 to 100.')
+      }
+      return trips.chat(actor(req), req.params.id, { ...(before && { before: Number(before) }), ...(limit && { limit: Number(limit) }) })
+    }))
   app.get<{ Params: { id: string; job: string } }>(api + '/trips/:id/jobs/:job', async req =>
     guardedRead(req, req.params.id, () => trips.job(actor(req), req.params.id, req.params.job)))
   app.get<{ Params: { id: string }; Querystring: { q?: string } }>(api + '/trips/:id/places/search', async req => {
@@ -380,8 +414,10 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   app.post<{ Params: { id: string } }>(api + '/trips/:id/commands', async (req, reply) => {
     const who = actor(req)
     await trips.view(who, req.params.id)
-    // Before anything is read or written: someone who lost the channel changes nothing.
-    await mustRead(req, req.params.id, true)
+    // Before anything is read or written: someone who lost the channel changes nothing. Leaving is the way out for exactly that person, so
+    // it asks only for membership.
+    const kind = (req.body as { kind?: unknown } | undefined)?.kind
+    if (kind !== 'leave_trip') await mustRead(req, req.params.id, true)
     const key = idempotencyKey(req)
     const command = readCommand(req.body, { routes: Boolean(deps.routes) })
     const result = await trips.run(who, req.params.id, command as never, key)
@@ -423,7 +459,8 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     if (!validLinkId(id) || (proposal !== undefined && !validLinkId(proposal))) throw new TripError(404, 'NOT_FOUND', 'Route not found.')
     // The same path is the web app's own route (it reads the trip link from the address), so `web=1` hands the page to the web app.
     if (web && req.query.web === '1') return web.index(req, reply)
-    return browserPage(reply, 200, openInAppPage(config, { tripId: id, proposalId: proposal, join: req.query.join === '1' }, Boolean(web)))
+    const invite = typeof req.query.invite === 'string' && invitePattern.test(req.query.invite) ? req.query.invite : undefined
+    return browserPage(reply, 200, openInAppPage(config, { tripId: id, proposalId: proposal, join: req.query.join === '1', invite }, Boolean(web)))
   }
   // The "create the trip in the app" link the bot posts where a channel has no trip. A static route, so "new" never reaches :id.
   app.get<{ Querystring: { guild?: unknown; channel?: unknown; web?: unknown } }>('/trips/new', async (req, reply) => {

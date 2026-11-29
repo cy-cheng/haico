@@ -162,7 +162,10 @@ export function findMember(db: DatabaseSync, id: string): Member | null {
   if (user) return { id: String(user.id), name: String(user.name) }
   const row = db.prepare(`SELECT member.value AS member FROM trips, json_each(trips.snapshot, '$.members') AS member
     WHERE json_extract(member.value, '$.id') = ? LIMIT 1`).get(id)
-  return row ? JSON.parse(String(row.member)) as Member : null
+  if (!row) return null
+  // A person, not a seat in one trip: the role belongs to the trip and is left out.
+  const { id: memberId, name } = JSON.parse(String(row.member)) as Member
+  return { id: memberId, name }
 }
 
 // The configured secret wins. Otherwise one random key is created and kept in SQLite so links survive restarts.

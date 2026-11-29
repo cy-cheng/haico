@@ -5,6 +5,7 @@ import type { MobileSession } from '@waymark/contracts'
 import { testDatabase } from '../db/index.js'
 import { localConfig, type ServerConfig } from '../config.js'
 import type { ChannelAccess } from '../auth/discord.js'
+import { ensureInvite } from '../trip/invite.js'
 import { buildServer, type DemoSession, type ServerDeps } from './server.js'
 
 export const publicUrl = 'https://waymark.example.test'
@@ -95,3 +96,7 @@ export const bearer = (session: MobileSession) => ({ authorization: 'Bearer ' + 
 
 export const demoTokens = (): Map<string, DemoSession> =>
   new Map([['demo-alex', { memberId: 'alex', expiresAt: Date.now() + 60_000 }]])
+
+// The invite token a test passes when it joins a trip: read straight from the database, as a member would copy it from the app.
+export const inviteFor = (db: DatabaseSync, tripId: string): string | undefined =>
+  db.prepare('SELECT 1 FROM trips WHERE id = ?').get(tripId) ? ensureInvite(db, tripId) : undefined

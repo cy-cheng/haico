@@ -455,7 +455,7 @@ export function manualPreview(view: TripView, original: Itinerary, changes: Manu
     }
   }
   if (!context.skipValidation) {
-    const issues = [...modified].flatMap(day => dayIssues(day, view.trip.timezone, view, view.members))
+    const issues = [...modified].flatMap(day => dayIssues(day, view.trip.timezone, view, [...view.members, ...(view.formerMembers ?? [])]))
     if (issues.length) refuse(issues)
   }
   return { preview, differences }

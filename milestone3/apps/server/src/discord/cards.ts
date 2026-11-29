@@ -90,6 +90,9 @@ const errorTitles: Record<string, string> = {
   KEY_REUSED: 'That was already sent',
   IMPORT_NOT_RETRYABLE: 'Nothing to retry',
   UPSTREAM_UNAVAILABLE: 'Something went wrong upstream',
+  ORGANIZER_ONLY: 'Only the organizer can do this',
+  TRIP_ARCHIVED: 'This trip is archived',
+  INVITE_INVALID: 'This invite link is no longer valid',
 }
 
 // The private answer for an error thrown while handling a click. Server errors keep their message out of the channel.

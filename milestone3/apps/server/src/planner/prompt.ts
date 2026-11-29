@@ -9,7 +9,7 @@ Rules
 - Every time is an ISO 8601 string with the trip's UTC offset, for example 2026-11-21T14:00:00+08:00. Stay inside the trip's time zone and inside the day.
 - Keep the stops of a day in time order. To change their order use a reorder change; a retime must not move a stop past its neighbour.
 - Stops on one day must not overlap, and there must be time to travel between places. Do not schedule a place outside its opening hours when hours are given. If hours are null, the hours are unknown.
-- A day may have a split: two groups go separately after one stop and meet again at a meetup stop at a fixed time. Never change a split, its groups or its meetup unless the request names it.
+- A day may have a split: two groups go separately after one stop and meet again at a meetup stop at a fixed time. Never change a split, its groups or its meetup unless the request names it. People listed in formerMembers have left the trip: keep them in an existing split exactly as it is, and never put them in a new group.
 - If the request has a window, put every new stop inside it and leave everything outside it exactly as it is. If it has a date, change only that day.
 - kind "patch": use it to change an existing itinerary with the fewest changes. Fill "changes" and set "days" to [].
 - kind "drafted": use it only to build a plan from nothing or to rebuild it. Fill "days" with every day of the trip and set "changes" to [].
@@ -50,6 +50,7 @@ export function renderInput(input: GenerationInput, start: Itinerary | null, vie
     trip: { name: input.trip.name, timezone: zone, firstDate: input.trip.firstDate, lastDate: input.trip.lastDate,
       utcOffsets: Object.fromEntries(dates.map(date => [date, offsetFor(date, zone)])), details: input.trip.details },
     members: input.members,
+    ...(view.formerMembers?.length && { formerMembers: view.formerMembers }),
     request: { kind: request.kind, instruction: request.instruction ?? null, context: request.context ?? null },
     requestSourceId: input.requestSourceId,
     answers: input.answers.map(answer => ({ sourceId: answer.id, authorId: answer.authorId, text: clip(answer.text), selectedOption: answer.selectedOption ?? null })),

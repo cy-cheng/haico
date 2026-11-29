@@ -1,7 +1,10 @@
 // Waymark v1. These declarations are shared by the mobile app, Discord adapter and server.
 export type Id = string
 export type Actor = { memberId: Id } // Created by the server from an authenticated session or Gateway event.
-export type Member = { id: Id; name: string }
+// Wave 3: `role` is filled in by the server on every member of a TripView (the organizer, or an ordinary member). `Me` and the people in
+// `formerMembers` carry none.
+export type MemberRole = 'organizer' | 'member'
+export type Member = { id: Id; name: string; role?: MemberRole }
 export type MobileAuthStart = { state: string; code_challenge: string; code_challenge_method: 'S256' }
 export type MobileAuthReturn =
   | { state: string; code: string }
@@ -157,25 +160,41 @@ export type Job =
   | { id: Id; status: 'failed'; error: ApiError['error'] }
 export type JobRef = { jobId: Id }
 
+// Who may apply or dismiss a pending change. `anyone` (the default): every member. `organizer`: only the organizer, for `decide` of either kind.
+export type ApplyPolicy = 'anyone' | 'organizer'
 export type TripInfo = {
   id: Id; name: string; channelId: Id; timezone: string; firstDate: string; lastDate: string
   creatorId?: Id; channelName?: string
   details?: { cities: string[]; stay: string | null; flights: string | null; pace: string[] }
   // Filled in by GET /api/v1/trips (the list), so a trip picker needs no second request per trip.
   memberCount?: number
+  // Wave 3. The organizer starts as the creator and moves with `transfer_organizer`. Always present in what the server sends.
+  organizerId?: Id
+  applyPolicy?: ApplyPolicy
+  // True while the trip is archived: read-only, and its Discord channel is free for a new trip. Absent (or false) otherwise. The list puts archived trips last.
+  archived?: boolean
+  // The secret half of the invite link. Sent only inside a TripView to a member, never in the trip list or to anyone else.
+  inviteToken?: string
 }
 export type TripView = {
   trip: TripInfo; members: Member[]; collection: 'inactive' | 'active' | 'paused'
   epoch: number; scope: ReadScope | null; memory: MemorySnapshot
   accepted: AcceptedPlan | null; pending: Proposal[]
+  // Wave 3. People who left or were removed. Their votes, notes, messages and split groups still name them: look a member ID up in
+  // `members` first and here second, and show a person found only here as a former member ("Ben (left)"). Absent when nobody has left.
+  formerMembers?: Member[]
+  // The id of the newest entry of the shared AI chat (GET /trips/{t}/chat), 0 for an empty chat. When it grows, fetch the new entries.
+  chatRevision?: number
 }
-export type NewTrip = Omit<TripInfo, 'id' | 'creatorId' | 'channelName' | 'memberCount'>
+export type NewTrip = Omit<TripInfo, 'id' | 'creatorId' | 'channelName' | 'memberCount' | 'organizerId' | 'applyPolicy' | 'archived' | 'inviteToken'>
 export type TripDetails = NonNullable<TripInfo['details']>
 // What `update_trip` may change. Every field is optional but at least one is required. `details` merges: a key that is present replaces
 // that detail (`stay: null` clears it), a key that is absent stays as it was.
+// `applyPolicy` may be changed by the organizer only.
 export type TripPatch = {
   name?: string; firstDate?: string; lastDate?: string; timezone?: string
   details?: Partial<TripDetails>
+  applyPolicy?: ApplyPolicy
 }
 export type SyncCommand =
   | { kind: 'collect'; scope: ReadScope }
@@ -184,20 +203,32 @@ export type SyncCommand =
   | { kind: 'decide'; proposalId: Id; action: 'apply' | 'reject' }
   | { kind: 'confirm' | 'unconfirm'; planVersion: number }
   | ({ kind: 'update_trip' } & TripPatch)
+  // Wave 3. Organizer only unless noted. All answer with the updated TripView.
+  | { kind: 'transfer_organizer'; memberId: Id }
+  | { kind: 'remove_member'; memberId: Id }
+  // Replaces the invite token: every link made before it stops working. The new token comes back in TripView.trip.inviteToken.
+  | { kind: 'rotate_invite' }
+  // Read-only from now on; the Discord channel is released. `unarchive_trip` takes it back if no other trip has it meanwhile (409 CHANNEL_ALREADY_BOUND otherwise).
+  | { kind: 'archive_trip' } | { kind: 'unarchive_trip' }
+// Commands after which the caller can no longer read the trip, so they answer with a TripExit instead of a TripView.
+// `leave_trip`: any member. `delete_trip`: the organizer; `confirmName` must equal the trip's name exactly.
+export type ExitCommand = { kind: 'leave_trip' } | { kind: 'delete_trip'; confirmName: string }
+export type TripExit = { tripId: Id; exit: 'left' | 'deleted' }
 export type AsyncCommand =
   | { kind: 'summarize'; range: SummaryRange }
   | { kind: 'retry_import'; sourceId: Id }
   | { kind: 'plan'; base: Base; request: PlanRequest; replacesProposalId?: Id }
   | { kind: 'answer'; jobId: Id; text: string; optionId?: never }
   | { kind: 'answer'; jobId: Id; optionId: Id; text?: never }
-export type Command = SyncCommand | AsyncCommand
+export type Command = SyncCommand | AsyncCommand | ExitCommand
 
 // Session and event identity enter through B. Ports below run inside the shared server.
 export interface TripPort {
   list(actor: Actor): Promise<TripInfo[]>
   forChannel(actor: Actor, channelId: Id): Promise<TripInfo | null>
   create(actor: Actor, input: NewTrip, key: Id): Promise<TripInfo>
-  join(actor: Actor, tripId: Id, key: Id): Promise<TripView>
+  // `invite` is the trip's current invite token (TripView.trip.inviteToken, the `invite=` of a join link). A member who is already in needs none.
+  join(actor: Actor, tripId: Id, key: Id, invite?: string): Promise<TripView>
   view(actor: Actor, tripId: Id): Promise<TripView>
   proposal(actor: Actor, tripId: Id, proposalId: Id): Promise<Proposal>
   searchPlaces(actor: Actor, tripId: Id, query: string): Promise<Place[]>
@@ -206,6 +237,7 @@ export interface TripPort {
   calendar(actor: Actor, tripId: Id, version: number): Promise<string>
   onMessage(channelId: Id, source: Source, media: ScopedSource['media']): Promise<JobRef | null>
   run(actor: Actor, tripId: Id, cmd: SyncCommand, key: Id): Promise<TripView>
+  run(actor: Actor, tripId: Id, cmd: ExitCommand, key: Id): Promise<TripExit>
   run(actor: Actor, tripId: Id, cmd: AsyncCommand, key: Id, discordSource?: Source): Promise<JobRef>
 }
 export type PlaceFacts = {
@@ -262,6 +294,10 @@ export type ApiErrorCode =
   | 'STALE_BASE' | 'ALREADY_DECIDED' | 'KEY_REUSED' | 'IMPORT_NOT_RETRYABLE' | 'UPSTREAM_UNAVAILABLE'
   | 'CHANNEL_ALREADY_BOUND' | 'CHANNEL_CHECK_UNAVAILABLE' | 'AUTH_NOT_CONFIGURED' | 'MEDIA_UNAVAILABLE' | 'RATE_LIMITED'
   | 'TRIP_DAYS_IN_USE' | 'TRIP_DATES_CHANGED'
+  // Wave 3. ORGANIZER_ONLY 403: an organizer-only action (or applying under the `organizer` policy) by someone else. TRIP_ARCHIVED 409: the trip is read-only.
+  // INVITE_INVALID 403: join without the current invite token. ORGANIZER_MUST_TRANSFER 409: the organizer cannot leave or be removed while others
+  // remain. LAST_MEMBER 409: the only member cannot leave (archive or delete instead).
+  | 'ORGANIZER_ONLY' | 'TRIP_ARCHIVED' | 'INVITE_INVALID' | 'ORGANIZER_MUST_TRANSFER' | 'LAST_MEMBER'
 
 // Wave 1 additions. GET /api/v1/channels/{channelId}: what the create-trip screen shows instead of a raw channel ID.
 export type ChannelInfo = {
@@ -277,3 +313,25 @@ export type ChannelInfo = {
   // Why the names are missing, in words for the person, when `resolved` is false.
   note?: string
 }
+
+// Wave 3. The shared AI chat of a trip: GET /api/v1/trips/{t}/chat?before=<id>&limit=50. One log per trip, the same for every member; the server
+// writes it where `plan` and `answer` are handled. Entries are never changed after they are written. `id` is a decimal integer that grows with
+// every entry of the trip (compare with Number(id)); `chatRevision` in TripView is the newest one. A turn is the entries that share a `jobId`.
+export type ChatEntry = { id: Id; at: string } & (
+  // A member's message to the AI. `answers` is the clarify job whose question it answers. `context` is the day and window it was about.
+  | { kind: 'message'; memberId: Id; jobId: Id; text: string; context?: PlanContext; answers?: Id }
+  // A member's pick: an option of a clarify question (`answers`) or of a saved poll (`context.selectedOption`).
+  | { kind: 'pick'; memberId: Id; jobId: Id; optionId: Id; label: string; context?: PlanContext; answers?: Id }
+  // The AI asks a question; with `options` it is an A/B/C choice. Answer with the `answer` command and this `jobId`.
+  | { kind: 'clarify'; jobId: Id; question: string; options?: PlanningOption[] }
+  // The AI's result: a pending change. Read it with GET /trips/{t}/proposals/{proposalId} (its status says whether it was applied or kept).
+  | { kind: 'proposal'; jobId: Id; proposalId: Id }
+  // The job's progress line. `working` is written when the request is accepted, with the steps the app shows; a job that ended without a result
+  // writes `failed` or `cancelled` (with the error). A `working` entry with no later entry of the same jobId is still running.
+  | { kind: 'status'; jobId: Id; state: 'working'; steps: string[] }
+  | { kind: 'status'; jobId: Id; state: 'failed'; error: { code: string; message: string } }
+  | { kind: 'status'; jobId: Id; state: 'cancelled' }
+)
+// Newest-last. Without `before` it is the newest `limit` entries; with `before` it is the `limit` entries just before that id. Both come in
+// ascending order. `hasMore` says older entries exist; the next page is `before = entries[0].id`.
+export type ChatPage = { entries: ChatEntry[]; hasMore: boolean; revision: number }

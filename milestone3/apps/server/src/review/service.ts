@@ -1,8 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { AcceptedPlan, ApiError, Base, Command, JobRef, Proposal, SyncCommand, TripView, VersionSummary } from '@waymark/contracts'
+import type { AcceptedPlan, ApiError, Base, Command, ExitCommand, JobRef, Proposal, SyncCommand, TripExit, TripView, VersionSummary } from '@waymark/contracts'
 import { migrate, readTrip, saveTrip, transaction } from '../db/index.js'
 import { pauseCollection, startCollection, type JobCanceller } from '../memory/collect.js'
 import { applyMemoryEdit } from '../memory/edit.js'
+import { applyAdmin, deleteTrip, refuseWhenArchived } from '../trip/admin.js'
+import { isOrganizer, requireOrganizer } from '../trip/roles.js'
 import { applyUpdateTrip } from '../trip/update.js'
 
 export class TripError extends Error {
@@ -137,6 +139,11 @@ export function pendingProposal(db: DatabaseSync, view: TripView, id: string): P
 }
 
 function decide(db: DatabaseSync, view: TripView, id: string, action: 'apply' | 'reject', memberId: string): void {
+  // Under the `organizer` apply policy the choice is the organizer's, either way: a member who could dismiss a change could stall the trip as
+  // well as one who could apply it. Members still comment in the chat and in Discord.
+  if (view.trip.applyPolicy === 'organizer' && !isOrganizer(view, memberId)) {
+    throw new TripError(403, 'ORGANIZER_ONLY', 'In this trip only the organizer can apply a change or keep the original.')
+  }
   const proposal = pendingProposal(db, view, id)
   if (action === 'apply') {
     requireBase(view, proposal.base)
@@ -173,6 +180,7 @@ export function runOperation<T extends TripView | JobRef>(
       if (previous.command !== signature) throw new TripError(409, 'KEY_REUSED', 'This key was already used for a different command.')
       return JSON.parse(String(previous.response)) as TripView | JobRef
     }
+    refuseWhenArchived(view, command.kind)
     const response = apply(view)
     saveTrip(db, view)
     db.prepare('INSERT INTO review_operations VALUES (?, ?, ?, ?, ?)').run(tripId, memberId, key, signature, JSON.stringify(response))
@@ -182,7 +190,7 @@ export function runOperation<T extends TripView | JobRef>(
 
 // `queue` lets pause and collect cancel the unfinished import jobs inside the same transaction as the state change.
 export function runCommand(
-  db: DatabaseSync, tripId: string, memberId: string, key: string, command: SyncCommand, queue?: JobCanceller,
+  db: DatabaseSync, tripId: string, memberId: string, key: string, command: SyncCommand | Extract<ExitCommand, { kind: 'leave_trip' }>, queue?: JobCanceller,
 ): TripView {
   return runOperation(db, tripId, memberId, key, command, view => {
     switch (command.kind) {
@@ -209,12 +217,34 @@ export function runCommand(
         break
       case 'update_trip': {
         const { kind: _kind, ...patch } = command
+        if (patch.applyPolicy !== undefined) requireOrganizer(view, memberId, 'change who can apply changes')
         applyUpdateTrip(db, view, patch, memberId)
         break
       }
+      case 'transfer_organizer':
+      case 'remove_member':
+      case 'rotate_invite':
+      case 'archive_trip':
+      case 'unarchive_trip':
+      case 'leave_trip':
+        applyAdmin(db, view, memberId, command, queue)
+        break
       default:
         throw new TripError(422, 'UNSUPPORTED_COMMAND', 'This command is not available in the local preview.')
     }
     return view
   })
+}
+
+// `leave_trip` and `delete_trip`: afterwards the caller can no longer read the trip, so the answer says only what happened. A leave goes
+// through the same receipt as any command; a delete removes the receipts with the trip, so a repeat of it finds no trip (404).
+export function runExit(
+  db: DatabaseSync, tripId: string, memberId: string, key: string, command: ExitCommand, queue?: JobCanceller,
+): TripExit {
+  if (command.kind === 'leave_trip') {
+    runCommand(db, tripId, memberId, key, command, queue)
+    return { tripId, exit: 'left' }
+  }
+  deleteTrip(db, memberId, tripId, command.confirmName, queue)
+  return { tripId, exit: 'deleted' }
 }

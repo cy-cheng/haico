@@ -1,3 +1,4 @@
+import { presentView } from '../trip/roles.js'
 import assert from 'node:assert/strict'
 import { randomInt, randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -421,7 +422,7 @@ test('Save & finish previews what is saved, can be cancelled, then pauses collec
 })
 
 test('copied buttons, revoked access, foreign plans and malformed commands cannot write', async t => {
-  const { adapter, address, initial, edits, allowed, runCalls, event, readHttp } = setup(t)
+  const { adapter, address, initial, db, edits, allowed, runCalls, event, readHttp } = setup(t)
   const card = await adapter.refresh(alex, address)
   const apply = event(alex, clickId(card, 'Apply'))
   await assert.rejects(adapter.handle({ ...apply, messageId: snowflake() }), forbidden)
@@ -447,7 +448,7 @@ test('copied buttons, revoked access, foreign plans and malformed commands canno
   }
   assert.deepEqual(runCalls, [])
   assert.equal(edits.length, 1)
-  assert.deepEqual(await readHttp(), initial)
+  assert.deepEqual(await readHttp(), presentView(db, initial))
 })
 
 test('failed Discord edits and posts can replay the committed action without resetting a later HTTP confirmation', async t => {

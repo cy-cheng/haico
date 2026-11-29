@@ -45,11 +45,18 @@ export function newTripQuery(target: { guildId?: string; channelId: string }): s
 }
 
 // What a Discord card link opens in a browser: a button for phones that have the app and install steps for those that do not.
-export function openInAppPage(config: ServerConfig, target: { tripId: string; proposalId?: string; join: boolean }, webApp = false): string {
+// A join link carries the trip's invite token: `/trips/{t}?join=1&invite={token}`, the same query in the `waymark://` form. A link from before
+// invites (no token) keeps `join=1`, so the app tries to join and tells the person the link is no longer valid.
+export function joinQuery(invite?: string): string {
+  return 'join=1' + (invite ? `&invite=${encodeURIComponent(invite)}` : '')
+}
+
+export function openInAppPage(config: ServerConfig, target: { tripId: string; proposalId?: string; join: boolean; invite?: string }, webApp = false): string {
   const path = `trips/${encodeURIComponent(target.tripId)}` + (target.proposalId ? `/proposals/${encodeURIComponent(target.proposalId)}` : '')
   const what = target.proposalId ? 'a proposed change to your trip' : target.join ? 'an invitation to join a trip' : 'your trip'
-  const web = webApp ? `${config.publicUrl}/${path}?${target.join ? 'join=1&' : ''}web=1` : undefined
-  return installPage(config, `waymark://${path}${target.join ? '?join=1' : ''}`, what, 'the trip’s channel', web)
+  const query = target.join ? joinQuery(target.invite) : ''
+  const web = webApp ? `${config.publicUrl}/${path}?${query ? query + '&' : ''}web=1` : undefined
+  return installPage(config, `waymark://${path}${query ? '?' + query : ''}`, what, 'the trip’s channel', web)
 }
 
 // What the "create the trip in the app" link opens: the same page, with the Discord channel carried into the app.
