@@ -11,6 +11,8 @@ export type ServerConfig = {
   // Issue the in-memory demo tokens and skip Discord channel checks. For local preview and tests only.
   devSessions: boolean
   discord: { clientId: string | null; clientSecret: string | null; botToken: string | null }
+  // A directory with the Expo web export (index.html, _expo/, assets/). When set, the server also serves the web app from the public origin.
+  webDir: string | null
   // HMAC key for signed calendar links. Null means the server keeps a random one in SQLite.
   signingSecret: string | null
   appLinks: {
@@ -83,6 +85,7 @@ export function loadConfig(env: Env = process.env): ServerConfig {
       clientId: text(env, 'DISCORD_CLIENT_ID'), clientSecret: text(env, 'DISCORD_CLIENT_SECRET'),
       botToken: text(env, 'DISCORD_BOT_TOKEN'),
     },
+    webDir: text(env, 'WAYMARK_WEB_DIR'),
     signingSecret: text(env, 'WAYMARK_SIGNING_SECRET'),
     appLinks: {
       appleTeamId: text(env, 'APPLE_TEAM_ID'),

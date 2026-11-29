@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Day, Itinerary, Leg, ManualChange, Mode, RouteOption, Stop, TripView } from '@waymark/contracts'
+import { emptyDay } from '../trip/shift.js'
 import { TripError } from './service.js'
 
 function invalid(message: string): never {
@@ -168,14 +169,24 @@ function chooseRoute(view: TripView, preview: Itinerary, change: Extract<ManualC
   return invalid('Route options apply to two neighbouring stops of the same day.')
 }
 
+// A day of the trip. A trip day the plan has no entry for yet (the trip was made longer after the plan was accepted) starts empty.
+function dayOf(view: TripView, preview: Itinerary, date: string): Day {
+  const found = preview.days.find(item => item.date === date)
+  if (found) return found
+  if (date < view.trip.firstDate || date > view.trip.lastDate) invalid('Unknown trip day.')
+  const day = emptyDay(date, view.trip.timezone)
+  preview.days.push(day)
+  preview.days.sort((a, b) => a.date.localeCompare(b.date))
+  return day
+}
+
 export function manualPreview(view: TripView, original: Itinerary, changes: ManualChange[], context: ManualContext = {}) {
   const preview = structuredClone(original)
   const differences: string[] = []
   const modified = new Set<Day>()
   for (const change of changes) {
     if (change.kind === 'retime_day' || change.kind === 'add_stop') {
-      const day = preview.days.find(item => item.date === change.date)
-      if (!day) invalid('Unknown trip day.')
+      const day = dayOf(view, preview, change.date)
       if (change.kind === 'retime_day') {
         differences.push(`Departure on ${day.date}: ${day.departAt} → ${change.departAt}`)
         day.departAt = change.departAt

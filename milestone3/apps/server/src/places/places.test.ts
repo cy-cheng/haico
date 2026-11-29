@@ -21,15 +21,48 @@ test('Google Places keeps identically named locations separate and preserves mis
     return replay(url, init)
   } })
   assert.deepEqual(await places.searchPlaces('taipei', '  Tamsui Old Street '), [{
-    id: 'ChIJkf3MYFilQjQRxSE-z1AbDKQ', name: 'Tamsui Old Street', city: 'New Taipei', address: 'Tamsui District, New Taipei, Taiwan',
+    id: 'ChIJkf3MYFilQjQRxSE-z1AbDKQ', name: 'Tamsui Old Street', city: 'New Taipei City', address: 'Tamsui District, New Taipei, Taiwan',
     coordinates: { lat: 25.1689, lng: 121.4441 },
   }])
   assert.deepEqual(await places.searchPlaces('taipei', 'Riverside café'), [
-    { id: 'place-riverside-newtaipei', name: 'Riverside café', city: 'New Taipei', address: 'Danshui Riverside, New Taipei, Taiwan',
+    { id: 'place-riverside-newtaipei', name: 'Riverside café', city: 'New Taipei City', address: 'Danshui Riverside, New Taipei, Taiwan',
       coordinates: { lat: 25.1675, lng: 121.4430 } },
-    { id: 'place-riverside-taipei', name: 'Riverside café', city: 'Taipei', address: 'Datong District, Taipei, Taiwan',
+    { id: 'place-riverside-taipei', name: 'Riverside café', city: 'Taipei City', address: 'Datong District, Taipei, Taiwan',
       coordinates: null },
   ])
+})
+
+const component = (longText: string, types: string[], shortText = longText) => ({ longText, shortText, types: [...types, 'political'] })
+const searchWith = (id: string, addressComponents: unknown[]) => replayTextSearch({ places: [{
+  id, displayName: { text: 'Somewhere' }, formattedAddress: 'An address', addressComponents, location: { latitude: 1, longitude: 2 },
+}] })
+const cityOf = async (id: string, addressComponents: unknown[]) =>
+  (await createGooglePlaces({ fetch: replayFetch(searchWith(id, addressComponents)) }).searchPlaces('t', 'somewhere'))[0]?.city
+
+test('the city of a Taiwan place is the city or county, not the village or district Google puts at level 3', async () => {
+  const taiwan = component('Taiwan', ['country'], 'TW')
+  // The reported bug: a village (level 3) inside Tamsui District, New Taipei City.
+  assert.equal(await cityOf('liming', [component('Liming Village', ['administrative_area_level_3']), component('Tamsui District', ['administrative_area_level_2']),
+    component('New Taipei City', ['administrative_area_level_1']), taiwan]), 'New Taipei City')
+  // Taipei: the district is level 3 and there may be no level 2 at all.
+  assert.equal(await cityOf('xinyi', [component('Xinyi District', ['administrative_area_level_3']), component('Taipei City', ['administrative_area_level_1']), taiwan]), 'Taipei City')
+  // A county, where Google also reports a locality for the town.
+  assert.equal(await cityOf('hualien', [component('Hualien City', ['locality']), component('Hualien County', ['administrative_area_level_1']), taiwan]), 'Hualien County')
+  // Without level 1 the next larger name still beats nothing, and the country's own name is never a city.
+  assert.equal(await cityOf('no-l1', [component('Tamsui District', ['administrative_area_level_2']), taiwan]), 'Tamsui District')
+  assert.equal(await cityOf('only-country', [component('Taiwan', ['administrative_area_level_1']), taiwan]), undefined)
+})
+
+test('outside Taiwan the city is still the locality, then the postal town, then the larger areas', async () => {
+  const japan = component('Japan', ['country'], 'JP')
+  const kyoto = [component('Higashiyama Ward', ['sublocality_level_1']), component('Kyoto', ['locality']), component('Kyoto Prefecture', ['administrative_area_level_1']), japan]
+  assert.equal(await cityOf('kyoto', kyoto), 'Kyoto')
+  assert.equal(await cityOf('osaka', [component('Osaka', ['locality']), component('Chuo Ward', ['administrative_area_level_3']), component('Osaka Prefecture', ['administrative_area_level_1']), japan]), 'Osaka')
+  // Level 3 was the old fallback and still comes before the larger areas.
+  assert.equal(await cityOf('rural', [component('Nakano Town', ['administrative_area_level_3']), component('Nagano Prefecture', ['administrative_area_level_1']), japan]), 'Nakano Town')
+  assert.equal(await cityOf('uk', [component('Bath', ['postal_town']), component('England', ['administrative_area_level_1']), component('United Kingdom', ['country'], 'GB')]), 'Bath')
+  assert.equal(await cityOf('state', [component('Wyoming', ['administrative_area_level_1']), component('United States', ['country'], 'US')]), 'Wyoming')
+  assert.equal(await cityOf('none', []), undefined)
 })
 
 test('an empty search is not an upstream or response-format failure', async () => {

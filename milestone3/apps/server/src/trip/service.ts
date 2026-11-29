@@ -10,6 +10,7 @@ import type { JobQueue } from '../jobs/queue.js'
 import { toCalendar } from '../review/calendar.js'
 import { getJob, runManualJob, type ManualPlanCommand } from '../review/manual-jobs.js'
 import { getAccepted, getProposal, memberTrip, pendingProposal, requireBase, runCommand, TripError } from '../review/service.js'
+import { localDate } from '../planner/time.js'
 import { createTrip, joinTrip } from './lifecycle.js'
 
 // Job kinds for the commands that run in the background. A module that serves one registers a handler under the same name.
@@ -21,13 +22,24 @@ export function jobKind(command: BackgroundCommand): JobKind {
   return command.kind === 'plan' ? (command.request.kind === 'draft' ? 'plan.draft' : 'plan.revise') : command.kind
 }
 
+// Trips that are still ahead or under way come first, soonest start first; finished trips follow, the most recently finished first.
+// "Today" is the date in each trip's own time zone, and a trip is over once its last date is before it.
+export function orderTrips(trips: TripInfo[], nowMs: number): TripInfo[] {
+  const instant = new Date(nowMs).toISOString()
+  const over = (trip: TripInfo) => trip.lastDate < localDate(instant, trip.timezone)
+  const by = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
+  const tie = (a: TripInfo, b: TripInfo) => by(a.name, b.name) || by(a.id, b.id)
+  return [...trips.filter(trip => !over(trip))].sort((a, b) => by(a.firstDate, b.firstDate) || by(a.lastDate, b.lastDate) || tie(a, b))
+    .concat([...trips.filter(over)].sort((a, b) => by(b.lastDate, a.lastDate) || by(b.firstDate, a.firstDate) || tie(a, b)))
+}
+
 export type RequestMeta = { requestSourceId: string | null }
 
 export type LocalTripPort = Pick<TripPort, 'list' | 'forChannel' | 'create' | 'join' | 'view' | 'proposal' | 'job' | 'calendar' | 'run'> & {
   acceptedVersion(actor: Actor, tripId: string, version: number): Promise<AcceptedPlan>
 }
 
-export type TripServiceDeps = { db: DatabaseSync; queue: JobQueue; channelAccess: ChannelAccess }
+export type TripServiceDeps = { db: DatabaseSync; queue: JobQueue; channelAccess: ChannelAccess; now?: () => number }
 
 function person(db: DatabaseSync, memberId: string) {
   const member = findMember(db, memberId)
@@ -36,7 +48,7 @@ function person(db: DatabaseSync, memberId: string) {
 }
 
 // The in-process implementation of the parts of TripPort that exist today. Every method checks membership itself.
-export function createTripService({ db, queue, channelAccess }: TripServiceDeps): LocalTripPort {
+export function createTripService({ db, queue, channelAccess, now = Date.now }: TripServiceDeps): LocalTripPort {
   function requestSource(view: TripView, memberId: string, command: BackgroundCommand, discordSource?: Source): string | null {
     if (command.kind !== 'plan' && command.kind !== 'answer') return null
     if (discordSource) {
@@ -78,9 +90,10 @@ export function createTripService({ db, queue, channelAccess }: TripServiceDeps)
 
   const service: LocalTripPort = {
     async list(actor) {
-      return db.prepare(`SELECT json_extract(snapshot, '$.trip') AS info FROM trips WHERE EXISTS (
-        SELECT 1 FROM json_each(snapshot, '$.members') AS member WHERE json_extract(member.value, '$.id') = ?) ORDER BY id`)
-        .all(actor.memberId).map(row => JSON.parse(String(row.info)) as TripInfo)
+      const rows = db.prepare(`SELECT json_extract(snapshot, '$.trip') AS info, json_array_length(snapshot, '$.members') AS members FROM trips
+        WHERE EXISTS (SELECT 1 FROM json_each(snapshot, '$.members') AS member WHERE json_extract(member.value, '$.id') = ?)`)
+        .all(actor.memberId).map(row => ({ ...JSON.parse(String(row.info)) as TripInfo, memberCount: Number(row.members) }))
+      return orderTrips(rows, now())
     },
     async forChannel(_actor, channelId) {
       const row = db.prepare('SELECT id FROM trips WHERE channel_id = ?').get(channelId)

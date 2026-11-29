@@ -53,8 +53,8 @@ export function authorizeUrl(input: { clientId: string; redirectUri: string; sta
 
 // What the app can ask of Discord about a channel: may this account read it?
 export interface ChannelAccess {
-  // Null when the account cannot read the channel. The name is the channel's, when Discord reports it.
-  read(userId: string, channelId: string): Promise<{ name?: string } | null>
+  // Null when the account cannot read the channel. The names are the channel's and its server's, when Discord reports them.
+  read(userId: string, channelId: string): Promise<{ name?: string; guildName?: string } | null>
 }
 
 export const allowAnyChannel: ChannelAccess = { async read() { return {} } }
@@ -90,9 +90,9 @@ export function discordChannelAccess(botToken: string, http: Fetch = fetch): Cha
       const guildId = channel.guild_id
       const [guild, member, roles] = await Promise.all([
         get('/guilds/' + guildId), get('/guilds/' + guildId + '/members/' + userId), get('/guilds/' + guildId + '/roles'),
-      ]) as [{ owner_id?: string } | null, { roles?: string[] } | null, { id: string; permissions: string }[] | null]
+      ]) as [{ owner_id?: string; name?: string } | null, { roles?: string[] } | null, { id: string; permissions: string }[] | null]
       if (!guild || !member || !roles) return null
-      const found = { name: channel.name }
+      const found = { name: channel.name, ...(typeof guild.name === 'string' && { guildName: guild.name }) }
       if (guild.owner_id === userId) return found
       const owned = new Set([guildId, ...(member.roles ?? [])])
       let permissions = roles.filter(role => owned.has(role.id)).reduce((all, role) => all | BigInt(role.permissions), 0n)

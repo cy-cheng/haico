@@ -1,6 +1,7 @@
 import type { Command, ManualChange, MemoryEdit, PlanContext, PlanRequest, Reaction, ReadScope, SummaryRange } from '@waymark/contracts'
 import type { ManualPlanCommand } from '../review/manual-jobs.js'
 import { TripError } from '../review/service.js'
+import { readTripPatch } from '../trip/lifecycle.js'
 
 function invalid(message: string): never {
   throw new TripError(422, 'INVALID_INPUT', message)
@@ -44,6 +45,7 @@ function memoryEdit(value: unknown): MemoryEdit {
       only(edit, ['kind', 'candidateId', 'placeId'])
       return { kind: edit.kind, candidateId: string(edit.candidateId, 'candidateId'), placeId: string(edit.placeId, 'placeId') }
     case 'exclude':
+    case 'restore':
       only(edit, ['kind', 'candidateId'])
       return { kind: edit.kind, candidateId: string(edit.candidateId, 'candidateId') }
     case 'add_place':
@@ -218,6 +220,10 @@ export function readCommand(value: unknown, features: CommandFeatures = {}): Com
     case 'unconfirm':
       only(cmd, ['kind', 'planVersion'])
       return { kind: cmd.kind, planVersion: number(cmd.planVersion, 'planVersion') }
+    case 'update_trip': {
+      const { kind: _kind, ...fields } = cmd
+      return { kind: 'update_trip', ...readTripPatch(fields) }
+    }
     case 'pause':
       only(cmd, ['kind'])
       return { kind: cmd.kind }

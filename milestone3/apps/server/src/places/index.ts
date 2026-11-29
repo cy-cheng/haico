@@ -10,7 +10,14 @@ const requestTimeoutMs = 10_000
 
 const searchFields = 'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location'
 const factsFields = 'id,timeZone,businessStatus,currentOpeningHours.periods'
-const cityTypes = ['locality', 'postal_town', 'administrative_area_level_3']
+// Which address component names the city, in order of preference. Google's levels mean different things in different countries:
+// in Taiwan level 1 is the city or county ("Taipei City", "New Taipei City"), while level 3 is a village or a district, so level 3 would
+// answer "Liming Village". Elsewhere a locality (or UK postal town) is the city, and the old fallback to level 3 stays for places without
+// either, then the larger areas so that a place never ends up with no city when Google knows one.
+const defaultCityTypes = ['locality', 'postal_town', 'administrative_area_level_3', 'administrative_area_level_2', 'administrative_area_level_1']
+const cityTypesByCountry: Record<string, string[]> = {
+  TW: ['administrative_area_level_1', 'administrative_area_level_2', 'locality'],
+}
 
 type PlacesPort = Pick<MemoryPort, 'searchPlaces' | 'facts'>
 
@@ -76,13 +83,23 @@ function parsePlace(value: unknown): Place | undefined {
     ? { lat, lng } : null
   const address = nonEmptyString(item?.formattedAddress)
   const components = Array.isArray(item?.addressComponents) ? item.addressComponents.map(record) : []
-  const city = cityTypes.map(type => components
-    .map(component => Array.isArray(component?.types) && component.types.includes(type)
-      ? nonEmptyString(component.longText) : undefined)
-    .find(Boolean)).find(Boolean)
+  const city = cityOf(components)
   return { id, name, coordinates, ...(address ? { address } : {}), ...(city ? { city } : {}) }
 }
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' ? value.trim() || undefined : undefined
+}
+
+function cityOf(components: (Record<string, unknown> | undefined)[]): string | undefined {
+  const country = components.find(component => Array.isArray(component?.types) && component.types.includes('country'))
+  const countryCode = nonEmptyString(country?.shortText)?.toUpperCase()
+  const countryName = nonEmptyString(country?.longText)
+  const named = (type: string) => components
+    .map(component => Array.isArray(component?.types) && component.types.includes(type) ? nonEmptyString(component.longText) : undefined)
+    .find(name => name && name !== countryName)
+  for (const type of (countryCode && cityTypesByCountry[countryCode]) || defaultCityTypes) {
+    const name = named(type)
+    if (name) return name
+  }
 }

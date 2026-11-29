@@ -8,6 +8,8 @@ export type MobileAuthReturn =
   | { state: string; error: 'access_denied' }
 export type MobileExchange = { code: string; code_verifier: string }
 export type MobileSession = { tokenType: 'Bearer'; accessToken: string; expiresAt: string }
+// GET /api/v1/me. `expiresAt` is when the bearer session ends if it is not used again (it slides forward on use).
+export type Me = Member & { expiresAt: string }
 export type ReadScope =
   | { mode: 'from_now' | 'history' }
   | { mode: 'from_message'; messageId: Id }
@@ -59,6 +61,7 @@ export type MemoryEdit =
   | { kind: 'resolve'; candidateId: Id; placeId: Id }
   | { kind: 'add_place'; label: string; url?: string; placeId?: Id }
   | { kind: 'exclude'; candidateId: Id }
+  | { kind: 'restore'; candidateId: Id } // The inverse of exclude: the place is a candidate again (resolved if it has a place, otherwise unresolved).
   | { kind: 'preference'; preferenceId: Id; text: string; confirmed: boolean }
   | { kind: 'vote'; candidateId: Id; value: Reaction | null }
   | { kind: 'set_candidate_note'; candidateId: Id; text: string | null }
@@ -123,19 +126,29 @@ export type TripInfo = {
   id: Id; name: string; channelId: Id; timezone: string; firstDate: string; lastDate: string
   creatorId?: Id; channelName?: string
   details?: { cities: string[]; stay: string | null; flights: string | null; pace: string[] }
+  // Filled in by GET /api/v1/trips (the list), so a trip picker needs no second request per trip.
+  memberCount?: number
 }
 export type TripView = {
   trip: TripInfo; members: Member[]; collection: 'inactive' | 'active' | 'paused'
   epoch: number; scope: ReadScope | null; memory: MemorySnapshot
   accepted: AcceptedPlan | null; pending: Proposal[]
 }
-export type NewTrip = Omit<TripInfo, 'id' | 'creatorId' | 'channelName'>
+export type NewTrip = Omit<TripInfo, 'id' | 'creatorId' | 'channelName' | 'memberCount'>
+export type TripDetails = NonNullable<TripInfo['details']>
+// What `update_trip` may change. Every field is optional but at least one is required. `details` merges: a key that is present replaces
+// that detail (`stay: null` clears it), a key that is absent stays as it was.
+export type TripPatch = {
+  name?: string; firstDate?: string; lastDate?: string; timezone?: string
+  details?: Partial<TripDetails>
+}
 export type SyncCommand =
   | { kind: 'collect'; scope: ReadScope }
   | { kind: 'pause' }
   | { kind: 'edit_memory'; memoryRevision: number; edit: MemoryEdit }
   | { kind: 'decide'; proposalId: Id; action: 'apply' | 'reject' }
   | { kind: 'confirm' | 'unconfirm'; planVersion: number }
+  | ({ kind: 'update_trip' } & TripPatch)
 export type AsyncCommand =
   | { kind: 'summarize'; range: SummaryRange }
   | { kind: 'retry_import'; sourceId: Id }
@@ -213,3 +226,19 @@ export type ApiErrorCode =
   | 'UNAUTHENTICATED' | 'FORBIDDEN' | 'NOT_FOUND' | 'INVALID_INPUT' | 'INFEASIBLE' | 'UNSUPPORTED_COMMAND' | 'INTERNAL'
   | 'STALE_BASE' | 'ALREADY_DECIDED' | 'KEY_REUSED' | 'IMPORT_NOT_RETRYABLE' | 'UPSTREAM_UNAVAILABLE'
   | 'CHANNEL_ALREADY_BOUND' | 'CHANNEL_CHECK_UNAVAILABLE' | 'AUTH_NOT_CONFIGURED' | 'MEDIA_UNAVAILABLE' | 'RATE_LIMITED'
+  | 'TRIP_DAYS_IN_USE'
+
+// Wave 1 additions. GET /api/v1/channels/{channelId}: what the create-trip screen shows instead of a raw channel ID.
+export type ChannelInfo = {
+  channelId: Id
+  // Discord's names, only when the server could look them up and this person can read the channel; otherwise null.
+  name: string | null; guildName: string | null
+  // Whether this person can read the channel. Null when the server cannot check (no bot token).
+  canRead: boolean | null
+  // True when `name` and `canRead` came from Discord. False means only the ID is known.
+  resolved: boolean
+  // The channel already has a trip. `tripId` is set only when this person is a member of it.
+  hasTrip: boolean; tripId?: Id
+  // Why the names are missing, in words for the person, when `resolved` is false.
+  note?: string
+}

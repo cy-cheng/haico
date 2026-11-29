@@ -3,6 +3,7 @@ import type { AcceptedPlan, ApiError, Base, Command, JobRef, Proposal, SyncComma
 import { migrate, readTrip, saveTrip, transaction } from '../db/index.js'
 import { pauseCollection, startCollection, type JobCanceller } from '../memory/collect.js'
 import { applyMemoryEdit } from '../memory/edit.js'
+import { applyUpdateTrip } from '../trip/update.js'
 
 export class TripError extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly current?: Base) {
@@ -61,7 +62,7 @@ export function getProposal(db: DatabaseSync, view: TripView, id: string): Propo
   return JSON.parse(String(row.payload)) as Proposal
 }
 
-function archiveAccepted(db: DatabaseSync, view: TripView): void {
+export function archiveAccepted(db: DatabaseSync, view: TripView): void {
   if (!view.accepted) return
   db.prepare(`INSERT INTO review_versions VALUES (?, ?, ?)
     ON CONFLICT(trip_id, version) DO UPDATE SET payload = excluded.payload`)
@@ -175,6 +176,11 @@ export function runCommand(
         applyMemoryEdit(db, view, memberId, command.memoryRevision, command.edit)
         if (view.memory.revision !== command.memoryRevision) closeOutdatedProposals(db, view)
         break
+      case 'update_trip': {
+        const { kind: _kind, ...patch } = command
+        applyUpdateTrip(db, view, patch)
+        break
+      }
       default:
         throw new TripError(422, 'UNSUPPORTED_COMMAND', 'This command is not available in the local preview.')
     }

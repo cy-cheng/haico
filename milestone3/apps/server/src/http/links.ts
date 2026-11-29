@@ -45,24 +45,28 @@ export function newTripQuery(target: { guildId?: string; channelId: string }): s
 }
 
 // What a Discord card link opens in a browser: a button for phones that have the app and install steps for those that do not.
-export function openInAppPage(config: ServerConfig, target: { tripId: string; proposalId?: string; join: boolean }): string {
+export function openInAppPage(config: ServerConfig, target: { tripId: string; proposalId?: string; join: boolean }, webApp = false): string {
   const path = `trips/${encodeURIComponent(target.tripId)}` + (target.proposalId ? `/proposals/${encodeURIComponent(target.proposalId)}` : '')
   const what = target.proposalId ? 'a proposed change to your trip' : target.join ? 'an invitation to join a trip' : 'your trip'
-  return installPage(config, `waymark://${path}${target.join ? '?join=1' : ''}`, what, 'the trip’s channel')
+  const web = webApp ? `${config.publicUrl}/${path}?${target.join ? 'join=1&' : ''}web=1` : undefined
+  return installPage(config, `waymark://${path}${target.join ? '?join=1' : ''}`, what, 'the trip’s channel', web)
 }
 
 // What the "create the trip in the app" link opens: the same page, with the Discord channel carried into the app.
-export function newTripPage(config: ServerConfig, target: { guildId?: string; channelId: string }): string {
-  return installPage(config, `waymark://trips/new?${newTripQuery(target)}`, 'the new trip form for your Discord channel', 'the channel')
+export function newTripPage(config: ServerConfig, target: { guildId?: string; channelId: string }, webApp = false): string {
+  const web = webApp ? `${config.publicUrl}/trips/new?${newTripQuery(target)}&web=1` : undefined
+  return installPage(config, `waymark://trips/new?${newTripQuery(target)}`, 'the new trip form for your Discord channel', 'the channel', web)
 }
 
-function installPage(config: ServerConfig, deepLink: string, what: string, channel: string): string {
+// `webUrl` is set when this server also serves the web app: the page then offers the browser as well.
+function installPage(config: ServerConfig, deepLink: string, what: string, channel: string, webUrl?: string): string {
   const { androidInstallUrl, iosInstallUrl } = config.appLinks
   const link = (url: string | null, label: string) => url ? `<a href="${escapeHtml(url)}">${label}</a>` : label
   return page('Open in Waymark', `
 <h1>Open in Waymark</h1>
 <p>This link goes to ${what}. Waymark is a test build, so it is not in the App Store or Google Play.</p>
-<a class="button" href="${escapeHtml(deepLink)}">Open in the app</a>
+<a class="button" href="${escapeHtml(deepLink)}">Open in the app</a>${webUrl ? `
+<p>Or <a href="${escapeHtml(webUrl)}">continue in your browser</a> and sign in with Discord there.</p>` : ''}
 <h2>Do not have the app yet?</h2>
 <ol>
 <li><strong>Android.</strong> ${link(androidInstallUrl, 'Download the test APK')}${androidInstallUrl ? '' : ' (ask the trip organizer for the link)'}, open the file and allow installing from this source when asked.</li>

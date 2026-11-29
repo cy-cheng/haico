@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
 import Fastify from 'fastify'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import type { Actor, MobileSession, TripPort } from '@waymark/contracts'
+import type { Actor, ChannelInfo, Me, MobileSession, TripPort } from '@waymark/contracts'
 import { allowAnyChannel, authorizeUrl, channelCheckUnavailable, discordChannelAccess, discordIdentity, type ChannelAccess } from '../auth/discord.js'
 import {
-  beginLogin, consumeLogin, exchangeCode, findMember, issueCode, purgeExpired, revokeSession, sessionMember, signingSecret, upsertUser,
+  authenticateSession, beginLogin, consumeLogin, exchangeCode, findMember, issueCode, purgeExpired, revokeSession, signingSecret, upsertUser,
 } from '../auth/store.js'
 import { localConfig, type ServerConfig } from '../config.js'
 import { JobFailure, JobQueue } from '../jobs/queue.js'
@@ -13,6 +13,7 @@ import { toCalendar } from '../review/calendar.js'
 import { getAccepted, memberTrip, TripError } from '../review/service.js'
 import { readModes, type RouteService } from '../routes/service.js'
 import { verifyCalendarLink } from '../trip/calendar-link.js'
+import { readTrip } from '../db/index.js'
 import { readNewTrip } from '../trip/lifecycle.js'
 import { createReadGuard } from '../trip/read-guard.js'
 import { createTripService, type LocalTripPort } from '../trip/service.js'
@@ -21,6 +22,7 @@ import { readCommand } from './commands.js'
 import {
   appleAppSiteAssociation, assetLinks, newTripPage, openInAppPage, page, pageSecurityHeaders, validDiscordId, validLinkId,
 } from './links.js'
+import { createWebApp } from './web.js'
 import { createRateLimiter } from './rate-limit.js'
 import { setupServer } from './setup.js'
 
@@ -64,6 +66,9 @@ const jobFailureStatus: Record<string, number> = {
   UPSTREAM_UNAVAILABLE: 502, CHANNEL_CHECK_UNAVAILABLE: 503, AUTH_NOT_CONFIGURED: 503,
 }
 
+// Response header with the ISO time at which the caller's session ends. Sliding sessions move it forward as they are used.
+export const sessionExpiryHeader = 'X-Session-Expires-At'
+
 const loopbackOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/
 
 function originAllowed(origin: string, config: ServerConfig): boolean {
@@ -103,7 +108,7 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   const queue = deps.queue ?? new JobQueue(db, { now })
   const channelAccess = deps.channelAccess ?? (config.devSessions ? allowAnyChannel
     : config.discord.botToken ? discordChannelAccess(config.discord.botToken, http) : channelCheckUnavailable)
-  const trips: WaymarkServer['trips'] = Object.assign(createTripService({ db, queue, channelAccess }), deps.memory?.port)
+  const trips: WaymarkServer['trips'] = Object.assign(createTripService({ db, queue, channelAccess, now }), deps.memory?.port)
   const runHooks: RunHooks = { before: new Set(), after: new Set() }
   const runCommand = trips.run
   trips.run = (async (actor: Actor, tripId: string, command: { kind: string }, ...rest: unknown[]) => {
@@ -117,6 +122,11 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   const secret = signingSecret(db, config.signingSecret)
   const redirectUri = config.publicUrl + '/api/v1/auth/discord/callback'
   const secure = new URL(config.publicUrl).protocol === 'https:'
+
+  // Present when WAYMARK_WEB_DIR is set: the Expo web export, served from the public origin.
+  const web = config.webDir ? createWebApp(config.webDir) : null
+  // When each request's session ends (a demo token's fixed end, or a Discord session's sliding one), for the response header.
+  const sessionEnds = new WeakMap<FastifyRequest, number>()
 
   const app: FastifyInstance = Fastify({ bodyLimit: 64 * 1024, routerOptions: { maxParamLength: 200 } })
   // An empty body with a JSON content type is the same as no body. A body that is not JSON is a 400.
@@ -137,7 +147,13 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
       reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin')
       reply.header('Access-Control-Allow-Headers', 'Authorization, Content-Type, Idempotency-Key')
       reply.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+      reply.header('Access-Control-Expose-Headers', sessionExpiryHeader)
     }
+  })
+  // Every response to a signed-in request says when the session now ends, so the app need not call /me to learn it.
+  app.addHook('onSend', async (req, reply) => {
+    const ends = sessionEnds.get(req)
+    if (ends !== undefined) reply.header(sessionExpiryHeader, new Date(ends).toISOString())
   })
   app.options('/*', async (_req, reply) => reply.code(204).send())
   app.setErrorHandler((error, _req, reply) => {
@@ -157,7 +173,11 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     console.error('Unhandled request error:', error)
     return reply.code(500).send({ error: { code: 'INTERNAL', message: 'The trip server could not complete the request.' } })
   })
-  app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Route not found.' } }))
+  // With a web export configured, any other GET is the web app: a file from the export, or index.html for a route of the app.
+  app.setNotFoundHandler((req, reply) => {
+    if (web?.handles(req) && web.send(req, reply)) return reply
+    return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Route not found.' } })
+  })
   app.get('/health', async () => ({ status: 'ok' }))
   // Public: it names no trip or member. The app asks before sign-in to know whether Discord login is on.
   app.get('/api/v1/capabilities', async (): Promise<Capabilities> =>
@@ -170,9 +190,12 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   function memberId(req: FastifyRequest): string {
     const token = bearer(req)
     const demo = token ? deps.demoSessions?.get(token) : undefined
-    const member = demo ? (demo.expiresAt > now() ? demo.memberId : null) : token ? sessionMember(db, token, now()) : null
-    if (!member) throw new TripError(401, 'UNAUTHENTICATED', 'Sign in with Discord to continue.')
-    return member
+    // A demo token ends at a fixed time. A Discord session slides: this call may extend it (at most once an hour).
+    const session = demo ? (demo.expiresAt > now() ? { memberId: demo.memberId, expiresAt: demo.expiresAt } : null)
+      : token ? authenticateSession(db, token, now()) : null
+    if (!session) throw new TripError(401, 'UNAUTHENTICATED', 'Sign in with Discord to continue.')
+    sessionEnds.set(req, session.expiresAt)
+    return session.memberId
   }
 
   function actor(req: FastifyRequest): Actor {
@@ -218,12 +241,17 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     if (!config.discord.clientId || !config.discord.clientSecret) {
       throw new TripError(503, 'AUTH_NOT_CONFIGURED', 'Discord sign-in is not configured on this server.')
     }
+    // Where the browser lands after Discord. `web` is always the public origin's own /auth/callback: a caller cannot name another address.
+    if (query.return !== undefined && query.return !== 'app' && query.return !== 'web') {
+      throw new TripError(422, 'INVALID_INPUT', 'return must be app or web.')
+    }
+    const returnTo = query.return === 'web' ? 'web' : 'app'
     const turn = loginStarts.take(req.ip)
     if (!turn.ok) {
       reply.header('Retry-After', String(Math.ceil(turn.retryAfterMs / 1000)))
       throw new TripError(429, 'RATE_LIMITED', 'Too many sign-in attempts. Wait a moment and try again.')
     }
-    const login = beginLogin(db, { appState: state, challenge, now: now() })
+    const login = beginLogin(db, { appState: state, challenge, now: now(), returnTo })
     return reply
       .header('Set-Cookie', `waymark_login=${login.binding}; Path=${authBase}; Max-Age=600; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`)
       .redirect(authorizeUrl({ clientId: config.discord.clientId, redirectUri, state: login.oauthState }), 302)
@@ -239,8 +267,9 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     if (!login) {
       return browserPage(reply, 400, page('Sign-in link expired', '<h1>This sign-in link has expired</h1><p>Close this page and start again from the Waymark app.</p>'))
     }
+    const landing = login.returnTo === 'web' ? config.publicUrl + '/auth/callback' : 'waymark://auth/callback'
     const back = (params: Record<string, string>) =>
-      reply.redirect('waymark://auth/callback?' + new URLSearchParams({ state: login.appState, ...params }).toString(), 302)
+      reply.redirect(landing + '?' + new URLSearchParams({ state: login.appState, ...params }).toString(), 302)
     const code = string(query.code)
     if (query.error !== undefined || !code || !config.discord.clientId || !config.discord.clientSecret) return back({ error: 'access_denied' })
     try {
@@ -259,7 +288,8 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     return issueCode(db, { memberId: member.id, challenge, now: now() })
   }
 
-  app.post(authBase + '/mobile/exchange', async (req): Promise<MobileSession> => {
+  // /auth/exchange is the same endpoint under the name the web app uses; /auth/mobile/exchange stays for the phone app.
+  const exchange = async (req: FastifyRequest): Promise<MobileSession> => {
     const body = req.body as Record<string, unknown> | undefined
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['code', 'code_verifier'].includes(key))
       || typeof body.code !== 'string' || body.code.length > 200
@@ -269,7 +299,9 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     const session = exchangeCode(db, { code: body.code, verifier: body.code_verifier, now: now() })
     if (!session) throw new TripError(401, 'UNAUTHENTICATED', 'The sign-in code is invalid, used or expired. Sign in again.')
     return { tokenType: 'Bearer', accessToken: session.accessToken, expiresAt: new Date(session.expiresAt).toISOString() }
-  })
+  }
+  app.post(authBase + '/mobile/exchange', exchange)
+  app.post(authBase + '/exchange', exchange)
 
   app.post(authBase + '/logout', async (req, reply) => {
     const token = bearer(req)
@@ -280,10 +312,42 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
 
   // ---- Trips ----
   const api = '/api/v1'
-  app.get(api + '/me', async req => {
+  app.get(api + '/me', async (req): Promise<Me> => {
     const member = findMember(db, memberId(req))
     if (!member) throw new TripError(403, 'FORBIDDEN', 'You are not a member of any trip.')
-    return member
+    return { ...member, expiresAt: new Date(sessionEnds.get(req)!).toISOString() }
+  })
+
+  // What the create-trip screen shows in place of a raw channel ID. Names come from Discord through the bot token, and only for a person
+  // who can read the channel, so the answer is also the access check. A recent answer is reused for a minute.
+  const channelNames = new Map<string, { until: number; info: ChannelInfo }>()
+  app.get<{ Params: { channelId: string } }>(api + '/channels/:channelId', async (req): Promise<ChannelInfo> => {
+    const who = actor(req)
+    const { channelId } = req.params
+    if (!validDiscordId(channelId)) throw new TripError(422, 'INVALID_INPUT', 'That is not a Discord channel ID.')
+    const bound = db.prepare('SELECT id FROM trips WHERE channel_id = ?').get(channelId)
+    const tripOf = bound && readTrip(db, String(bound.id))?.members.some(member => member.id === who.memberId) ? String(bound!.id) : undefined
+    const ownership = { hasTrip: Boolean(bound), ...(tripOf && { tripId: tripOf }) }
+    const key = who.memberId + '\u0000' + channelId
+    const cached = channelNames.get(key)
+    if (cached && cached.until > now()) return { ...cached.info, ...ownership }
+    let access: Awaited<ReturnType<ChannelAccess['read']>>
+    try {
+      access = await channelAccess.read(who.memberId, channelId)
+    } catch (error) {
+      if (!(error instanceof TripError) || error.code !== 'CHANNEL_CHECK_UNAVAILABLE' || config.discord.botToken) throw error
+      return { channelId, name: null, guildName: null, canRead: null, resolved: false, ...ownership,
+        note: 'This server has no Discord bot token, so it can show only the channel ID and cannot check that you can read it.' }
+    }
+    const info: ChannelInfo = access
+      ? { channelId, name: access.name ?? null, guildName: access.guildName ?? null, canRead: true, resolved: Boolean(access.name), ...ownership,
+        ...(!access.name && { note: 'Discord channel names are not available on this server. Only the channel ID is shown.' }) }
+      : { channelId, name: null, guildName: null, canRead: false, resolved: true, ...ownership }
+    if (info.resolved) {
+      channelNames.set(key, { until: now() + 60_000, info })
+      if (channelNames.size > 1000) channelNames.delete(channelNames.keys().next().value!)
+    }
+    return info
   })
   app.get(api + '/trips', async req => trips.list(actor(req)))
   app.post(api + '/trips', async (req, reply) => {
@@ -346,15 +410,18 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   const openLink = async (req: FastifyRequest<{ Params: { id: string; proposal?: string }; Querystring: Record<string, string> }>, reply: FastifyReply) => {
     const { id, proposal } = req.params
     if (!validLinkId(id) || (proposal !== undefined && !validLinkId(proposal))) throw new TripError(404, 'NOT_FOUND', 'Route not found.')
-    return browserPage(reply, 200, openInAppPage(config, { tripId: id, proposalId: proposal, join: req.query.join === '1' }))
+    // The same path is the web app's own route (it reads the trip link from the address), so `web=1` hands the page to the web app.
+    if (web && req.query.web === '1') return web.index(req, reply)
+    return browserPage(reply, 200, openInAppPage(config, { tripId: id, proposalId: proposal, join: req.query.join === '1' }, Boolean(web)))
   }
   // The "create the trip in the app" link the bot posts where a channel has no trip. A static route, so "new" never reaches :id.
-  app.get<{ Querystring: { guild?: unknown; channel?: unknown } }>('/trips/new', async (req, reply) => {
+  app.get<{ Querystring: { guild?: unknown; channel?: unknown; web?: unknown } }>('/trips/new', async (req, reply) => {
     const { guild, channel } = req.query
     if (typeof channel !== 'string' || !validDiscordId(channel) || (guild !== undefined && (typeof guild !== 'string' || !validDiscordId(guild)))) {
       throw new TripError(404, 'NOT_FOUND', 'Route not found.')
     }
-    return browserPage(reply, 200, newTripPage(config, { channelId: channel, ...(guild !== undefined && { guildId: guild }) }))
+    if (web && req.query.web === '1') return web.index(req, reply)
+    return browserPage(reply, 200, newTripPage(config, { channelId: channel, ...(guild !== undefined && { guildId: guild }) }, Boolean(web)))
   })
   app.get('/trips/:id', openLink)
   app.get('/trips/:id/proposals/:proposal', openLink)

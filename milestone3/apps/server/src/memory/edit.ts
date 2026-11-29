@@ -88,6 +88,14 @@ export function applyMemoryEdit(db: DatabaseSync, view: TripView, memberId: stri
       planning = true
       break
     }
+    case 'restore': {
+      const candidate = candidateOf(view, edit.candidateId)
+      if (candidate.state !== 'excluded') return
+      // Back to what it was before: a place that was matched stays matched, one that never was waits for a match again.
+      candidate.state = candidate.place ? 'resolved' : 'unresolved'
+      planning = true
+      break
+    }
     case 'add_place': {
       const label = edit.label.trim()
       if (!label) throw new TripError(422, 'INVALID_INPUT', 'Name the place.')

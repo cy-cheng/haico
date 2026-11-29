@@ -4,7 +4,7 @@
 
 主對話按任務難度與相依關係派工。A 做手機前端與發佈，B 做 Discord、API 與部署，C 做旅程記憶和地點，D 做規劃、交通和版本。Q1 獨立驗收。第 2 節定義共用的操作，第 4 節提供台北行程測資，文末附 TypeScript 契約。[跳到模型分級與 11 張任務卡](#agent-dispatch)
 
-**11/29 實作狀態。** 最新提交 `6c98a8d`。`m3-preview-1` 之後有六個提交：規格對齊、OpenRouter 模型層、登入／旅程／工作／部署、其餘 Discord 卡片、記憶／收集／規劃／路線、Discord 閘道與手機接線。後端（`apps/server/src/`，Fastify 加 SQLite）現在有 `auth/`、`trip/`、`jobs/`、`memory/`、`planner/`、`routes/`、`usage/` 和接上 discord.js 的 Discord Bot：Discord 登入、建立與加入旅程、持久工作佇列、收集與匯入、摘要、規劃、路線、HTTPS 連結頁、`/.well-known/`、簽署日曆連結，以及 `deploy/` 的 Dockerfile。Bot 在伺服器開始監聽後於背景連線，失敗時記錄原因並以遞增間隔（2 秒起、上限 5 分鐘）重試，不影響 API 與工作處理。第 2 節列的命令都已有實作。模型與地圖功能只在環境變數齊備時註冊，否則命令回 422 `UNSUPPORTED_COMMAND`、`GET /routes` 回 404，`GET /api/v1/capabilities` 如實回報。App 能用 Discord 登入、處理深層連結與加入，並依 capabilities 開關功能。**限制：** OpenRouter、Google Places／Routes、Whisper 相容轉錄、Discord OAuth 與閘道、Docker 與 EAS 建置、真機登入與 app link，都只以重播資料或假服務驗證（`npm test` 全部通過），從未實際呼叫，也沒有在裝置上跑過；下表稱「僅測試」。**仍待做：** 手動 `split`、真服務與真機證據、每趟成本實測。啟動、重播、實機服務與安裝設定見 [英文 README](README.md)。
+**11/29 實作狀態。** 最新提交 `6c98a8d`。`m3-preview-1` 之後有六個提交：規格對齊、OpenRouter 模型層、登入／旅程／工作／部署、其餘 Discord 卡片、記憶／收集／規劃／路線、Discord 閘道與手機接線。後端（`apps/server/src/`，Fastify 加 SQLite）現在有 `auth/`、`trip/`、`jobs/`、`memory/`、`planner/`、`routes/`、`usage/` 和接上 discord.js 的 Discord Bot：Discord 登入、建立與加入旅程、持久工作佇列、收集與匯入、摘要、規劃、路線、HTTPS 連結頁、`/.well-known/`、簽署日曆連結，以及 `deploy/` 的 Dockerfile。Bot 在伺服器開始監聽後於背景連線，失敗時記錄原因並以遞增間隔（2 秒起、上限 5 分鐘）重試，不影響 API 與工作處理。第 2 節列的命令都已有實作。模型與地圖功能只在環境變數齊備時註冊，否則命令回 422 `UNSUPPORTED_COMMAND`、`GET /routes` 回 404，`GET /api/v1/capabilities` 如實回報。App 能用 Discord 登入、處理深層連結與加入，並依 capabilities 開關功能。**限制：** OpenRouter、Google Places／Routes、Whisper 相容轉錄、Discord OAuth 與閘道、EAS 建置、真機登入與 app link，都只以重播資料或假服務驗證（`npm test` 全部通過），從未實際呼叫，也沒有在裝置上跑過；下表稱「僅測試」。**仍待做：** 手動 `split`、真服務與真機證據、每趟成本實測。啟動、重播、實機服務與安裝設定見 [英文 README](README.md)。
 
 ### 實作狀態（`6c98a8d`，11/29）
 
@@ -12,13 +12,13 @@
 
 | 範圍 | 已實作 | 僅測試（重播或假服務，從未實際呼叫） | 待做 |
 |---|---|---|---|
-| 手機 App | 四個分頁、Import log、地點詳情、Transport、Day 3 審閱。離線示範重播 AI Chat、Re-analyze、補地點、路線選擇。連後端時可審閱、套用、確認、暫停與恢復收集、手動加站、投票、筆記、匯出日曆，並依 capabilities 開啟 AI Chat、Ask AI、Change it with AI（`planner`）、Transport 路線（`routes`）、Re-analyze（`imports`）與補地點搜尋（`placeSearch`）；畫面會送出 `answer`、`resolve`、`exclude`、`edit_note`、`choose_route`、`retry_import`、`collect`。登入頁（Sign in with Discord、Try the offline demo）、Manage 的 Invite 與 Sign out、`waymark://trips/{t}[/proposals/{p}][?join=1]` 與同源 HTTPS 網址、8 秒輪詢與回前景重讀 | Discord 登入（PKCE、`expo-secure-store`、`expo-web-browser`；`auth.ts` 在 Node 測試，`native.ts` 沒有在裝置執行）、登入前保存連結並在登入後恢復、`?join=1`、`app.config.ts` 依 `EXPO_PUBLIC_WAYMARK_URL` 產生的 associatedDomains 與 intent filter。`tests/app-live-paths.test.ts` 用真的 client 對真的伺服器。建立旅程畫面（Create trip）：Bot 在沒有旅程的頻道回覆的 Open in app 連結 `{HTTPS 網址}/trips/new?guild&channel` 帶入頻道，Manage → Switch trip → New trip… 另有入口（離線示範不顯示），呼叫 `client.create` 並以白話顯示 `CHANNEL_*`、`AUTH_NOT_CONFIGURED` 等錯誤（僅測試，未在真機執行） | `summarize`／`add_place`／`preference`／`reorder` 的入口、兩平台真機建置、簽署與行動網路驗證結果 |
-| HTTP API | `GET /health`；`/api/v1` 下 `GET /capabilities`（公開）、`/me`、`/trips`（登入者加入的旅程）、`POST /trips`、`POST /trips/{t}/join`、`GET /trips/{t}`、`/proposals/{p}`、`/jobs/{j}`、`/places/search`（需 Maps 金鑰，否則 422）、`/routes`（需 Maps 金鑰，否則 404）、`/calendar.ics?version=N`、`POST /trips/{t}/commands`；`/auth/discord`、`/auth/discord/callback`、`/auth/mobile/exchange`、`/auth/logout`。公開頁 `/trips/{t}[/proposals/{p}]` 與建立旅程的 `/trips/new?guild&channel`、`/.well-known/apple-app-site-association`、`/.well-known/assetlinks.json`、簽署連結 `/calendar/{t}.ics`。bearer 是 24 小時的 Discord session，或只在本機開啟的兩個兩小時示範 token | 與 Discord 的 OAuth 交換和頻道權限檢查（假的 Discord fetch） | 無新路徑待做；`/places/search`、`/routes` 要有 Maps 金鑰才有真結果 |
-| 命令 | `collect`（範圍與 epoch）、`pause`（取消進行中的匯入與摘要）、`decide`、`confirm`、`unconfirm`、`edit_memory` 的八種編輯、`plan` 的 `manual`（`add_stop`、`remove_stop`、`retime`、`retime_day`、`reorder`，另有需 Routes 的 `choose_route`）。每個命令都需 `Idempotency-Key` | 需供應商的背景命令：`plan` 的 `draft`／`revise`、`answer`、`summarize`、`retry_import`，以及 `choose_route` 與 `/routes` 的真實 Google 回應。缺金鑰時回 422 `UNSUPPORTED_COMMAND` | 手動 `split`（回 422 `UNSUPPORTED_COMMAND`） |
+| 手機 App | 四個分頁、Import log、地點詳情、Transport、Day 3 審閱。離線示範重播 AI Chat、Re-analyze、補地點、路線選擇。連後端時可審閱、套用、確認、暫停與恢復收集、手動加站、投票、筆記、匯出日曆，並依 capabilities 開啟 AI Chat、Ask AI、Change it with AI（`planner`）、Transport 路線（`routes`）、Re-analyze（`imports`）與補地點搜尋（`placeSearch`）；畫面會送出 `answer`、`resolve`、`exclude`、`edit_note`、`choose_route`、`retry_import`、`collect`。登入頁（Sign in with Discord、Try the offline demo）、Manage 的 Invite 與 Sign out、`waymark://trips/{t}[/proposals/{p}][?join=1]` 與同源 HTTPS 網址、8 秒輪詢與回前景重讀 | Discord 登入（PKCE、`expo-secure-store`、`expo-web-browser`；`auth.ts` 在 Node 測試，`native.ts` 沒有在裝置執行）、登入前保存連結並在登入後恢復、`?join=1`、`app.config.ts` 依 `EXPO_PUBLIC_WAYMARK_URL` 產生的 associatedDomains 與 intent filter。`tests/app-live-paths.test.ts` 用真的 client 對真的伺服器。建立旅程畫面（Create trip）：Bot 在沒有旅程的頻道回覆的 Open in app 連結 `{HTTPS 網址}/trips/new?guild&channel` 帶入頻道，Manage → Switch trip → New trip… 另有入口（離線示範不顯示），呼叫 `client.create` 並以白話顯示 `CHANNEL_*`、`AUTH_NOT_CONFIGURED` 等錯誤（僅測試，未在真機執行） | `summarize`／`add_place`／`preference`／`reorder` 的入口；伺服器已提供、App 尚未接上的：編輯旅程設定（`update_trip`）、Excluded places 清單與 Restore（`edit_memory/restore`）、網頁版登入與同源 API 基底（`return=web`、`WAYMARK_WEB_DIR`）、建立旅程畫面的頻道名稱（`GET /channels/{c}`）、旅程選擇清單的 `memberCount` 與排序、讀取 `expiresAt`；兩平台真機建置、簽署與行動網路驗證結果 |
+| HTTP API | `GET /health`；`/api/v1` 下 `GET /capabilities`（公開）、`/me`（含 `expiresAt`）、`/trips`（登入者加入的旅程，依開始日排序並帶 `memberCount`）、`GET /channels/{c}`（頻道名稱與讀取權）、`POST /trips`、`POST /trips/{t}/join`、`GET /trips/{t}`、`/proposals/{p}`、`/jobs/{j}`、`/places/search`（需 Maps 金鑰，否則 422）、`/routes`（需 Maps 金鑰，否則 404）、`/calendar.ics?version=N`、`POST /trips/{t}/commands`；`/auth/discord`（`?return=web` 回到網頁版）、`/auth/discord/callback`、`/auth/mobile/exchange`（別名 `/auth/exchange`）、`/auth/logout`。設定 `WAYMARK_WEB_DIR` 時，同一個伺服器也提供 Expo 網頁版（靜態檔與 SPA 回退）。公開頁 `/trips/{t}[/proposals/{p}]` 與建立旅程的 `/trips/new?guild&channel`、`/.well-known/apple-app-site-association`、`/.well-known/assetlinks.json`、簽署連結 `/calendar/{t}.ics`。bearer 是會滑動的 Discord session（每次使用延長為 7 天，自登入起最長 30 天），或只在本機開啟的兩個兩小時示範 token | 與 Discord 的 OAuth 交換和頻道權限檢查（假的 Discord fetch） | 無新路徑待做；`/places/search`、`/routes` 要有 Maps 金鑰才有真結果 |
+| 命令 | `collect`（範圍與 epoch）、`pause`（取消進行中的匯入與摘要）、`decide`、`confirm`、`unconfirm`、`edit_memory` 的九種編輯（含 `restore`）、`update_trip`（改名稱、日期、時區與細節）、`plan` 的 `manual`（`add_stop`、`remove_stop`、`retime`、`retime_day`、`reorder`，另有需 Routes 的 `choose_route`）。每個命令都需 `Idempotency-Key` | 需供應商的背景命令：`plan` 的 `draft`／`revise`、`answer`、`summarize`、`retry_import`，以及 `choose_route` 與 `/routes` 的真實 Google 回應。缺金鑰時回 422 `UNSUPPORTED_COMMAND` | 手動 `split`（回 422 `UNSUPPORTED_COMMAND`） |
 | 記憶、規劃、交通 | `trip/`（建立、加入、命令分派、簽署日曆連結）、`jobs/`（SQLite 佇列、去重、重試、取消、重啟恢復、完成事件）、`review/`（手動提案、差異、套用、確認、日曆）、`memory/` 的 epoch、收集範圍、來源去重與人工修正，`vote`、`set_candidate_note`、`vote_option` 不增加 revision，`usage/`（每次供應商呼叫一筆，`tripUsage` 加總） | `memory/` 的匯入（轉錄、擷取、Places 定位、寫入）與摘要、`planner/` 的草案、修改、澄清與行程檢查（ID、日界、重疊、營業時間、交通、分組與會合不動）、`routes/` 的交通選項 | 把 `TripPort`、`MemoryPort`、`ReviewPort`、`PlannerPort` 做成完整物件（現為函式、`LocalTripPort` 與 `MemoryService`，`acceptedVersion` 尚未進契約）；`tripUsage` 納入 Routes 並提供 API；真實每趟成本 |
 | Discord | 無（全部需要 Discord） | 七種卡片 #18、#11、#22、#12、#19、#20、#21 與 Save & finish 對話框、discord.js 閘道（提及、訊息、按鈕、Modal，背景連線與重試）、每次點擊重查頻道讀取權、卡片與對話框存 SQLite 並在重啟後恢復、工作結束自動貼卡、Download .ics 回覆 15 分鐘的簽署連結。`discord/e2e.test.ts` 用假 client 走完整條流程 | 用真實 Discord 伺服器、權限與 Message Content intent 驗證；`permissions=84992` 的邀請連結還沒用過 |
 | 供應商 | `model/` 的中立 `Usage`、`generateValidated`（一次修復、一次暫時性重試）、`provider_attempts` 紀錄；轉錄網址可設定 | OpenRouter chat（`json_schema`）、Whisper 相容轉錄（預設 OpenRouter 網址，可換 OpenAI）、Google Places、Google Routes，金鑰由伺服器在環境變數齊備時注入；Anthropic adapter 保留但沒有接線 | 實際呼叫並記錄各模型的結構化輸出成功率、修復次數與每次成本；擁有者決定轉錄供應商 |
-| 部署 | 可設定的主機、連接埠、`WAYMARK_PUBLIC_URL`、CORS 來源、`WAYMARK_DEV_SESSIONS`、`WAYMARK_DB_PATH`，`.env.example`、`seed:demo`、`deploy/Dockerfile` 與 `deploy/README.md`、`eas.json` 的 `preview` 設定 | `/.well-known/` 檔與安裝說明頁（由環境變數產生，測試只檢查內容，Apple 與 Google 還沒實際抓取） | 公開 HTTPS 主機、固定網域、持久磁碟（`docker build` 還沒在本環境執行）、簽署 APK 與 ad hoc iOS 安裝包、填入 `APPLE_TEAM_ID` 與簽章指紋 |
+| 部署 | 可設定的主機、連接埠、`WAYMARK_PUBLIC_URL`、CORS 來源、`WAYMARK_DEV_SESSIONS`、`WAYMARK_DB_PATH`，`.env.example`、`seed:demo`（示範旅程從今天起 14 天後開始，日期、行程與 `p7` 一起平移）、`deploy/Dockerfile`（含網頁版建置階段與 `WAYMARK_WEB_DIR`）與 `deploy/README.md`、`eas.json` 的 `preview` 設定 | `/.well-known/` 檔與安裝說明頁（由環境變數產生，測試只檢查內容，Apple 與 Google 還沒實際抓取） | 公開 HTTPS 主機、固定網域、持久磁碟（Dockerfile 已用 Podman 建置並執行，`docker` 指令在本機沒有權限）、簽署 APK 與 ad hoc iOS 安裝包、填入 `APPLE_TEAM_ID` 與簽章指紋 |
 
 ## 產品範圍與畫板對照
 
@@ -104,13 +104,13 @@ A 的 App 經由 HTTPS 呼叫下表的路徑，全部以 `/api/v1` 開頭。B �
 
 使用者從 Discord 開啟旅程或提案時，A 先在手機保存要開的 `tripId`、選用的 `proposalId` 與加入意圖。若尚未登入，A 產生隨機 `state` 和 PKCE `code_verifier`，暫存於 SecureStore，再用系統瀏覽器開啟登入網址。`code_challenge` 是 verifier 的 SHA-256 雜湊經 base64url 編碼（無 padding）。[原生 App 登入流程](https://www.rfc-editor.org/rfc/rfc8252) · [PKCE S256](https://www.rfc-editor.org/rfc/rfc7636)
 
-**狀態：四條 `/auth` 路徑都已實作，但只用假的 Discord 測試（`apps/server/src/auth/auth.test.ts`、`apps/mobile/src/platform/auth.test.ts`），沒有對真實 Discord 或在真機上執行過。** 需要 `DISCORD_CLIENT_ID` 與 `DISCORD_CLIENT_SECRET`；未設定時 `GET /auth/discord` 回 503 `AUTH_NOT_CONFIGURED`，`GET /capabilities` 的 `discordLogin` 為 false。`state` 須為 16–200 個 `[A-Za-z0-9._~-]` 字元，`code_challenge` 為 43 字元，`code_challenge_method` 必為 `S256`，否則 422 `INVALID_INPUT`。同一個客戶端連續發起太多次登入會得到 429 `RATE_LIMITED` 與 `Retry-After`，且不寫入任何資料。向 Discord 只要 `identify` 權限，Discord 的 token 不保存。Waymark 的一次性 code 60 秒有效、只能用一次；session 為 24 小時，資料庫只存雜湊。App 把 `state`、`code_verifier` 與 session 存在 `expo-secure-store`，用 `expo-web-browser` 開系統瀏覽器；回跳是 `waymark://`，所以只有原生 App 能登入，網頁版保留離線示範與 Connect to test server。本機示範仍可用：伺服器啟動時為 Alex、Mia 各印一個兩小時的隨機 token（存在記憶體，重啟即失效）。預設只有 loopback 且沒有 `WAYMARK_PUBLIC_URL` 時才開，其他部署須設 `WAYMARK_DEV_SESSIONS=1`。App 在 Manage 的 **Connect to test server** 貼上後以 bearer 呼叫 `GET /api/v1/me` 驗證，token 只放記憶體。這個入口只在開發模式或 `EXPO_PUBLIC_ALLOW_TEST_SESSION=1`（`preview` 設定已開）時出現。App 的連結解析刻意拒絕 `waymark://auth/callback`，回跳由登入模組處理。未帶或帶了無效 token 回 401 `UNAUTHENTICATED`；不是旅程成員回 403 `FORBIDDEN`。
+**狀態：四條 `/auth` 路徑都已實作，但只用假的 Discord 測試（`apps/server/src/auth/auth.test.ts`、`apps/mobile/src/platform/auth.test.ts`），沒有對真實 Discord 或在真機上執行過。** 需要 `DISCORD_CLIENT_ID` 與 `DISCORD_CLIENT_SECRET`；未設定時 `GET /auth/discord` 回 503 `AUTH_NOT_CONFIGURED`，`GET /capabilities` 的 `discordLogin` 為 false。`state` 須為 16–200 個 `[A-Za-z0-9._~-]` 字元，`code_challenge` 為 43 字元，`code_challenge_method` 必為 `S256`，否則 422 `INVALID_INPUT`。同一個客戶端連續發起太多次登入會得到 429 `RATE_LIMITED` 與 `Retry-After`，且不寫入任何資料。向 Discord 只要 `identify` 權限，Discord 的 token 不保存。Waymark 的一次性 code 60 秒有效、只能用一次；session 會滑動：登入時 7 天有效，之後每次經驗證的請求都把到期時間延到「現在起 7 天」，但最晚是登入後 30 天（為了不頻繁寫入，同一個 session 每小時最多延長一次）。資料庫只存雜湊。目前的到期時間由 `GET /me` 的 `expiresAt` 與每個已驗證回應的標頭 `X-Session-Expires-At` 提供。App 把 `state`、`code_verifier` 與 session 存在 `expo-secure-store`，用 `expo-web-browser` 開系統瀏覽器；手機的回跳是 `waymark://`。瀏覽器改帶 `?return=web`：Discord 回呼後導向 `{WAYMARK_PUBLIC_URL}/auth/callback?state&code`（或 `error=access_denied`），只能回到公開網址自己的來源，不接受任何呼叫端指定的位址；網頁版以同一個 `/auth/mobile/exchange`（別名 `/auth/exchange`）換 session。本機示範仍可用：伺服器啟動時為 Alex、Mia 各印一個兩小時的隨機 token（存在記憶體，重啟即失效）。預設只有 loopback 且沒有 `WAYMARK_PUBLIC_URL` 時才開，其他部署須設 `WAYMARK_DEV_SESSIONS=1`。App 在 Manage 的 **Connect to test server** 貼上後以 bearer 呼叫 `GET /api/v1/me` 驗證，token 只放記憶體。這個入口只在開發模式或 `EXPO_PUBLIC_ALLOW_TEST_SESSION=1`（`preview` 設定已開）時出現。App 的連結解析刻意拒絕 `waymark://auth/callback`，回跳由登入模組處理。未帶或帶了無效 token 回 401 `UNAUTHENTICATED`；不是旅程成員回 403 `FORBIDDEN`。
 
 | 方法與路徑 | 輸入 | 成功回應與用途 |
 |---|---|---|
-| GET `/auth/discord` | `MobileAuthStart` 的 query 欄位 | B 將 App 的 state 與 challenge 綁到本次登入，另產生一次性 Discord OAuth state 並綁定瀏覽器工作階段，302 到 Discord |
-| GET `/auth/discord/callback` | Discord 回傳的 `state`，以及 `code` 或拒絕授權的 `error` | Discord 只回到已登記的後端 HTTPS 位址。B 驗證瀏覽器工作階段並核銷 OAuth state，在後端交換 Discord code、取得身分。B 只導向固定的 `waymark://auth/callback`，query 為 `MobileAuthReturn`，帶回原 App state。成功時附 Waymark 的一次性 code，使用者拒絕時附 `error=access_denied` |
-| POST `/auth/mobile/exchange` | JSON `MobileExchange` | B 以原 challenge 驗證 verifier，再以單筆交易核銷綁定該成員、有效 60 秒的 Waymark code 並建立 session。200 `MobileSession`，`expiresAt` 是 24 小時後的 UTC ISO 8601 時間 |
+| GET `/auth/discord` | `MobileAuthStart` 的 query 欄位，另可帶 `return=app`（預設）或 `return=web`，其他值回 422 `INVALID_INPUT` | B 將 App 的 state 與 challenge 綁到本次登入，另產生一次性 Discord OAuth state 並綁定瀏覽器工作階段，302 到 Discord |
+| GET `/auth/discord/callback` | Discord 回傳的 `state`，以及 `code` 或拒絕授權的 `error` | Discord 只回到已登記的後端 HTTPS 位址。B 驗證瀏覽器工作階段並核銷 OAuth state，在後端交換 Discord code、取得身分。B 只導向固定的位址：`return=app` 是 `waymark://auth/callback`，`return=web` 是 `{WAYMARK_PUBLIC_URL}/auth/callback`。query 為 `MobileAuthReturn`，帶回原 App state。成功時附 Waymark 的一次性 code，使用者拒絕時附 `error=access_denied` |
+| POST `/auth/mobile/exchange` | JSON `MobileExchange` | B 以原 challenge 驗證 verifier，再以單筆交易核銷綁定該成員、有效 60 秒的 Waymark code 並建立 session。200 `MobileSession`，`expiresAt` 是 7 天後的 UTC ISO 8601 時間（session 滑動延長，見上） |
 | POST `/auth/logout` | `Authorization: Bearer <accessToken>`，空 body | B 撤銷本次手機 session，回 204。A 清除本機憑證，已失效回 401 時亦清除 |
 
 A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換成 Waymark session，將 token 存在 SecureStore，呼叫受保護的 API 時放入 Authorization header。App 回到先前保存的畫面，需要加入時先呼叫 `join` 再讀提案。B 只在後端保存 Discord 憑證，App 回呼網址只攜帶一次性結果。若取消或關掉瀏覽器，A 清除本次 verifier 和 state，保留目的畫面供重試。code 過期、已使用或 verifier 不符都回 401 `UNAUTHENTICATED`，A 重新啟動登入。B 遇到未通過驗證的 Discord state，在瀏覽器結束流程。
@@ -120,8 +120,9 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | 方法與路徑 | 送什麼 | 成功回應與用途 |
 |---|---|---|
 | GET `/capabilities` | 無，不需登入 | 200 `Capabilities`，八個布林：`planner`、`routes`、`placeSearch`、`imports`、`summaries`、`transcription`、`discordBot`、`discordLogin`。不含旅程或成員資訊。內容依伺服器啟動時註冊了什麼而定，見下方「功能旗標」。A 在載入旅程時讀取，據此開關功能；404 或讀不到視為沒有任何供應商功能 |
-| GET `/me` | bearer token | 200 `Member`。A 用此 ID 顯示自己的地點票與版本確認 |
-| GET `/trips` | bearer token | 200 `TripInfo[]`，列出已加入的旅程 |
+| GET `/me` | bearer token | 200 `Me`（`Member` 加 `expiresAt`，session 目前的到期時間）。A 用此 ID 顯示自己的地點票與版本確認。每個已驗證的回應另帶標頭 `X-Session-Expires-At`（瀏覽器可讀取） |
+| GET `/trips` | bearer token | 200 `TripInfo[]`，列出已加入的旅程。進行中與未來的旅程在前，依 `firstDate` 由近到遠；已結束的在後，依 `lastDate` 由新到舊（「今天」以各旅程自己的時區計）。每筆多帶 `memberCount`，已知頻道名稱時有 `channelName` |
+| GET `/channels/{c}` | bearer token | 200 `ChannelInfo`：建立旅程畫面用它取代原始頻道 ID。有 `DISCORD_BOT_TOKEN` 時回頻道與伺服器名稱（`name`、`guildName`）與 `canRead`；只有讀得到該頻道的人才拿得到名稱，讀不到時 `canRead=false` 且名稱為 null。結果快取一分鐘。`hasTrip` 表示該頻道已有旅程，只有成員才會拿到 `tripId`。沒有 Bot 時 `resolved=false`、`canRead=null`（示範 session 為 true），只回 ID 並在 `note` 說明；Discord 沒回應時 503 `CHANNEL_CHECK_UNAVAILABLE`；`c` 不是合法頻道 ID 回 422 `INVALID_INPUT`。建立旅程時伺服器把頻道名稱存進 `trip.channelName` |
 | POST `/trips` | `NewTrip` | 201 `TripInfo`。B 驗證操作者可讀取指定頻道，以本人 ID 寫入 creatorId 並加入成員。需 `Idempotency-Key`。`channelId` 只含字母、數字、底線與連字號，日期範圍最多 90 天。每個測試頻道綁一趟旅程，重複綁定回 409 `CHANNEL_ALREADY_BOUND`；操作者讀不到頻道回 403 `FORBIDDEN`；伺服器無法查證（沒有 `DISCORD_BOT_TOKEN` 或 Discord 沒回應）回 503 `CHANNEL_CHECK_UNAVAILABLE` |
 | POST `/trips/{t}/join` | 空 body | 200 `TripView`。邀請連結帶 trip ID，B 驗證登入者可讀取該旅程綁定的 Discord 頻道再加入。需 `Idempotency-Key`；已是成員時直接回目前的 `TripView` |
 | GET `/trips/{t}` | 無 body | 200 `TripView`，包括基本資料、成員、收集狀態、記憶、已接受版本及待審提案。A 的四個分頁共用這份快照 |
@@ -131,7 +132,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | GET `/trips/{t}/routes?version=2&from=s1&to=s2&modes=rail,bus` | 已接受版本、同一段交通的站點 ID、允許的方式 | 200 `RouteOption[]`。預設 Rail + Bus。顯示可取得的時間、票價、轉乘、步驟。Use 將 optionId 送入手動提案。無可用選項回空陣列。已實作（僅以重播驗證），只在設定 Routes 金鑰（`GOOGLE_ROUTES_API_KEY`，或共用的 `GOOGLE_MAPS_API_KEY`）時註冊，否則 404 `NOT_FOUND`。`modes` 可選 `walk,rail,bus,taxi,bike,drive`，`taxi` 恆為空陣列；兩站須在同一天；出發時間是 `from` 站在該版本的結束時間；任一站沒有已定位的地點回空陣列；Google 對所有方式都失敗回 502 `UPSTREAM_UNAVAILABLE`。App 連後端且 `routes` 為真時使用，離線示範仍用樣本路線 |
 | GET `/trips/{t}/calendar.ics?version=2` | 已接受版本號 | 200 `text/calendar`。D 匯出指定版本，A 以登入憑證讀取檔案，透過手機的分享選單匯出。版本不存在回 404，`version` 缺漏或不是正整數回 422 `INVALID_INPUT`。已實作，可匯出歷史版本。Discord #21 的 Download .ics 改用簽署連結 `GET /calendar/{t}.ics?version&member&exp&sig`，15 分鐘有效、綁定一位成員，且該人仍須是旅程成員，它不是 bearer |
 
-**路徑狀態。** `GET /health`（無需登入，不在 `/api/v1` 下）回 `{status:"ok"}`。`/capabilities`、`/me`、`/trips`、`POST /trips`、`/trips/{t}/join`、`/trips/{t}`、`/proposals/{p}`、`/jobs/{j}`、`/places/search`、`/calendar.ics` 都已註冊；`/routes` 只在設定 Routes 金鑰時註冊。`/trips` 回登入者加入的所有旅程；旅程不存在回 404 `NOT_FOUND`，不是成員回 403 `FORBIDDEN`。真正的 Discord session 每次讀取與命令還會重查頻道讀取權（讀取結果快取 30 秒，命令每次重查），失去權限回 403 `FORBIDDEN` 且不寫入；本機示範 token 不屬於任何 Discord 帳號，不做此檢查。Manage 的邀請連結格式為 `{伺服器網址}/trips/{t}?join=1`，只在公開 HTTPS 伺服器、且是目前旅程成員時出現。帶 Origin 標頭的瀏覽器請求，來源須等於 `WAYMARK_PUBLIC_URL` 的來源或列在 `WAYMARK_ALLOWED_ORIGINS`；沒設 `WAYMARK_PUBLIC_URL` 的本機伺服器另接受 localhost、127.0.0.1 與 [::1]。其餘回 403 `FORBIDDEN`，原生 App 不帶 Origin 不受影響。不在 `/api/v1` 下的公開路徑不需登入、不透露旅程內容：`GET /trips/{t}[/proposals/{p}]`（安裝說明頁，`?join=1` 切換說明文字）、`GET /.well-known/apple-app-site-association`、`GET /.well-known/assetlinks.json`，以及上面說的簽署日曆連結 `GET /calendar/{t}.ics`。
+**路徑狀態。** `GET /health`（無需登入，不在 `/api/v1` 下）回 `{status:"ok"}`。`/capabilities`、`/me`、`/trips`、`/channels/{c}`、`POST /trips`、`/trips/{t}/join`、`/trips/{t}`、`/proposals/{p}`、`/jobs/{j}`、`/places/search`、`/calendar.ics` 都已註冊；`/routes` 只在設定 Routes 金鑰時註冊。`/trips` 回登入者加入的所有旅程；旅程不存在回 404 `NOT_FOUND`，不是成員回 403 `FORBIDDEN`。真正的 Discord session 每次讀取與命令還會重查頻道讀取權（讀取結果快取 30 秒，命令每次重查），失去權限回 403 `FORBIDDEN` 且不寫入；本機示範 token 不屬於任何 Discord 帳號，不做此檢查。Manage 的邀請連結格式為 `{伺服器網址}/trips/{t}?join=1`，只在公開 HTTPS 伺服器、且是目前旅程成員時出現。帶 Origin 標頭的瀏覽器請求，來源須等於 `WAYMARK_PUBLIC_URL` 的來源或列在 `WAYMARK_ALLOWED_ORIGINS`；沒設 `WAYMARK_PUBLIC_URL` 的本機伺服器另接受 localhost、127.0.0.1 與 [::1]。其餘回 403 `FORBIDDEN`，原生 App 不帶 Origin 不受影響。不在 `/api/v1` 下的公開路徑不需登入、不透露旅程內容：`GET /trips/{t}[/proposals/{p}]`（安裝說明頁，`?join=1` 切換說明文字）、`GET /.well-known/apple-app-site-association`、`GET /.well-known/assetlinks.json`，以及上面說的簽署日曆連結 `GET /calendar/{t}.ics`。**網頁版。** 設定 `WAYMARK_WEB_DIR`（指向 `expo export --platform web` 的輸出目錄，其中要有 `index.html`）後，伺服器也從同一個來源提供網頁版：檔案帶正確的 Content-Type 與 ETag，`_expo/static/` 與 `assets/`（檔名含雜湊）可長期快取，其他檔案要求重新驗證；不是檔案、也不是下列路徑的 GET／HEAD 都回 `index.html`（SPA 回退），帶副檔名卻不存在的檔案回 404。`/api`、`/health`、`/.well-known`、`/calendar` 與上面的 `/trips/{t}`、`/trips/new` 頁面不受影響。`/trips/{t}` 與 `/trips/new` 的安裝說明頁多一個「在瀏覽器繼續」連結，指向同一路徑加 `web=1`，此時回 `index.html` 交給網頁版。沒設定時行為不變。
 
 **功能旗標。** `GET /api/v1/capabilities` 的每個旗標都由伺服器實際註冊的功能決定，而註冊取決於環境變數：`planner` 需要 `OPENROUTER_API_KEY` 與 `WAYMARK_MODEL_PLANNING`（抽取模型預設同規劃模型）；`routes` 需要 `GOOGLE_ROUTES_API_KEY`；`placeSearch` 需要 `GOOGLE_PLACES_API_KEY`（兩者沒設時都退回共用的 `GOOGLE_MAPS_API_KEY`）；`imports` 需要 `OPENROUTER_API_KEY`、`WAYMARK_MODEL_EXTRACTION` 與 Places 金鑰；`summaries` 只需前兩者；`transcription` 需要 `WAYMARK_TRANSCRIPTION_MODEL` 與金鑰（`WAYMARK_TRANSCRIPTION_KEY`，網址為預設的 OpenRouter 時可沿用 `OPENROUTER_API_KEY`）；`discordBot` 在閘道連上之後才為真；`discordLogin` 需要 `DISCORD_CLIENT_ID` 與 `DISCORD_CLIENT_SECRET`。沒有任何金鑰的本機伺服器回八個 false。
 
@@ -145,15 +146,16 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 |---|---|---|---|---|
 | `collect` | `scope: ReadScope` | B，確認範圍後啟動或恢復 | 200 `TripView` | 已實作。第一次呼叫或暫停後呼叫都開始新 epoch；已在收集時重複同一範圍不變，改範圍則取消舊 epoch 的工作。`from_message` 要有 `messageId`。Discord 的 #18 呼叫它（僅測試） |
 | `pause` | 無 | B，保存目前接受版、停止收集 | 200 `TripView` | 已實作。停止收集，取消進行中的匯入與摘要工作並把來源標為 `cancelled`；晚到的結果因 epoch 不符被丟棄 |
-| `edit_memory` | `memoryRevision, edit: MemoryEdit` | C，人工補景點、澄清、改偏好、排除或投票 | 200 `TripView` | 已實作，八種編輯全部可用。只有 `resolve`、`exclude`、`add_place`、`preference`、`edit_note` 增加 `memory.revision` 並使基準不符的待審提案變為 `stale`；`vote`、`set_candidate_note`、`vote_option` 不增加。`resolve` 的 `placeId` 須來自先前的搜尋結果 |
+| `edit_memory` | `memoryRevision, edit: MemoryEdit` | C，人工補景點、澄清、改偏好、排除、還原排除或投票 | 200 `TripView` | 已實作，九種編輯全部可用。`restore` 是 `exclude` 的反向：被排除的候選（仍在 `memory.candidates`，`state` 為 `excluded`，App 的「Excluded places」清單就是這些）回到 `resolved`（有地點）或 `unresolved`，保留票與筆記；不是排除狀態時不變。只有 `resolve`、`exclude`、`restore`、`add_place`、`preference`、`edit_note` 增加 `memory.revision` 並使基準不符的待審提案變為 `stale`；`vote`、`set_candidate_note`、`vote_option` 不增加。`resolve` 的 `placeId` 須來自先前的搜尋結果 |
 | `retry_import` | `sourceId` | B 載入原先獲准的分享與媒體，C 重試該筆失敗的匯入 | 202 `JobRef`，成功結果為 `{kind:"memory",revision}` | 已實作（僅測試）。需 OpenRouter 抽取模型與 Places 金鑰，否則 422 `UNSUPPORTED_COMMAND`。只重試失敗或已取消、仍在範圍內、尚無重試進行中的來源（匯入因逾時或伺服器重啟中斷時，來源會標為 `failed` 並附原因；卡在 `queued`／`running` 但工作已不存在的來源也可重試），否則 409 `IMPORT_NOT_RETRYABLE` |
 | `summarize` | `range: SummaryRange` | B 篩選獲准訊息，C 保存摘要、筆記及可選的方向投票，回傳 summaryId | 202 `JobRef` | 已實作（僅測試）。需 `OPENROUTER_API_KEY` 與 `WAYMARK_MODEL_EXTRACTION`，否則 422 `UNSUPPORTED_COMMAND`；收集尚未開啟時回 409 `INVALID_INPUT` |
 | `plan` | `base: Base, request: PlanRequest, replacesProposalId?` | B 固定輸入快照，D 生成首案、自然語言修改或手動修改的預覽 | 202 `JobRef` | 已實作。`manual` 的 `add_stop`、`remove_stop`、`retime`、`retime_day`、`reorder`（保留分組與會合站）在同一個請求內結束；`choose_route` 需 Routes。`draft`、`revise` 是背景工作（僅測試），需 `OPENROUTER_API_KEY` 與 `WAYMARK_MODEL_PLANNING`，否則 422。手動 `split` 待做，回 422 `UNSUPPORTED_COMMAND` |
 | `answer` | `jobId` 及 `text` 或 `optionId`，二選一 | B 讀出原規劃工作保存的 `clarify`。選項 ID 須屬於該題，再將回答與來源交給 D | 202 新的 `JobRef` | 已實作（僅測試），條件同 `plan` 的模型規劃。原工作須是已成功並帶 `clarify` 的規劃，選項 ID 須屬該題，否則 422 `INVALID_INPUT`；基準已過期回 409 `STALE_BASE` |
 | `decide` | `proposalId, action: "apply" 或 "reject"` | D，套用或拒絕指定提案 | 200 `TripView` | 已實作 |
 | `confirm`／`unconfirm` | `planVersion` | D，記錄或撤回呼叫者對該版本的同意 | 200 `TripView` | 已實作 |
+| `update_trip` | `TripPatch`：`name`、`firstDate`、`lastDate`、`timezone`、`details`（`cities`、`stay`、`flights`、`pace`，只改有送的鍵，`stay: null` 清除）皆選填，至少一個 | B，任何成員、任何時候 | 200 `TripView` | 已實作。名稱與細節直接生效，不動行程版本與 `memory.revision`（App 每 8 秒重讀整份 `TripView`，不必另行遞增）。**日期**：往任一端加長一律允許，已接受版會補上空白的日子（不產生新版本，待審提案維持有效）；縮短時，被移除的日子若在已接受版或任何待審提案裡仍有站點，回 409 `TRIP_DAYS_IN_USE`，訊息列出日期，否則允許（空白的日子一併移除）。長度不變的日期改變視為整趟平移：已接受版的每個日期與時間（含分組支線）平移，成為新的接受版，確認重置，待審提案變為 `stale`。總長仍最多 90 天，其餘日期驗證同建立旅程。**時區**：沒有接受版時直接改；有接受版時保留牆上時間（10:00 仍是 10:00），重算每個時間的 UTC offset，同樣成為新版本。日期與時區可同時改，只產生一個新版本。Discord 的版本卡由使用者在提案卡上按 Confirm version 才貼，伺服器不會自動宣告新版本 |
 
-伺服器要求每個 `commands` 請求帶 `Idempotency-Key`（1–200 個可見 ASCII 字元），缺少回 422 `INVALID_INPUT`；多餘欄位也回 422 `INVALID_INPUT`；一個請求的手動變更最多 64 筆。手動規劃必須已有接受版，否則工作以 `failed`、`INFEASIBLE` 結束。手動規劃的工作在同一個請求內結束，`GET /jobs/{j}` 只會看到 `succeeded` 或 `failed`。背景命令（`plan` 的 `draft`／`revise`、`answer`、`summarize`、`retry_import`）回 202，輪詢時會看到 `queued`、`running`，最後是 `succeeded`、`failed` 或 `cancelled`。工作與提案的 ID 是隨機 UUID，只有示範提案固定為 `p7`；本文的 `j7`、`p7` 是範例代稱。
+`TripView.trip.firstDate` 等欄位就是這些命令的結果，沒有另外的版本號。伺服器要求每個 `commands` 請求帶 `Idempotency-Key`（1–200 個可見 ASCII 字元），缺少回 422 `INVALID_INPUT`；多餘欄位也回 422 `INVALID_INPUT`；一個請求的手動變更最多 64 筆。手動規劃必須已有接受版，否則工作以 `failed`、`INFEASIBLE` 結束。手動規劃的工作在同一個請求內結束，`GET /jobs/{j}` 只會看到 `succeeded` 或 `failed`。背景命令（`plan` 的 `draft`／`revise`、`answer`、`summarize`、`retry_import`）回 202，輪詢時會看到 `queued`、`running`，最後是 `succeeded`、`failed` 或 `cancelled`。工作與提案的 ID 是隨機 UUID，只有示範提案固定為 `p7`；本文的 `j7`、`p7` 是範例代稱。
 
 來源 `sourceId`、候選 `candidateId`、地點供應商的 `placeId` 和行程站點 `stopId` 分開使用。同一地點的多則分享可以合併成一個候選，同一候選可以出現在不同站點。A 用這些 ID 連起原文、地點卡與行程，保留被移出行程的候選。
 
@@ -184,11 +186,12 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | 頻道已有旅程／無法查證頻道權限 | 409 `CHANNEL_ALREADY_BOUND`／503 `CHANNEL_CHECK_UNAVAILABLE`（沒有 `DISCORD_BOT_TOKEN` 或 Discord 沒回應） | 改用該頻道已綁的旅程／稍後重試 |
 | 伺服器內部錯誤 | 500 `INTERNAL` | 顯示重試 |
 | 基準過期／提案已結案／key 重用 | 409 `STALE_BASE`／`ALREADY_DECIDED`／`KEY_REUSED` | 取回最新快照，重新預覽後再操作 |
+| 縮短旅程日期時，被移除的日子還有站點（已接受版或待審提案） | 409 `TRIP_DAYS_IN_USE`，訊息列出日期 | 先移除那幾天的站點，或保留這些日期 |
 | 匯入已完成或已超出本次收集範圍 | 409 `IMPORT_NOT_RETRYABLE` | 重新讀取該筆 Import log。失去旅程或頻道讀取權仍回 403 |
 | 外部模型或地圖服務失敗（含 OpenRouter 回應不符結構且已修復重試過） | 已受理的 job 進入 `failed`，附 `UPSTREAM_UNAVAILABLE` 與原因 | 顯示重試。單站缺少營業時間、交通估計則以 warning 或 null 呈現。同步的地點搜尋與 `/routes` 失敗時回 502 `UPSTREAM_UNAVAILABLE` |
 | 媒體無法取用（空檔、不支援的容器、無語音、未設定轉錄） | 匯入工作以 `failed`、`MEDIA_UNAVAILABLE` 結束，`Source.importState` 為 `failed` 並附原因，不是 `UPSTREAM_UNAVAILABLE`。貼文另有文字或分享連結時，音訊失敗不使整筆失敗 | 該分享標為失敗並顯示原因 |
 
-錯誤 body 格式為 `{"error":{"code":"STALE_BASE","message":"Refresh this trip and review the new version.","current":{"planVersion":2,"memoryRevision":4}}}`。若 job 開始後才發現資料已變動，查詢 job 仍回 HTTP 200，body 的 `status` 為 `failed`，`error.code` 同樣為 `STALE_BASE`。背景 job 輪詢時可回 `queued` 或 `running`，停止收集而取消的匯入工作回 `cancelled`。這些狀態、job 開始後才發現的 `STALE_BASE` 與 `IMPORT_NOT_RETRYABLE` 都已實作（模型工作僅以重播測試）；手動規劃在同一個請求內結束。契約的 `ApiErrorCode` 列出伺服器會送出的 17 個錯誤碼。
+錯誤 body 格式為 `{"error":{"code":"STALE_BASE","message":"Refresh this trip and review the new version.","current":{"planVersion":2,"memoryRevision":4}}}`。若 job 開始後才發現資料已變動，查詢 job 仍回 HTTP 200，body 的 `status` 為 `failed`，`error.code` 同樣為 `STALE_BASE`。背景 job 輪詢時可回 `queued` 或 `running`，停止收集而取消的匯入工作回 `cancelled`。這些狀態、job 開始後才發現的 `STALE_BASE` 與 `IMPORT_NOT_RETRYABLE` 都已實作（模型工作僅以重播測試）；手動規劃在同一個請求內結束。契約的 `ApiErrorCode` 列出伺服器會送出的 18 個錯誤碼。
 
 ## 3. 後端模組怎麼接
 
@@ -231,6 +234,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | `WAYMARK_DB_PATH` | 伺服器、`seed:demo` | 已實作 | SQLite 檔案，預設 `data/waymark.sqlite` |
 | `WAYMARK_HOST`、`WAYMARK_PORT`（或 `PORT`） | 伺服器 | 已實作 | 綁定位址與連接埠，預設 `127.0.0.1:3000` |
 | `WAYMARK_PUBLIC_URL` | 伺服器 | 已實作 | 公開 HTTPS 來源：OAuth 回呼主機、卡片連結與簽署日曆連結的基底。Discord Bot 要求 https |
+| `WAYMARK_WEB_DIR` | 伺服器 | 已實作 | Expo 網頁版輸出目錄（要有 `index.html`）。設定後同一個伺服器也提供網頁版與網頁登入的回跳頁；Docker 映像預設 `/app/web` |
 | `WAYMARK_ALLOWED_ORIGINS`、`WAYMARK_DEV_SESSIONS`、`WAYMARK_SIGNING_SECRET` | 伺服器 | 已實作 | 額外的 CORS 來源；示範 token 與跳過頻道檢查（預設只在 loopback 且沒有公開網址時開）；日曆連結的簽署金鑰（可省略，會在 SQLite 產生） |
 | `DISCORD_CLIENT_ID`、`DISCORD_CLIENT_SECRET` | 伺服器 | 已實作，僅測試 | Discord 登入 |
 | `DISCORD_BOT_TOKEN` | 伺服器 | 已實作，僅測試 | 啟動 Bot；建立與加入旅程時查證頻道讀取權 |
@@ -289,7 +293,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | C-2 | App 的 `readDestination` 解出 `Destination`：`{tripId, proposalId?, join?}`，或建立旅程的 `{newTrip:{channelId, guildId?}}`（`channel` 必填、不接受其他參數）。只有 `waymark://trips/...` 或與已連線伺服器同源的 HTTPS 連結有效，其他一律忽略。App 把目的地保存在裝置的 SecureStore，使冷啟動後仍可恢復 | A1 · `Destination` | 解析已實作；保存在 Node 測試，未在裝置執行 |
 | C-3 | 無有效 session 時，App 產生 `state` 與 PKCE `code_verifier` 存入 SecureStore，開系統瀏覽器到 `GET /api/v1/auth/discord?state&code_challenge&code_challenge_method=S256`（`MobileAuthStart`）。B1 綁定後 302 到 Discord OAuth | A1 → B1 | 已實作（Node 測試，未在真機執行） |
 | C-4 | Discord 回到後端的 `/auth/discord/callback`。B1 驗證瀏覽器工作階段與 OAuth state，在後端交換 code 取得 Discord 使用者 ID，產生 60 秒、一次性、綁定該成員的 Waymark code，導向 `waymark://auth/callback?state&code` 或 `error=access_denied`（`MobileAuthReturn`） | B1 | 僅測試（假 Discord） |
-| C-5 | App 比對 `state`，送 `POST /auth/mobile/exchange{code, code_verifier}`，取得 `MobileSession`（24 小時 bearer）並存入 SecureStore。code 過期、已用或 verifier 不符回 401 `UNAUTHENTICATED`，App 重新開始登入，目的地保留 | A1 ↔ B1 · `MobileExchange`、`MobileSession` | 已實作（Node 測試，未在真機執行） |
+| C-5 | App 比對 `state`，送 `POST /auth/mobile/exchange{code, code_verifier}`，取得 `MobileSession`（7 天、會滑動的 bearer）並存入 SecureStore。code 過期、已用或 verifier 不符回 401 `UNAUTHENTICATED`，App 重新開始登入，目的地保留 | A1 ↔ B1 · `MobileExchange`、`MobileSession` | 已實作（Node 測試，未在真機執行） |
 | C-6 | 載入：`GET /me`、`GET /trips`。若 `Destination.join` 為真，送 `POST /trips/{t}/join`（`Idempotency-Key` 對同一個目的地保持不變），B1 以 Discord 使用者 ID 驗證可讀取綁定頻道後加入成員並回 `TripView`；否則 `GET /trips/{t}`。無權回 403 `FORBIDDEN`，App 顯示所需頻道權限 | A1 → B1 · `TripView`、`Member` | App 與伺服器都已實作；頻道讀取權檢查需 `DISCORD_BOT_TOKEN`，僅測試 |
 | C-7 | 若有 `proposalId`，App 開到該提案畫面，讀 `GET /trips/{t}/proposals/{p}`，狀態可為待審、已套用、拒絕或過期。取消登入時清除 verifier 與 state，保留目的地供重試。任何 401 清除 token 並回到 C3；登出 `POST /auth/logout` 回 204 | A1、A3 · `Proposal` | 提案畫面與登出（`POST /auth/logout`）已實作 |
 | C-8 | 建立旅程：頻道沒有旅程時，成員提及 Waymark，Bot 回覆 Open in app（A-1）。App 開啟 Create trip 畫面，帶入頻道（連結跨登入保存，與 C-2 相同），欄位為旅程名稱、第一天與最後一天（`YYYY-MM-DD`，最多 90 天）、時區（預設為裝置時區，台北範例用 `Asia/Taipei`）與選填的城市、住宿、航班、步調（即 `NewTrip.details`）。送出時以 `client.create` 呼叫 `POST /trips`，`Idempotency-Key` 對同一份內容保持不變，成功後讀 `GET /trips/{t}` 並開啟該旅程。伺服器驗證操作者可讀該頻道。失敗以白話顯示：409 `CHANNEL_ALREADY_BOUND`（已有旅程，改開該旅程或請成員邀請）、403 `FORBIDDEN`（讀不到頻道）、503 `CHANNEL_CHECK_UNAVAILABLE`（稍後重試，或伺服器尚未設定 Bot）、503 `AUTH_NOT_CONFIGURED`、401 `UNAUTHENTICATED`、422 `INVALID_INPUT`（顯示伺服器原因）。另一入口是 Manage → Switch trip → New trip…：使用最近一次建立連結的頻道，不知道頻道時說明要在 Discord 頻道提及 @Waymark。離線示範隱藏此入口 | A1、B1 · `NewTrip`、`TripInfo` | App、伺服器與 `tests/app-live-paths.test.ts` 的 client 對真伺服器已測；Bot 連結僅測試；未在真機與真 Discord 執行 |
@@ -298,7 +302,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 用同一趟 Taipei Fall Trip（`taipei`，`Asia/Taipei`，11/20–22），分別還原每個情境的起始狀態。Mia、Alex、Ben、Yuki 各有自己的身分。範例選在台北，因為 Google Routes API 在日本境內查不到電鐵或公車路線（實測大阪站到難波只回傳步行），台北則能回傳捷運方案，實際查詢才有交通比較與時間；範例地點使用真實的 Google 地點 ID 與座標。以下是開發用合成資料與預期結果。測試版驗收時，把同一套步驟放到經同意的 Discord 測試頻道與實機上執行，記下實際結果。
 
-**目前能重跑的範圍。** 情境 ③ 的審閱、套用、確認、Keep original、兩人競爭 Apply、同 key 重送、重啟後保留版本、v1 與 v2 的日曆匯出，能在本機後端與 `npm test` 重跑（`tests/review-flow.test.ts`、`apps/server/src/discord/review.test.ts`），不需外部服務；`npm run seed:demo` 仍以 `fixtures/day3-patch.json` 預先寫入提案 `p7` 與來源 `m3`。情境 ① 的收集、匯入、補地點與 Re-analyze（`memory/memory.test.ts`）、情境 ② 的 Dadaocheng 預覽、從 App 先問、從空行程 Generate，以及情境 ③ 由模型產生 patch（`planner/planner.test.ts`）也都能在 `npm test` 重跑，但用的是重播的 OpenRouter 與 Places 回應。`discord/e2e.test.ts` 用假 Discord 把收集、匯入、投票、補地點、摘要、規劃、套用、確認、儲存、下載與重啟接成一條。這些都沒有用真服務、真 Discord 或真機跑過。要用真服務重跑，在 `.env` 設定金鑰（見英文 README 的「Run with live services」），結果與合成測資要分開列。
+**目前能重跑的範圍。** 情境 ③ 的審閱、套用、確認、Keep original、兩人競爭 Apply、同 key 重送、重啟後保留版本、v1 與 v2 的日曆匯出，能在本機後端與 `npm test` 重跑（`tests/review-flow.test.ts`、`apps/server/src/discord/review.test.ts`），不需外部服務；`npm run seed:demo` 仍以 `fixtures/day3-patch.json` 預先寫入提案 `p7` 與來源 `m3`（日期預設平移到今天起 14 天後，以免 Routes 因出發日已過而略過交通；測試直接讀 fixtures，維持固定的 11/20–11/22）。情境 ① 的收集、匯入、補地點與 Re-analyze（`memory/memory.test.ts`）、情境 ② 的 Dadaocheng 預覽、從 App 先問、從空行程 Generate，以及情境 ③ 由模型產生 patch（`planner/planner.test.ts`）也都能在 `npm test` 重跑，但用的是重播的 OpenRouter 與 Places 回應。`discord/e2e.test.ts` 用假 Discord 把收集、匯入、投票、補地點、摘要、規劃、套用、確認、儲存、下載與重啟接成一條。這些都沒有用真服務、真 Discord 或真機跑過。要用真服務重跑，在 `.env` 設定金鑰（見英文 README 的「Run with live services」），結果與合成測資要分開列。
 
 | 情境與畫板 | 從哪裡開始 | 兩端怎麼驗收 |
 |---|---|---|
@@ -428,11 +432,11 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | A1 | 四分頁、API client（`src/platform/api.ts`）、離線示範與測試連線切換、連結解析（`destination.ts`）、Discord 登入（`auth.ts`、`native.ts`：PKCE、`expo-secure-store`、`expo-web-browser`）、登入前保存連結與 `?join=1`、capabilities 開關（`capabilities.ts`）、`app.config.ts` 的 associatedDomains 與 intent filter、`preview` 的 EAS 設定、`waymark` scheme（登入與連結僅測試） | 兩平台真機建置與簽署、真機登入與 app link 的驗證結果 |
 | A2 | Map、Place details、Manage、Import log、日曆分享、投票、筆記、補地點（`resolve`）、`exclude`、Re-analyze、Invite，皆依 capabilities 開關 | 雙機同步實測、`add_place` 入口、真服務結果 |
 | A3 | 時間軸、分組、差異、Edit、Apply／Keep original、Confirm、8 秒刷新、409 重載、連後端的 AI Chat（`plan`、`answer`、輪詢）、Transport 的路線與 `choose_route` | 有投票與無投票兩種後端起點的實測（需規劃模型）、真機畫面 |
-| B0 | workspace、單一 SQLite 連線、交易與 migration runner（`db/index.ts`）、`fixtures/`、`.env.example`、`seed:demo`、`dev:server`、英文 README、`deploy/Dockerfile` 與 `deploy/README.md`、可設定的主機、連接埠與公開網址、`/.well-known/` 與安裝說明頁 | 公開 HTTPS 主機與持久磁碟（Docker 還沒在本環境建置）、填入 Apple Team ID 與簽章指紋 |
+| B0 | workspace、單一 SQLite 連線、交易與 migration runner（`db/index.ts`）、`fixtures/`、`.env.example`、`seed:demo`、`dev:server`、英文 README、`deploy/Dockerfile` 與 `deploy/README.md`、可設定的主機、連接埠與公開網址、`/.well-known/` 與安裝說明頁 | 公開 HTTPS 主機與持久磁碟（Dockerfile 已用 Podman 建置並執行）、填入 Apple Team ID 與簽章指紋 |
 | B1 | 命令入口、`Idempotency-Key` 去重與衝突、成員檢查、`auth/`（Discord 登入、session，僅測試）、`trip/`（`POST /trips`、`join`、簽署日曆連結）、`jobs/`（佇列、重試、取消、重啟恢復、完成事件）、`http/`、`GET /capabilities` | `TripPort` 整體物件，`acceptedVersion` 納入契約 |
 | B2 | 七種卡片、Save & finish 對話框、discord.js 閘道、按鈕 ID、點擊者身分與頻道權限重查、卡片綁定與對話框持久化、工作結束自動貼卡、Download .ics 簽署連結、重播去重、跨端重畫（皆僅測試） | 真實 Discord 伺服器驗證、邀請連結與 Message Content intent 實測 |
 | C1 | OpenRouter adapter、`generateValidated`、中立用量與成本、`provider_attempts` 紀錄、Whisper 相容轉錄（網址可設定）、Google Places、Google Routes，皆僅以重播驗證；Anthropic adapter 保留 | 對實際服務各跑一次並記錄模型 ID、成功率、修復次數與每次成本；轉錄供應商決定；Routes 納入 `tripUsage` |
-| C2 | `memory/`：epoch 與收集範圍、匯入（轉錄、擷取、定位、合併、`importState`）、`retry_import`、摘要與方向票、`edit_memory` 八種、`GET /places/search`（匯入與摘要僅重播） | 真實分享的正確率、誤辨與虛構地點數（目標 0） |
+| C2 | `memory/`：epoch 與收集範圍、匯入（轉錄、擷取、定位、合併、`importState`）、`retry_import`、摘要與方向票、`edit_memory` 九種、`GET /places/search`（匯入與摘要僅重播） | 真實分享的正確率、誤辨與虛構地點數（目標 0） |
 | D1 | `planner/`：draft、revise、answer、clarify、`INFEASIBLE`、`STALE_BASE`、`replacesProposalId`；`routes/`：路線選項、`choose_route`；`reorder`；營業時間與交通估計（僅重播） | 手動 `split`、真實模型與路線服務的驗收紀錄 |
 | D2 | 提案、套用、拒絕、逐人確認、競爭 Apply、歷史版本與日曆（`review/`） | 包成 `ReviewPort`、`acceptedVersion` 納入契約 |
 | Q1 | `tests/review-flow.test.ts`、`tests/app-live-paths.test.ts`、各模組測試與 11/25 的三張截圖（版面為 M2 重繪前） | `tests/integration/`、三情境的外部入口重跑、真機與真服務證據 |
@@ -578,6 +582,8 @@ export type MobileAuthReturn =
   | { state: string; error: 'access_denied' }
 export type MobileExchange = { code: string; code_verifier: string }
 export type MobileSession = { tokenType: 'Bearer'; accessToken: string; expiresAt: string }
+// GET /api/v1/me. `expiresAt` is when the bearer session ends if it is not used again (it slides forward on use).
+export type Me = Member & { expiresAt: string }
 export type ReadScope =
   | { mode: 'from_now' | 'history' }
   | { mode: 'from_message'; messageId: Id }
@@ -629,6 +635,7 @@ export type MemoryEdit =
   | { kind: 'resolve'; candidateId: Id; placeId: Id }
   | { kind: 'add_place'; label: string; url?: string; placeId?: Id }
   | { kind: 'exclude'; candidateId: Id }
+  | { kind: 'restore'; candidateId: Id } // The inverse of exclude: the place is a candidate again (resolved if it has a place, otherwise unresolved).
   | { kind: 'preference'; preferenceId: Id; text: string; confirmed: boolean }
   | { kind: 'vote'; candidateId: Id; value: Reaction | null }
   | { kind: 'set_candidate_note'; candidateId: Id; text: string | null }
@@ -693,19 +700,29 @@ export type TripInfo = {
   id: Id; name: string; channelId: Id; timezone: string; firstDate: string; lastDate: string
   creatorId?: Id; channelName?: string
   details?: { cities: string[]; stay: string | null; flights: string | null; pace: string[] }
+  // Filled in by GET /api/v1/trips (the list), so a trip picker needs no second request per trip.
+  memberCount?: number
 }
 export type TripView = {
   trip: TripInfo; members: Member[]; collection: 'inactive' | 'active' | 'paused'
   epoch: number; scope: ReadScope | null; memory: MemorySnapshot
   accepted: AcceptedPlan | null; pending: Proposal[]
 }
-export type NewTrip = Omit<TripInfo, 'id' | 'creatorId' | 'channelName'>
+export type NewTrip = Omit<TripInfo, 'id' | 'creatorId' | 'channelName' | 'memberCount'>
+export type TripDetails = NonNullable<TripInfo['details']>
+// What `update_trip` may change. Every field is optional but at least one is required. `details` merges: a key that is present replaces
+// that detail (`stay: null` clears it), a key that is absent stays as it was.
+export type TripPatch = {
+  name?: string; firstDate?: string; lastDate?: string; timezone?: string
+  details?: Partial<TripDetails>
+}
 export type SyncCommand =
   | { kind: 'collect'; scope: ReadScope }
   | { kind: 'pause' }
   | { kind: 'edit_memory'; memoryRevision: number; edit: MemoryEdit }
   | { kind: 'decide'; proposalId: Id; action: 'apply' | 'reject' }
   | { kind: 'confirm' | 'unconfirm'; planVersion: number }
+  | ({ kind: 'update_trip' } & TripPatch)
 export type AsyncCommand =
   | { kind: 'summarize'; range: SummaryRange }
   | { kind: 'retry_import'; sourceId: Id }
@@ -783,6 +800,22 @@ export type ApiErrorCode =
   | 'UNAUTHENTICATED' | 'FORBIDDEN' | 'NOT_FOUND' | 'INVALID_INPUT' | 'INFEASIBLE' | 'UNSUPPORTED_COMMAND' | 'INTERNAL'
   | 'STALE_BASE' | 'ALREADY_DECIDED' | 'KEY_REUSED' | 'IMPORT_NOT_RETRYABLE' | 'UPSTREAM_UNAVAILABLE'
   | 'CHANNEL_ALREADY_BOUND' | 'CHANNEL_CHECK_UNAVAILABLE' | 'AUTH_NOT_CONFIGURED' | 'MEDIA_UNAVAILABLE' | 'RATE_LIMITED'
+  | 'TRIP_DAYS_IN_USE'
+
+// Wave 1 additions. GET /api/v1/channels/{channelId}: what the create-trip screen shows instead of a raw channel ID.
+export type ChannelInfo = {
+  channelId: Id
+  // Discord's names, only when the server could look them up and this person can read the channel; otherwise null.
+  name: string | null; guildName: string | null
+  // Whether this person can read the channel. Null when the server cannot check (no bot token).
+  canRead: boolean | null
+  // True when `name` and `canRead` came from Discord. False means only the ID is known.
+  resolved: boolean
+  // The channel already has a trip. `tripId` is set only when this person is a member of it.
+  hasTrip: boolean; tripId?: Id
+  // Why the names are missing, in words for the person, when `resolved` is false.
+  note?: string
+}
 ```
 
 </details>

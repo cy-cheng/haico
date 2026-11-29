@@ -41,9 +41,23 @@ export const authMigration: Migration = {
   `,
 }
 
+// Where the browser goes after Discord: 'app' is the waymark:// deep link, 'web' is the web app served from the public origin.
+export const authWebReturnMigration: Migration = {
+  id: 'auth-v2-return',
+  sql: `ALTER TABLE auth_logins ADD COLUMN return_to TEXT NOT NULL DEFAULT 'app';`,
+}
+
+export type LoginReturn = 'app' | 'web'
+
 export const loginTtlMs = 10 * 60 * 1000
 export const codeTtlMs = 60 * 1000
-export const sessionTtlMs = 24 * 60 * 60 * 1000
+// A session slides: every request that is not throttled away pushes its end to now + 7 days, but never past 30 days after sign-in.
+export const sessionSlideMs = 7 * 24 * 60 * 60 * 1000
+export const sessionMaxMs = 30 * 24 * 60 * 60 * 1000
+// Extending writes to the database, so a session is extended at most once an hour (when the extension would be at least that long).
+export const sessionTouchMs = 60 * 60 * 1000
+// Dead sessions stay in the table for a day before they are purged.
+const purgeGraceMs = 24 * 60 * 60 * 1000
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest()
 const hash = (value: string) => sha256(value).toString('hex')
@@ -58,18 +72,18 @@ export function purgeExpired(db: DatabaseSync, now: number): void {
   transaction(db, () => {
     db.prepare('DELETE FROM auth_logins WHERE expires_at < ?').run(now - loginTtlMs)
     db.prepare('DELETE FROM auth_codes WHERE expires_at < ?').run(now - codeTtlMs)
-    db.prepare('DELETE FROM sessions WHERE expires_at < ? OR revoked_at < ?').run(now - sessionTtlMs, now - sessionTtlMs)
+    db.prepare('DELETE FROM sessions WHERE expires_at < ? OR revoked_at < ?').run(now - purgeGraceMs, now - purgeGraceMs)
   })
 }
 
 // Starts a Discord login. The binding goes into a cookie on the browser that began the flow.
-export function beginLogin(db: DatabaseSync, input: { appState: string; challenge: string; now: number }) {
+export function beginLogin(db: DatabaseSync, input: { appState: string; challenge: string; now: number; returnTo?: LoginReturn }) {
   const oauthState = token()
   const binding = token()
   transaction(db, () => {
     purgeExpired(db, input.now)
-    db.prepare('INSERT INTO auth_logins (oauth_state, app_state, code_challenge, binding_hash, expires_at) VALUES (?, ?, ?, ?, ?)')
-      .run(oauthState, input.appState, input.challenge, hash(binding), input.now + loginTtlMs)
+    db.prepare('INSERT INTO auth_logins (oauth_state, app_state, code_challenge, binding_hash, expires_at, return_to) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(oauthState, input.appState, input.challenge, hash(binding), input.now + loginTtlMs, input.returnTo ?? 'app')
   })
   return { oauthState, binding }
 }
@@ -77,9 +91,9 @@ export function beginLogin(db: DatabaseSync, input: { appState: string; challeng
 // Spends the one-time OAuth state if it is unexpired and belongs to this browser.
 export function consumeLogin(db: DatabaseSync, input: { oauthState: string; binding: string; now: number }) {
   const row = db.prepare(`UPDATE auth_logins SET used_at = ? WHERE oauth_state = ? AND binding_hash = ?
-    AND used_at IS NULL AND expires_at > ? RETURNING app_state, code_challenge`)
+    AND used_at IS NULL AND expires_at > ? RETURNING app_state, code_challenge, return_to`)
     .get(input.now, input.oauthState, hash(input.binding), input.now)
-  return row ? { appState: String(row.app_state), challenge: String(row.code_challenge) } : null
+  return row ? { appState: String(row.app_state), challenge: String(row.code_challenge), returnTo: (row.return_to === 'web' ? 'web' : 'app') as LoginReturn } : null
 }
 
 export function upsertUser(db: DatabaseSync, member: Member, now: number): void {
@@ -112,16 +126,29 @@ export function exchangeCode(db: DatabaseSync, input: { code: string; verifier: 
 
 export function createSession(db: DatabaseSync, memberId: string, now: number): IssuedSession {
   const accessToken = token()
-  const expiresAt = now + sessionTtlMs
+  const expiresAt = now + sessionSlideMs
   db.prepare('INSERT INTO sessions (token_hash, member_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
     .run(hash(accessToken), memberId, now, expiresAt)
   return { accessToken, expiresAt }
 }
 
+// The member a live session belongs to, and when it now ends. A live session is extended as described above.
+export function authenticateSession(db: DatabaseSync, accessToken: string, now: number): { memberId: string; expiresAt: number } | null {
+  const key = hash(accessToken)
+  const row = db.prepare('SELECT member_id, created_at, expires_at FROM sessions WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?')
+    .get(key, now)
+  if (!row) return null
+  let expiresAt = Number(row.expires_at)
+  const slid = Math.min(now + sessionSlideMs, Number(row.created_at) + sessionMaxMs)
+  if (slid - expiresAt >= sessionTouchMs) {
+    db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ? AND revoked_at IS NULL AND expires_at < ?').run(slid, key, slid)
+    expiresAt = slid
+  }
+  return { memberId: String(row.member_id), expiresAt }
+}
+
 export function sessionMember(db: DatabaseSync, accessToken: string, now: number): string | null {
-  const row = db.prepare('SELECT member_id FROM sessions WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?')
-    .get(hash(accessToken), now)
-  return row ? String(row.member_id) : null
+  return authenticateSession(db, accessToken, now)?.memberId ?? null
 }
 
 export function revokeSession(db: DatabaseSync, accessToken: string, now: number): boolean {

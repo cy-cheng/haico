@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { Member, NewTrip, TripInfo, TripView } from '@waymark/contracts'
+import type { Member, NewTrip, TripInfo, TripPatch, TripView } from '@waymark/contracts'
 import { readTrip, saveTrip, transaction, type Migration } from '../db/index.js'
 import type { ChannelAccess } from '../auth/discord.js'
 import { canonical } from '../jobs/canonical.js'
@@ -44,6 +44,39 @@ function nullable(value: unknown, field: string): string | null {
   return value === null ? null : text(value, field, 200)
 }
 
+const maxSpanDays = 90
+
+function timezoneName(value: unknown): string {
+  const timezone = text(value, 'timezone', 64)
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: timezone })
+  } catch {
+    invalid('Use an IANA timezone such as Asia/Taipei.')
+  }
+  return timezone
+}
+
+// The date rules shared by creating a trip and editing its dates.
+export function checkDates(firstDate: string, lastDate: string): void {
+  if (lastDate < firstDate) invalid('The last date cannot be before the first date.')
+  if ((Date.parse(lastDate) - Date.parse(firstDate)) / 86_400_000 >= maxSpanDays) invalid('A trip can span at most 90 days.')
+}
+
+function readDetails(value: unknown, partial: boolean): Partial<NonNullable<TripInfo['details']>> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) invalid('Invalid details.')
+  const details = value as Record<string, unknown>
+  if (Object.keys(details).some(key => !['cities', 'stay', 'flights', 'pace'].includes(key))) invalid('Unexpected details field.')
+  if (partial && !Object.keys(details).length) invalid('Send at least one of cities, stay, flights or pace in details.')
+  // Creating a trip fills in whatever is left out; editing one changes only what is sent.
+  const has = (key: string) => !partial || key in details
+  return {
+    ...(has('cities') && { cities: strings(details.cities ?? [], 'cities') }),
+    ...(has('stay') && { stay: nullable(details.stay ?? null, 'stay') }),
+    ...(has('flights') && { flights: nullable(details.flights ?? null, 'flights') }),
+    ...(has('pace') && { pace: strings(details.pace ?? [], 'pace') }),
+  }
+}
+
 // Validates the body of POST /trips. Unknown fields are refused, as for commands.
 export function readNewTrip(value: unknown): NewTrip {
   if (!value || typeof value !== 'object' || Array.isArray(value)) invalid('Expected a JSON object.')
@@ -53,27 +86,28 @@ export function readNewTrip(value: unknown): NewTrip {
   }
   const channelId = text(input.channelId, 'channelId', 64)
   if (!/^[A-Za-z0-9_-]+$/.test(channelId)) invalid('Invalid channelId.')
-  const timezone = text(input.timezone, 'timezone', 64)
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: timezone })
-  } catch {
-    invalid('Use an IANA timezone such as Asia/Taipei.')
-  }
+  const timezone = timezoneName(input.timezone)
   const firstDate = day(input.firstDate, 'firstDate')
   const lastDate = day(input.lastDate, 'lastDate')
-  if (lastDate < firstDate) invalid('The last date cannot be before the first date.')
-  if ((Date.parse(lastDate) - Date.parse(firstDate)) / 86_400_000 >= 90) invalid('A trip can span at most 90 days.')
+  checkDates(firstDate, lastDate)
   const trip: NewTrip = { name: text(input.name, 'name', 100), channelId, timezone, firstDate, lastDate }
-  if (input.details !== undefined) {
-    if (!input.details || typeof input.details !== 'object' || Array.isArray(input.details)) invalid('Invalid details.')
-    const details = input.details as Record<string, unknown>
-    if (Object.keys(details).some(key => !['cities', 'stay', 'flights', 'pace'].includes(key))) invalid('Unexpected details field.')
-    trip.details = {
-      cities: strings(details.cities ?? [], 'cities'), stay: nullable(details.stay ?? null, 'stay'),
-      flights: nullable(details.flights ?? null, 'flights'), pace: strings(details.pace ?? [], 'pace'),
-    }
-  }
+  if (input.details !== undefined) trip.details = readDetails(input.details, false) as NonNullable<NewTrip['details']>
   return trip
+}
+
+// Validates the fields of an `update_trip` command (the caller has already removed `kind`). Whether the dates fit together with
+// the trip's current dates is checked when the command runs.
+export function readTripPatch(input: Record<string, unknown>): TripPatch {
+  const names = ['name', 'firstDate', 'lastDate', 'timezone', 'details']
+  if (Object.keys(input).some(key => !names.includes(key))) invalid('Unexpected command field.')
+  if (!names.some(key => key in input)) invalid('Send at least one of name, firstDate, lastDate, timezone or details.')
+  const patch: TripPatch = {}
+  if ('name' in input) patch.name = text(input.name, 'name', 100)
+  if ('firstDate' in input) patch.firstDate = day(input.firstDate, 'firstDate')
+  if ('lastDate' in input) patch.lastDate = day(input.lastDate, 'lastDate')
+  if ('timezone' in input) patch.timezone = timezoneName(input.timezone)
+  if ('details' in input) patch.details = readDetails(input.details, true)
+  return patch
 }
 
 function emptyView(info: TripInfo, creator: Member): TripView {

@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import type { TripInfo, TripView } from '@waymark/contracts'
+import { daysBetween, demoUnshifted, shiftDates } from '../trip/shift.js'
 
 const workspaceRoot = fileURLToPath(new URL('../../../../', import.meta.url))
 export const defaultDatabasePath = resolve(workspaceRoot, 'data/waymark.sqlite')
@@ -113,13 +114,29 @@ export function isDemoTrip(db: DatabaseSync): boolean {
   return Boolean(db.prepare('SELECT 1 FROM demo_seeds WHERE trip_id = ?').get('taipei'))
 }
 
-export function seedDemo(db: DatabaseSync): boolean {
-  const fixture: TripView = JSON.parse(readFileSync(demoFixture, 'utf8'))
+export type DemoOptions = {
+  // Put the sample trip's first day on this date (YYYY-MM-DD) and move everything else with it. Without it the fixture's own dates are used,
+  // which is what the tests that read the fixture directly rely on.
+  startDate?: string
+}
+
+export function readDemoFixture(): TripView {
+  return JSON.parse(readFileSync(demoFixture, 'utf8'))
+}
+
+// How many days the options move the fixture.
+export function demoShiftDays(options: DemoOptions = {}): number {
+  return options.startDate ? daysBetween(readDemoFixture().trip.firstDate, options.startDate) : 0
+}
+
+export function seedDemo(db: DatabaseSync, options: DemoOptions = {}): boolean {
+  const fixture = readDemoFixture()
+  const moved = shiftDates(fixture, demoShiftDays(options), fixture.trip.timezone, demoUnshifted)
   return transaction(db, () => {
     const inserted = db.prepare('INSERT INTO trips(id, channel_id, snapshot) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
-      .run(fixture.trip.id, fixture.trip.channelId, JSON.stringify(fixture))
+      .run(moved.trip.id, moved.trip.channelId, JSON.stringify(moved))
     if (!inserted.changes) return false
-    db.prepare('INSERT INTO demo_seeds(trip_id) VALUES (?)').run(fixture.trip.id)
+    db.prepare('INSERT INTO demo_seeds(trip_id) VALUES (?)').run(moved.trip.id)
     return true
   })
 }

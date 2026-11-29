@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Member, MobileSession } from '@waymark/contracts'
+import type { Me, Member, MobileSession } from '@waymark/contracts'
 import { discordChannelAccess } from './discord.js'
 import { s256 } from './store.js'
 import { bearer, fakeDiscord, pkce, publicUrl, signIn, testConfig, testServer, type DiscordCall } from '../http/test-support.js'
@@ -8,7 +8,7 @@ import { bearer, fakeDiscord, pkce, publicUrl, signIn, testConfig, testServer, t
 const start = (state: string, challenge: string, extra: Record<string, string> = {}) =>
   '/api/v1/auth/discord?' + new URLSearchParams({ state, code_challenge: challenge, code_challenge_method: 'S256', ...extra })
 
-test('signing in with Discord ends in a 24-hour session that identifies the member and can be revoked', async t => {
+test('signing in with Discord ends in a session that identifies the member, lasts 7 days unused and can be revoked', async t => {
   const calls: DiscordCall[] = []
   let clock = Date.parse('2026-12-01T00:00:00Z')
   const api = testServer(t, { fetch: fakeDiscord(calls), now: () => clock })
@@ -42,13 +42,13 @@ test('signing in with Discord ends in a 24-hour session that identifies the memb
   assert.equal(exchange.statusCode, 200, exchange.body)
   const session = exchange.json<MobileSession>()
   assert.equal(session.tokenType, 'Bearer')
-  assert.equal(Date.parse(session.expiresAt), clock + 24 * 60 * 60 * 1000)
+  assert.equal(Date.parse(session.expiresAt), clock + 7 * 24 * 60 * 60 * 1000)
 
   const me = await api.app.inject({ url: '/api/v1/me', headers: bearer(session) })
-  assert.deepEqual(me.json<Member>(), { id: '111', name: 'Mia' })
+  assert.deepEqual(me.json<Member>(), { id: '111', name: 'Mia', expiresAt: session.expiresAt })
   assert.equal((await api.app.inject({ url: '/api/v1/trips', headers: bearer(session) })).statusCode, 200)
 
-  clock += 24 * 60 * 60 * 1000 + 1
+  clock += 7 * 24 * 60 * 60 * 1000 + 1
   assert.equal((await api.app.inject({ url: '/api/v1/me', headers: bearer(session) })).statusCode, 401)
 })
 
@@ -191,7 +191,7 @@ test('channel access follows Discord permissions: roles, then channel overwrites
       if (path === '/channels/555') return reply({ guild_id: 'g1', name: 'taipei', permission_overwrites: overwrites })
       if (path === '/channels/556') return reply({ name: 'dm' })
       if (path === '/channels/557') return reply({}, 404)
-      if (path === '/guilds/g1') return reply({ owner_id: '900' })
+      if (path === '/guilds/g1') return reply({ owner_id: '900', name: 'Trip crew' })
       if (path === '/guilds/g1/roles') return reply(roles)
       const member = /^\/guilds\/g1\/members\/(\d+)$/.exec(path)?.[1]
       if (member) return members[member] ? reply({ roles: members[member] }) : reply({}, 404)
@@ -204,7 +204,7 @@ test('channel access follows Discord permissions: roles, then channel overwrites
     { id: 'muted', type: 0, allow: String(VIEW), deny: '0' },
   ]
   const open = access([], members)
-  assert.deepEqual(await open.read('1', '555'), { name: 'taipei' })
+  assert.deepEqual(await open.read('1', '555'), { name: 'taipei', guildName: 'Trip crew' })
   assert.equal(await open.read('7', '555'), null, 'not a guild member')
   assert.equal(await open.read('1', '556'), null, 'direct messages are not trips')
   assert.equal(await open.read('1', '557'), null)
@@ -252,4 +252,137 @@ test('expired sign-in rows are purged on a timer, not only when the next login s
   clock += 30 * 60 * 1000
   t.mock.timers.tick(10 * 60 * 1000)
   assert.equal(rows(), 0, 'nobody logged in again, yet the abandoned rows are gone')
+})
+
+const hour = 60 * 60 * 1000
+const day = 24 * hour
+
+test('a session slides: use extends it to 7 days from now, at most once an hour, and never past 30 days from sign-in', async t => {
+  let clock = Date.parse('2026-12-01T00:00:00Z')
+  const api = testServer(t, { now: () => clock })
+  const session = await signIn(api, 'code-111')
+  const signedIn = clock
+  const stored = () => Number(api.db.prepare('SELECT expires_at FROM sessions').get()!.expires_at)
+  const me = async () => {
+    const response = await api.app.inject({ url: '/api/v1/me', headers: bearer(session) })
+    assert.equal(response.statusCode, 200)
+    return response
+  }
+  assert.equal(stored(), signedIn + 7 * day)
+
+  // Within the hour nothing is written.
+  clock += 30 * 60 * 1000
+  await me()
+  assert.equal(stored(), signedIn + 7 * day)
+
+  // An hour later the use pushes the end to a week from now. /me and the response header both report it.
+  clock = signedIn + 3 * day
+  const response = await me()
+  assert.equal(stored(), clock + 7 * day)
+  assert.equal(response.json<Me>().expiresAt, new Date(clock + 7 * day).toISOString())
+  assert.equal(response.headers['x-session-expires-at'], new Date(clock + 7 * day).toISOString())
+  // Other authenticated routes carry the header too; the write is throttled, the answer is the same.
+  clock += 10 * 60 * 1000
+  const trips = await api.app.inject({ url: '/api/v1/trips', headers: bearer(session) })
+  assert.equal(trips.headers['x-session-expires-at'], new Date(signedIn + 10 * day).toISOString())
+  assert.equal(stored(), signedIn + 10 * day)
+
+  // Used every few days, it keeps going, but the 30th day after sign-in is the end.
+  for (let at = 6; at <= 26; at += 3) { clock = signedIn + at * day; await me() }
+  assert.equal(stored(), signedIn + 30 * day)
+  clock = signedIn + 29 * day
+  assert.equal((await me()).json<Me>().expiresAt, new Date(signedIn + 30 * day).toISOString())
+  clock = signedIn + 30 * day + 1
+  const gone = await api.app.inject({ url: '/api/v1/me', headers: bearer(session) })
+  assert.equal(gone.statusCode, 401)
+  assert.equal(gone.headers['x-session-expires-at'], undefined)
+})
+
+test('an unused session ends 7 days after its last use, and a revoked session is not revived by a request', async t => {
+  let clock = Date.parse('2026-12-01T00:00:00Z')
+  const api = testServer(t, { now: () => clock })
+  const first = await signIn(api, 'code-111')
+  clock += 2 * day
+  assert.equal((await api.app.inject({ url: '/api/v1/me', headers: bearer(first) })).statusCode, 200)
+  clock += 7 * day - 1
+  assert.equal((await api.app.inject({ url: '/api/v1/me', headers: bearer(first) })).statusCode, 200)
+  clock += 7 * day + 1
+  assert.equal((await api.app.inject({ url: '/api/v1/me', headers: bearer(first) })).statusCode, 401)
+
+  const second = await signIn(api, 'code-222')
+  assert.equal((await api.app.inject({ method: 'POST', url: '/api/v1/auth/logout', headers: bearer(second) })).statusCode, 204)
+  clock += 3 * day
+  assert.equal((await api.app.inject({ url: '/api/v1/me', headers: bearer(second) })).statusCode, 401)
+  assert.equal(api.db.prepare('SELECT count(*) AS n FROM sessions WHERE revoked_at IS NOT NULL AND expires_at > ?').get(clock)?.n, 1)
+})
+
+test('a session created before sliding existed (24 hours) is lengthened on its next use', async t => {
+  let clock = Date.parse('2026-12-01T00:00:00Z')
+  const api = testServer(t, { now: () => clock })
+  const session = await signIn(api, 'code-111')
+  api.db.prepare('UPDATE sessions SET expires_at = ?').run(clock + day)
+  clock += 20 * hour
+  const me = await api.app.inject({ url: '/api/v1/me', headers: bearer(session) })
+  assert.equal(me.json<Me>().expiresAt, new Date(clock + 7 * day).toISOString())
+})
+
+test('demo sessions keep their fixed expiry and report it', async t => {
+  const expiresAt = Date.parse('2026-12-01T02:00:00Z')
+  let clock = Date.parse('2026-12-01T00:00:00Z')
+  const api = testServer(t, { now: () => clock, demoSessions: new Map([['demo-token', { memberId: 'alex', expiresAt }]]) })
+  api.db.prepare('INSERT INTO users (id, name, created_at) VALUES (?, ?, ?)').run('alex', 'Alex', 0)
+  const ask = () => api.app.inject({ url: '/api/v1/me', headers: { authorization: 'Bearer demo-token' } })
+  clock += hour
+  const response = await ask()
+  assert.equal(response.json<Me>().expiresAt, new Date(expiresAt).toISOString())
+  assert.equal(response.headers['x-session-expires-at'], new Date(expiresAt).toISOString())
+  clock = expiresAt
+  assert.equal((await ask()).statusCode, 401)
+})
+
+test('a browser sign-in with return=web comes back to the public origin, never to an address the caller names', async t => {
+  const api = testServer(t)
+  const login = pkce()
+  const begin = await api.app.inject({ url: start(login.state, login.challenge, { return: 'web' }) })
+  assert.equal(begin.statusCode, 302)
+  const cookie = String(begin.headers['set-cookie']).split(';')[0]
+  const oauthState = new URL(String(begin.headers.location)).searchParams.get('state')!
+  const back = await api.app.inject({
+    url: '/api/v1/auth/discord/callback?' + new URLSearchParams({ state: oauthState, code: 'code-111' }), headers: { cookie },
+  })
+  assert.equal(back.statusCode, 302)
+  const landing = new URL(String(back.headers.location))
+  assert.equal(landing.origin + landing.pathname, publicUrl + '/auth/callback')
+  assert.equal(landing.searchParams.get('state'), login.state)
+  // The web app finishes with the same exchange as the phone app, under either name.
+  const exchange = await api.app.inject({ method: 'POST', url: '/api/v1/auth/exchange', payload: { code: landing.searchParams.get('code'), code_verifier: login.verifier } })
+  assert.equal(exchange.statusCode, 200, exchange.body)
+  assert.equal((await api.app.inject({ url: '/api/v1/me', headers: bearer(exchange.json<MobileSession>()) })).json<Me>().name, 'Mia')
+
+  // A user who denies access on Discord is sent back to the web app with error=access_denied.
+  const second = pkce()
+  const again = await api.app.inject({ url: start(second.state, second.challenge, { return: 'web' }) })
+  const denied = await api.app.inject({
+    url: '/api/v1/auth/discord/callback?' + new URLSearchParams({ state: new URL(String(again.headers.location)).searchParams.get('state')!, error: 'access_denied' }),
+    headers: { cookie: String(again.headers['set-cookie']).split(';')[0] },
+  })
+  const deniedLanding = new URL(String(denied.headers.location))
+  assert.equal(deniedLanding.origin + deniedLanding.pathname, publicUrl + '/auth/callback')
+  assert.equal(deniedLanding.searchParams.get('error'), 'access_denied')
+  assert.equal(deniedLanding.searchParams.get('code'), null)
+
+  // The phone app's default is unchanged, and anything but app or web is refused (no open redirect).
+  const third = pkce()
+  const phone = await api.app.inject({ url: start(third.state, third.challenge, { return: 'app' }) })
+  const phoneBack = await api.app.inject({
+    url: '/api/v1/auth/discord/callback?' + new URLSearchParams({ state: new URL(String(phone.headers.location)).searchParams.get('state')!, error: 'access_denied' }),
+    headers: { cookie: String(phone.headers['set-cookie']).split(';')[0] },
+  })
+  assert.match(String(phoneBack.headers.location), /^waymark:\/\/auth\/callback\?/)
+  for (const value of ['https://evil.example/steal', '//evil.example', 'WEB', '']) {
+    const fourth = pkce()
+    const refused = await api.app.inject({ url: start(fourth.state, fourth.challenge, { return: value }) })
+    assert.equal(refused.statusCode, 422, value)
+    assert.equal(refused.json().error.code, 'INVALID_INPUT')
+  }
 })

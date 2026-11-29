@@ -104,7 +104,7 @@ test('Tamsui shared by Mia and again by Ben ends up as one candidate with two so
   const job = await importOne(ctx, first)
   let view = ctx.view()
   assert.equal(view.memory.candidates.length, 1)
-  assert.deepEqual(view.memory.candidates[0].place, { id: 'ChIJkf3MYFilQjQRxSE-z1AbDKQ', name: 'Tamsui Old Street', city: 'New Taipei', address: 'Tamsui District, New Taipei, Taiwan', coordinates: { lat: 25.1689, lng: 121.4441 } })
+  assert.deepEqual(view.memory.candidates[0].place, { id: 'ChIJkf3MYFilQjQRxSE-z1AbDKQ', name: 'Tamsui Old Street', city: 'New Taipei City', address: 'Tamsui District, New Taipei, Taiwan', coordinates: { lat: 25.1689, lng: 121.4441 } })
   assert.equal(view.memory.candidates[0].state, 'resolved')
   assert.deepEqual(view.memory.sources[0].importState, { status: 'imported', jobId: job })
   assert.deepEqual(await ctx.server.trips.job({ memberId: 'mia' }, tripId, job), { id: job, status: 'succeeded', result: { kind: 'memory', revision: 1 } })

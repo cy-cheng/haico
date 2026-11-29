@@ -10,7 +10,7 @@ docker run -d --name waymark --restart unless-stopped -p 8080:8080 \
   -v waymark-data:/data --env-file .env waymark-server
 ```
 
-The image listens on `0.0.0.0:8080`, stores SQLite at `/data/waymark.sqlite` and turns demo tokens off. Mount a volume at `/data`, or trips, sessions and queued jobs disappear on redeploy. The container starts as root only so `deploy/docker-entrypoint.sh` can hand `/data` (the directory of `WAYMARK_DB_PATH`) to the unprivileged `node` user, then runs the server as that user; a platform that forces a non-root user skips the chown, so make the volume writable for it. Put a reverse proxy or the platform's HTTPS edge in front and point your domain at it. Without Docker, run `npm ci --omit=dev` and `node --import tsx --env-file=.env apps/server/src/index.ts` (that command does not read `.env` unless you pass `--env-file`; `npm run dev:server` does). Set `WAYMARK_HOST=0.0.0.0` if a proxy on another machine reaches it, and `WAYMARK_DEV_SESSIONS=0`. The Dockerfile has not been built in the environment that wrote these notes, so check the first build. `--env-file` for Docker takes plain `NAME=value` lines without quotes.
+The image listens on `0.0.0.0:8080`, stores SQLite at `/data/waymark.sqlite` and turns demo tokens off. Mount a volume at `/data`, or trips, sessions and queued jobs disappear on redeploy. The container starts as root only so `deploy/docker-entrypoint.sh` can hand `/data` (the directory of `WAYMARK_DB_PATH`) to the unprivileged `node` user, then runs the server as that user; a platform that forces a non-root user skips the chown, so make the volume writable for it. Put a reverse proxy or the platform's HTTPS edge in front and point your domain at it. Without Docker, run `npm ci --omit=dev` and `node --import tsx --env-file=.env apps/server/src/index.ts` (that command does not read `.env` unless you pass `--env-file`; `npm run dev:server` does). Set `WAYMARK_HOST=0.0.0.0` if a proxy on another machine reaches it, and `WAYMARK_DEV_SESSIONS=0`. The image also carries the web app: a first build stage runs `npx expo export --platform web` for the mobile workspace (so the first build downloads Expo and React Native, and later builds reuse the cached layers), and the runtime stage copies only the exported files to `/app/web` and sets `WAYMARK_WEB_DIR`. The runtime image has no Expo or React Native packages. The web app is built for same-origin use (`EXPO_PUBLIC_WEB_SAME_ORIGIN=1`): it talks to the server that served it, so open `WAYMARK_PUBLIC_URL` in a browser to use it. To point the web build at another server, add `--build-arg EXPO_PUBLIC_API_URL=https://…`. The Dockerfile was built and run with Podman (`podman build --format docker -f deploy/Dockerfile -t waymark-server .`), and `/health`, `/api/v1/capabilities` and the web index answered. `--env-file` for Docker takes plain `NAME=value` lines without quotes.
 
 ## Settings
 
@@ -30,6 +30,7 @@ Check the result from outside:
 
 ```sh
 curl https://YOUR-DOMAIN/health
+curl -I https://YOUR-DOMAIN/            # the web app's index.html
 curl https://YOUR-DOMAIN/api/v1/capabilities
 curl https://YOUR-DOMAIN/.well-known/apple-app-site-association
 curl https://YOUR-DOMAIN/.well-known/assetlinks.json

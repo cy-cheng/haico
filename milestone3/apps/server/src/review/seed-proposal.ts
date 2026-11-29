@@ -1,11 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { DraftResult, Proposal } from '@waymark/contracts'
 import changes from '../../../../fixtures/day3-patch.json' with { type: 'json' }
-import { isDemoTrip, readTrip, saveTrip, transaction } from '../db/index.js'
+import { demoShiftDays, isDemoTrip, readTrip, saveTrip, transaction, type DemoOptions } from '../db/index.js'
+import { shiftDates } from '../trip/shift.js'
 import { manualPreview } from './manual.js'
 import { setupReview, storeProposal } from './service.js'
 
-export function seedReviewDemo(db: DatabaseSync): void {
+export function seedReviewDemo(db: DatabaseSync, options: DemoOptions = {}): void {
   setupReview(db)
   transaction(db, () => {
     if (!isDemoTrip(db)) return
@@ -13,7 +14,7 @@ export function seedReviewDemo(db: DatabaseSync): void {
     if (!view?.accepted || view.accepted.version !== 1 || view.memory.revision !== 4) return
     const prior = db.prepare('SELECT 1 FROM review_proposals WHERE trip_id = ? AND id = ?').get('taipei', 'p7')
     if (prior) return
-    const patch = changes as Extract<DraftResult, { kind: 'patch' }>
+    const patch = shiftDates(changes as Extract<DraftResult, { kind: 'patch' }>, demoShiftDays(options), view.trip.timezone)
     const proposal: Proposal = {
       id: 'p7', base: { planVersion: 1, memoryRevision: 4 }, status: 'pending',
       ...manualPreview(view, view.accepted.itinerary, patch.changes), warnings: [], sourceIds: patch.sourceIds

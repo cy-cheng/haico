@@ -272,6 +272,9 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
           }
         } else if (edit.kind === 'exclude') {
           candidate(edit.candidateId).state = 'excluded'
+        } else if (edit.kind === 'restore') {
+          const entry = candidate(edit.candidateId)
+          if (entry.state === 'excluded') entry.state = entry.place ? 'resolved' : 'unresolved'
         } else if (edit.kind === 'edit_note') {
           const summary = state.memory.summaries.find((entry) => entry.id === edit.summaryId) ?? fail(404, 'NOT_FOUND', 'This summary does not exist.')
           const note = summary.notes.find((entry) => entry.id === edit.noteId) ?? fail(404, 'NOT_FOUND', 'This note does not exist.')
@@ -307,6 +310,16 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
       case 'pause':
         state.collection = 'paused'
         return snapshot()
+      case 'update_trip': {
+        // The preview edits the name and details only; moving dates or the time zone needs the server.
+        if (command.firstDate || command.lastDate || command.timezone) fail(422, 'UNSUPPORTED_COMMAND', 'Changing dates or the time zone needs a connected server.')
+        if (command.name !== undefined) {
+          if (!command.name.trim()) fail(422, 'INVALID_INPUT', 'A trip needs a name.')
+          state.trip.name = command.name.trim()
+        }
+        if (command.details) state.trip.details = { ...(state.trip.details ?? { cities: [], stay: null, flights: null, pace: [] }), ...command.details }
+        return snapshot()
+      }
     }
   }
 

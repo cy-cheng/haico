@@ -127,7 +127,8 @@ test('several trips live side by side, and the seeded demo trip keeps working fo
   const db = openDatabase(':memory:')
   seedDemo(db)
   seedReviewDemo(db)
-  const demo = new Map([['demo-alex', { memberId: 'alex', expiresAt: Date.now() + 60_000 }]])
+  const demoExpiry = Date.now() + 60_000
+  const demo = new Map([['demo-alex', { memberId: 'alex', expiresAt: demoExpiry }]])
   const api = testServer(t, { db, demoSessions: demo, channelAccess: fakeChannels({ '9001': ['111'] }) })
   t.after(() => db.close())
   const mia = bearer(await signIn(api, 'code-111'))
@@ -138,7 +139,7 @@ test('several trips live side by side, and the seeded demo trip keeps working fo
   assert.equal((await api.app.inject({ url: '/api/v1/trips/taipei', headers: alex })).statusCode, 200)
   assert.equal((await api.app.inject({ url: '/api/v1/trips/taipei', headers: mia })).statusCode, 403)
   assert.equal((await api.app.inject({ url: '/api/v1/trips/taipei/proposals/p7', headers: mia })).statusCode, 403)
-  assert.deepEqual((await api.app.inject({ url: '/api/v1/me', headers: alex })).json(), { id: 'alex', name: 'Alex' })
+  assert.deepEqual((await api.app.inject({ url: '/api/v1/me', headers: alex })).json(), { id: 'alex', name: 'Alex', expiresAt: new Date(demoExpiry).toISOString() })
 })
 
 test('background commands are queued once per key, refused until a module serves them, and stay inside the trip', async t => {
