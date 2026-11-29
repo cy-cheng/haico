@@ -7,7 +7,7 @@ const clamp = (value: number) => Math.max(0, Math.min(1, value))
 const webDrag = Platform.OS === 'web' ? ({ touchAction: 'none', cursor: 'ns-resize', userSelect: 'none' } as object) : {}
 
 /**
- * Left timeline rail over the Trip map (#3): start and end times, proportional bars coloured by category.
+ * Left timeline rail over the Trip map (#3): start and end times, proportional bars coloured by category; touching blocks join flat, the split is one capsule striped by group.
  * Tap opens the list; drag shows a scrub line with a tooltip and, on release, selects the stop under it.
  */
 export function TimelineRail({ rail, start, end, onOpenList, onPick }: {
@@ -46,9 +46,19 @@ export function TimelineRail({ rail, start, end, onOpenList, onPick }: {
       onResponderTerminate={() => { drag.current.moved = false; setScrub(null) }}
       style={[{ flex: 1, minHeight: 0, width: '100%' }, webDrag]}>
       <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, pointerEvents: 'none' }}>
-        {rail.map((segment) => <View key={segment.key} style={{ flex: segment.f, minHeight: 0, flexDirection: 'row', justifyContent: 'center', gap: 2 }}>
-          {segment.bars.map((bar, index) => <View key={index} style={{ width: bar.width, backgroundColor: bar.color, borderRadius: 999 }} />)}
-        </View>)}
+        {rail.map((segment) => {
+          const radius = segment.bar.width / 2
+          return <View key={segment.key} style={{ flex: segment.f, minHeight: 0, alignItems: 'center' }}>
+            <View style={{
+              flex: 1, width: segment.bar.width, flexDirection: 'row', overflow: 'hidden',
+              borderTopLeftRadius: segment.capTop ? radius : 0, borderTopRightRadius: segment.capTop ? radius : 0,
+              borderBottomLeftRadius: segment.capBottom ? radius : 0, borderBottomRightRadius: segment.capBottom ? radius : 0,
+              borderTopWidth: segment.seam ? 1 : 0, borderTopColor: p.card,
+            }}>
+              {segment.bar.colors.map((color, index) => <View key={index} style={{ flex: 1, backgroundColor: color }} />)}
+            </View>
+          </View>
+        })}
       </View>
       {scrub !== null && <View style={{ position: 'absolute', left: -6, right: -6, top: `${scrub * 100}%`, height: 3, marginTop: -1, borderRadius: 2, backgroundColor: p.ink, pointerEvents: 'none' }}>
         {!!tip?.text && <View style={{ position: 'absolute', left: 58, top: -13, pointerEvents: 'none' }}>

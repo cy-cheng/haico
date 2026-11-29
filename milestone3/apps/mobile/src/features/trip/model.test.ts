@@ -47,8 +47,23 @@ test('rail is proportional and drag lands on the nearest stop', () => {
   assert.ok(rail.length > 0)
   assert.equal(railStopAt(rail, 0), 'sCastle')
   assert.equal(railStopAt(rail, 1), 'sMeet')
-  const split = rail.find((entry) => entry.bars.length === 2)
-  assert.ok(split, 'split segment draws two group bars')
+  const split = rail.find((entry) => entry.bar.colors.length === 2)
+  assert.ok(split, 'split segment draws one capsule striped in both group colours')
+  assert.equal(split.bar.width, 14)
+})
+
+test('rail joins touching blocks flat and rounds them next to travel', () => {
+  const rail = buildRail(buildItems(view, day3), colors)
+  rail.forEach((entry, index) => {
+    const before = rail[index - 1]
+    const after = rail[index + 1]
+    assert.equal(entry.capTop, !(before?.solid && entry.solid), `${entry.key} top`)
+    assert.equal(entry.capBottom, !(entry.solid && after?.solid), `${entry.key} bottom`)
+  })
+  const stops = (keys: string[]) => keys.map((key, index) => ({ kind: 'stop', key, status: 'same', label: key, fixed: false,
+    stop: { id: key, candidateId: key, start: `2026-11-22T${10 + index}:00:00+09:00`, end: `2026-11-22T${11 + index}:00:00+09:00`, sourceIds: [] } }))
+  const back = buildRail([{ kind: 'anchor', key: 'start', time: '2026-11-22T10:00:00+09:00', label: 'Departure' }, ...stops(['a', 'b'])] as never, colors)
+  assert.deepEqual(back.map(({ capTop, capBottom, seam }) => [capTop, capBottom, seam]), [[true, false, false], [false, true, true]])
 })
 
 test('edit draft turns into supported manual changes', () => {

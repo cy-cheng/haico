@@ -154,18 +154,26 @@ export function buildItems(view: TripView, day: Day, baseline?: Day | null): Ite
   return items
 }
 
-export type RailBar = { width: number; color: string }
-export type RailSegment = { key: string; f: number; text: string; stopId?: string; bars: RailBar[] }
+/** One bar per segment; a split draws a single capsule cut vertically into one stripe per group colour. */
+export type RailBar = { width: number; colors: string[] }
+/**
+ * `capTop` / `capBottom`: rounded ends. Solid blocks (stops, free time, the split) that touch with no travel between
+ * them join flat; `seam` marks a flat join between two blocks of the same colour, drawn as a hairline.
+ */
+export type RailSegment = { key: string; f: number; text: string; stopId?: string; bar: RailBar; solid: boolean; capTop: boolean; capBottom: boolean; seam: boolean }
 export type RailColors = { ink: string; draft: string }
 
-/** Rail segments in proportion to time: stops (category colour), travel (thin ink), free windows (draft), the split (two group bars). */
+/** Rail segments in proportion to time: stops (category colour), travel (thin ink), free windows (draft), the split (one capsule striped by group). */
 export function buildRail(items: readonly Item[], colors: RailColors): RailSegment[] {
-  const out: RailSegment[] = []
+  type Draft = Pick<RailSegment, 'key' | 'f' | 'text' | 'stopId' | 'bar' | 'solid'>
+  const out: Draft[] = []
   const anchor = items.find((item) => item.kind === 'anchor')
   let cursor = anchor ? clock(anchor.time) : 0
   let travel = ''
+  const thin = (color: string): RailBar => ({ width: 3, colors: [color] })
+  const wide = (...fill: string[]): RailBar => ({ width: 14, colors: fill })
   const fill = (until: number, key: string) => {
-    if (until > cursor) out.push({ key: `fill-${key}`, f: until - cursor, text: travel, bars: [{ width: 3, color: colors.ink }] })
+    if (until > cursor) out.push({ key: `fill-${key}`, f: until - cursor, text: travel, bar: thin(colors.ink), solid: false })
     cursor = Math.max(cursor, until)
     travel = ''
   }
@@ -173,29 +181,38 @@ export function buildRail(items: readonly Item[], colors: RailColors): RailSegme
     if (item.kind === 'move') travel = item.label
     else if (item.kind === 'gap') {
       fill(clock(item.start), item.key)
-      out.push({ key: item.key, f: Math.max(1, clock(item.end) - clock(item.start)), text: `${hhmm(item.start)} Free time`, bars: [{ width: 14, color: colors.draft }] })
+      out.push({ key: item.key, f: Math.max(1, clock(item.end) - clock(item.start)), text: `${hhmm(item.start)} Free time`, bar: wide(colors.draft), solid: true })
       cursor = Math.max(cursor, clock(item.end))
     } else if (item.kind === 'stop' && item.status !== 'removed') {
       fill(clock(item.stop.start), item.key)
       out.push({
         key: item.key, f: Math.max(1, clock(item.stop.end) - clock(item.stop.start)), text: `${hhmm(item.stop.start)} ${item.label}`,
-        stopId: item.stop.id, bars: [{ width: 14, color: categoryOf(item.candidate?.tags).pin }],
+        stopId: item.stop.id, bar: wide(categoryOf(item.candidate?.tags).pin), solid: true,
       })
       cursor = Math.max(cursor, clock(item.stop.end))
     } else if (item.kind === 'branch') {
       fill(clock(item.time), item.key)
       out.push({
         key: item.key, f: Math.max(1, clock(item.end) - clock(item.time)), text: `${hhmm(item.time)} ${item.lanes.map((lane) => lane.who).join(' / ')}`,
-        stopId: item.lanes[0]?.stops[0]?.stop.id, bars: item.lanes.map((lane) => ({ width: 6, color: lane.color })),
+        stopId: item.lanes[0]?.stops[0]?.stop.id, bar: wide(...(item.lanes.length ? item.lanes.map((lane) => lane.color) : [colors.ink])), solid: true,
       })
       cursor = Math.max(cursor, clock(item.end))
     } else if (item.kind === 'anchor' && item.stop) {
       fill(clock(item.stop.start), item.key)
-      out.push({ key: item.key, f: Math.max(1, clock(item.stop.end) - clock(item.stop.start)), text: `${hhmm(item.stop.start)} ${item.label}`, stopId: item.stop.id, bars: [{ width: 3, color: colors.ink }] })
+      out.push({ key: item.key, f: Math.max(1, clock(item.stop.end) - clock(item.stop.start)), text: `${hhmm(item.stop.start)} ${item.label}`, stopId: item.stop.id, bar: thin(colors.ink), solid: false })
       cursor = Math.max(cursor, clock(item.stop.end))
     }
   }
-  return out
+  const joined = (a?: Draft, b?: Draft) => !!a?.solid && !!b?.solid
+  return out.map((entry, index) => {
+    const before = out[index - 1]
+    return {
+      ...entry,
+      capTop: !joined(before, entry),
+      capBottom: !joined(entry, out[index + 1]),
+      seam: joined(before, entry) && before.bar.colors.join() === entry.bar.colors.join(),
+    }
+  })
 }
 
 /** Segment at fraction `f` (0–1) of the rail. */
