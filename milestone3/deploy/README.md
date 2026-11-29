@@ -2,6 +2,36 @@
 
 One long-running host runs the HTTP API, Discord sign-in, the Discord bot, the trip link pages, the `/.well-known/` files and the job worker. SQLite lives on a persistent disk. A single container is enough; do not run two copies against one database file.
 
+## Deploy on Fly.io
+
+`fly.toml` in `milestone3/` describes one always-on machine in Tokyo (`nrt`, the closest Fly region to Taiwan) built from `deploy/Dockerfile`, with SQLite on a 1 GB volume and a `/health` check. The machine never sleeps, because the Discord bot keeps a gateway connection and the job queue runs in the same process. Keep it at one machine: two machines cannot share one SQLite file.
+
+1. Install flyctl and sign in (opens the browser):
+   ```sh
+   curl -L https://fly.io/install.sh | sh
+   ~/.fly/bin/flyctl auth login
+   ```
+2. From `milestone3/`, create the app and its volume. If `waymark-trips` is taken, choose another name and change `app` and `WAYMARK_PUBLIC_URL` in `fly.toml` to match.
+   ```sh
+   fly apps create waymark-trips
+   fly volumes create waymark_data --region nrt --size 1
+   ```
+3. Store the keys as Fly secrets instead of putting them in `fly.toml` (Git tracks it). Send only the server variables you filled in. This reads them from `.env`, skips empty lines and the `EXPO_PUBLIC_*` app variables, and leaves out the settings `fly.toml` already sets:
+   ```sh
+   grep -E '^[A-Z_]+=.+' .env | grep -vE '^(EXPO_PUBLIC_|WAYMARK_(PUBLIC_URL|HOST|PORT|DB_PATH|DEV_SESSIONS|WEB_DIR)=)' | fly secrets import
+   ```
+4. Deploy, then check it from outside:
+   ```sh
+   fly deploy
+   curl https://waymark-trips.fly.dev/health
+   curl https://waymark-trips.fly.dev/api/v1/capabilities
+   ```
+   Open `https://waymark-trips.fly.dev` in a browser for the web app.
+5. Discord: in the developer portal, register `https://waymark-trips.fly.dev/api/v1/auth/discord/callback` as the OAuth redirect, then add `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `DISCORD_BOT_TOKEN` with `fly secrets set NAME=value …` (each `secrets set` restarts the machine).
+6. Phone builds: set `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_WAYMARK_URL` to `https://waymark-trips.fly.dev` in the EAS environment, and `APPLE_TEAM_ID` / `WAYMARK_ANDROID_SHA256_FINGERPRINTS` as Fly secrets so trip links open the app.
+
+Useful later: `fly logs` (the startup lines say which features are on and which variables are missing), `fly ssh console` (a shell in the machine; the database is `/data/waymark.sqlite`), `fly volumes snapshots list waymark_data` (Fly keeps daily volume snapshots). `fly deploy` rebuilds the image remotely, so no local Docker is needed.
+
 ## Build and run
 
 ```sh

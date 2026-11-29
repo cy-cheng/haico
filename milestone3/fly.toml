@@ -1,0 +1,45 @@
+# Fly.io config for the Waymark server: one always-on machine that serves the API, the web app, the trip link pages,
+# the job worker and the Discord bot, with SQLite on a volume. Deploy from this directory (milestone3): see deploy/README.md.
+# `app` must be unique on Fly; change it (and WAYMARK_PUBLIC_URL below) if the name is taken.
+app = "waymark-trips"
+# Tokyo is the closest Fly region to Taiwan. Pick another with `fly platform regions` if most users are elsewhere.
+primary_region = "nrt"
+
+[build]
+  dockerfile = "deploy/Dockerfile"
+
+[env]
+  # The public https origin: Discord links, the OAuth redirect and calendar links are built from it. Keep it equal to
+  # https://<app>.fly.dev, or to your own domain once it points here (`fly certs add`).
+  WAYMARK_PUBLIC_URL = "https://waymark-trips.fly.dev"
+  WAYMARK_HOST = "0.0.0.0"
+  WAYMARK_PORT = "8080"
+  WAYMARK_DB_PATH = "/data/waymark.sqlite"
+  WAYMARK_DEV_SESSIONS = "0"
+  WAYMARK_WEB_DIR = "/app/web"
+
+# SQLite lives here. One volume means one machine: never scale this app above one machine, two copies on one database
+# file would corrupt it (`fly scale count 1`).
+[mounts]
+  source = "waymark_data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # The Discord bot keeps a gateway connection open and the job queue runs in-process, so the machine must not sleep.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
