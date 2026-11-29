@@ -26,9 +26,13 @@ export function validInstant(value: unknown): value is string {
   return typeof value === 'string' && isoWithOffset.test(value) && Number.isFinite(Date.parse(value))
 }
 
+// The longest trip the server accepts (create_trip and update_trip refuse more). Planning covers every day of the trip, so it has the same limit.
+export const maxTripDays = 90
+
+// Every date of a trip, first to last. At most `maxTripDays` of them: a longer span is cut there rather than looping without end.
 export function tripDates(first: string, last: string): string[] {
   const dates: string[] = []
-  for (let time = Date.parse(first + 'T00:00:00Z'); time <= Date.parse(last + 'T00:00:00Z') && dates.length < 31; time += 86_400_000) {
+  for (let time = Date.parse(first + 'T00:00:00Z'); time <= Date.parse(last + 'T00:00:00Z') && dates.length < maxTripDays; time += 86_400_000) {
     dates.push(new Date(time).toISOString().slice(0, 10))
   }
   return dates

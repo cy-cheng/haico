@@ -3,8 +3,9 @@ import { View } from 'react-native'
 import { createApiClient, serverOrigin, type Destination, type WaymarkClient } from '../platform/api'
 import { Button, Copy, ErrorText, Input, Meta, Page, Panel, Title, common } from './primitives'
 
-export function ConnectPreview({ onConnect, onClose, address: initialAddress }: {
-  onConnect(client: WaymarkClient, origin: string): void; onClose(): void; address: string;
+export function ConnectPreview({ onConnect, onClose, address: initialAddress, backLabel = 'Back to preview' }: {
+  onConnect(client: WaymarkClient, origin: string): void; onClose(): void; address: string
+  /** Where "back" goes: "Back to preview" from the offline demo, "Back to sign in" from the sign-in page. */ backLabel?: string
 }) {
   const [address, setAddress] = useState(initialAddress)
   const [token, setToken] = useState('')
@@ -29,7 +30,7 @@ export function ConnectPreview({ onConnect, onClose, address: initialAddress }: 
   }
 
   return <Page>
-    <Button label="Back to preview" icon="chevronLeft" onPress={onClose} kind="quiet" style={{ alignSelf: 'flex-start' }} />
+    <Button label={backLabel} icon="chevronLeft" onPress={onClose} kind="quiet" style={{ alignSelf: 'flex-start' }} />
     <Title>Connect to a test server</Title>
     <Copy muted>Use a session issued by your Waymark test server. The token stays in memory for this connection and is not saved on the device.</Copy>
     <Panel>

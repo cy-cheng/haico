@@ -14,6 +14,7 @@ import { getAccepted, memberTrip, TripError } from '../review/service.js'
 import { readModes, type RouteService } from '../routes/service.js'
 import { verifyCalendarLink } from '../trip/calendar-link.js'
 import { readTrip } from '../db/index.js'
+import type { FactsLookup } from '../planner/facts.js'
 import { readNewTrip } from '../trip/lifecycle.js'
 import { createReadGuard } from '../trip/read-guard.js'
 import { createTripService, type LocalTripPort } from '../trip/service.js'
@@ -40,6 +41,8 @@ export type ServerDeps = {
   queue?: JobQueue
   // Serves GET /trips/{t}/routes and lets plan/manual accept choose_route. Without it both stay unavailable.
   routes?: RouteService
+  // Opening hours for manual changes (proposal warnings). Without it they get no hours check. Index.ts passes the Places adapter.
+  facts?: (tripId: string) => FactsLookup | undefined
   // Place search and message ingestion. Without it the places route answers 422 UNSUPPORTED_COMMAND.
   memory?: MemoryService
   // What only start-up knows (a transcription adapter, a running Discord gateway) for GET /api/v1/capabilities.
@@ -108,7 +111,7 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   const queue = deps.queue ?? new JobQueue(db, { now })
   const channelAccess = deps.channelAccess ?? (config.devSessions ? allowAnyChannel
     : config.discord.botToken ? discordChannelAccess(config.discord.botToken, http) : channelCheckUnavailable)
-  const trips: WaymarkServer['trips'] = Object.assign(createTripService({ db, queue, channelAccess, now }), deps.memory?.port)
+  const trips: WaymarkServer['trips'] = Object.assign(createTripService({ db, queue, channelAccess, now, facts: deps.facts }), deps.memory?.port)
   const runHooks: RunHooks = { before: new Set(), after: new Set() }
   const runCommand = trips.run
   trips.run = (async (actor: Actor, tripId: string, command: { kind: string }, ...rest: unknown[]) => {
@@ -384,6 +387,14 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     const result = await trips.run(who, req.params.id, command as never, key)
     return 'jobId' in result ? reply.code(202).send(result) : result
   })
+  // Version history: who accepted what and when, newest first, and one version in full. Members only, like the rest of the trip.
+  app.get<{ Params: { id: string } }>(api + '/trips/:id/versions', async req =>
+    guardedRead(req, req.params.id, () => trips.versions(actor(req), req.params.id)))
+  app.get<{ Params: { id: string; version: string } }>(api + '/trips/:id/versions/:version', async req =>
+    guardedRead(req, req.params.id, () => {
+      if (!/^[1-9]\d{0,8}$/.test(req.params.version)) throw new TripError(422, 'INVALID_INPUT', 'Choose an accepted version.')
+      return trips.acceptedVersion(actor(req), req.params.id, Number(req.params.version))
+    }))
   app.get<{ Params: { id: string }; Querystring: { version?: string } }>(api + '/trips/:id/calendar.ics', async (req, reply) => {
     const view = memberTrip(db, req.params.id, memberId(req))
     await mustRead(req, req.params.id)

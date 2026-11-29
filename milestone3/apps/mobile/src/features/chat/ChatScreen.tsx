@@ -54,11 +54,13 @@ export function ChatHeader({ channel, note, live = true, onMemory }: { channel: 
 }
 
 export function ChatScreen({
-  view, context, busy, conversation, clarify, working, statuses = {}, draft = '', onDraftTaken, planning = true, offline = false,
+  view, context, busy, conversation, clarify, working, statuses = {}, draft = '', onDraftTaken, planning = true, offline = false, readOnly,
   date, refreshing = false, onRefresh, onQuick, onDayPick, onSend, onPick, onPoll, onDecide, onReview, onResetContext, onMemory,
 }: {
   view: TripView; context: ChatContext | null; busy: boolean; conversation: ChatEntry[]; clarify: Clarification | null
   working: ChatWorking | null; planning?: boolean; offline?: boolean
+  /** Why nothing can be sent right now (the trip is a saved copy): the composer is disabled and says so. */
+  readOnly?: string
   /** The day selected on Trip: the quick buttons are about it. */
   date: string
   /** Pull to refresh re-reads the trip. */
@@ -109,7 +111,7 @@ export function ChatScreen({
 
   function submit() {
     const text = message.trim()
-    if (!text || busy) return
+    if (!text || busy || readOnly) return
     setMessage('')
     onSend(text)
   }
@@ -195,11 +197,15 @@ export function ChatScreen({
     </View>}
     {planning && (wide
       ? <View style={{ borderTopWidth: 1, borderColor: p.line, backgroundColor: p.bg }}>
-        <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder={clarify ? 'Reply to AI' : 'Message AI'} style={{ ...column, borderTopWidth: 0, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 20 }}
-          accessibilityLabel={clarify ? 'Reply to AI' : 'Message AI'} sendDisabled={busy || !message.trim()} />
+        {!!readOnly && <Text accessibilityRole="alert" style={[font('body', 500), { ...column, paddingHorizontal: 20, paddingTop: 10, fontSize: 13, color: p.soft }]}>{readOnly}</Text>}
+        <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder={readOnly ? 'Offline' : clarify ? 'Reply to AI' : 'Message AI'} style={{ ...column, borderTopWidth: 0, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 20 }}
+          accessibilityLabel={clarify ? 'Reply to AI' : 'Message AI'} disabled={!!readOnly} sendDisabled={busy || !!readOnly || !message.trim()} />
       </View>
-      : <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder={clarify ? 'Reply to AI' : 'Message AI'}
-        accessibilityLabel={clarify ? 'Reply to AI' : 'Message AI'} sendDisabled={busy || !message.trim()} />)}
+      : <>
+        {!!readOnly && <Text accessibilityRole="alert" style={[font('body', 500), { paddingHorizontal: 16, paddingTop: 8, fontSize: 13, color: p.soft, backgroundColor: p.bg }]}>{readOnly}</Text>}
+        <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder={readOnly ? 'Offline' : clarify ? 'Reply to AI' : 'Message AI'}
+          accessibilityLabel={clarify ? 'Reply to AI' : 'Message AI'} disabled={!!readOnly} sendDisabled={busy || !!readOnly || !message.trim()} />
+      </>)}
   </KeyboardAvoidingView>
 }
 

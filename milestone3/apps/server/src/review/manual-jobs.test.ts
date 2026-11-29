@@ -64,7 +64,7 @@ test('a replacement compares its final schedule with the accepted itinerary and 
   assert.match(changes, /Remove Chiang Kai-shek Memorial Hall/)
   assert.match(changes, /Add Bopiliao Historic Block/)
   assert.match(changes, /Change Longshan Temple/)
-  assert.doesNotMatch(changes, /Departure/)
+  assert.doesNotMatch(changes, /departure/)
   const view = (await api.get('')).json<TripView>()
   assert.deepEqual(view.accepted, original.accepted)
   assert.equal(view.memory.revision, original.memory.revision)
@@ -155,7 +155,7 @@ test('the command boundary validates nested manual inputs before recording a job
     assert.equal(result.statusCode, 422, result.body)
     assert.equal(result.json().error.code, 'INVALID_INPUT')
   }
-  for (const request of [{ kind: 'draft' }, { kind: 'manual', changes: [{ kind: 'split' }] }]) {
+  for (const request of [{ kind: 'draft' }, { kind: 'manual', changes: [{ kind: 'swap_days' }] }]) {
     const result = await api.post({ ...valid, request }, 'unsupported')
     assert.equal(result.statusCode, 422)
     assert.equal(result.json().error.code, 'UNSUPPORTED_COMMAND')

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Animated, BackHandler, Image, Modal, Platform, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native'
+import { Animated, BackHandler, Image, Linking, Modal, Platform, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native'
 import type { Candidate, MemoryEdit, Place, Reaction, Source, TripView } from '@waymark/contracts'
 import {
   Button, Chip, CategoryChip, Copy, ErrorText, Heading, Icon, IconButton, Input, Meta, Mono, Panel, SearchPill, TextLink, Title,
@@ -15,6 +15,7 @@ import { useConfirm } from '../../ui/confirm'
 import type { PressState } from '../../ui/hover'
 import Svg, { Path } from 'react-native-svg'
 import { draftOf, hhmm, nextSlot } from '../trip/model'
+import { appleMapsUrl, googleDirectionsUrl, googleMapsUrl, isAppleMapsUrl } from '../../platform/navigate'
 import { AddPlaceSheet } from './AddPlaceSheet'
 import { ExcludedList } from './ExcludedList'
 import { emptyPlaces, excludedPlaces, removePrompt } from './excluded'
@@ -482,6 +483,9 @@ export function PlaceScreen({
   const booked = new Set(visits.map((visit) => visit.date))
   const ownVote = candidate.votes.find((vote) => vote.memberId === actor)?.value
   const venue = candidate.place
+  const directions = venue ? googleDirectionsUrl(venue) : null
+  // Apple Maps is only offered where it is the system's own maps app.
+  const apple = venue && Platform.OS === 'ios' ? appleMapsUrl(venue) : null
   const cat = categoryOf(candidate.tags)
   // The category chip stands for the tag that decided it; every other tag stays visible as a small neutral chip.
   const tagList = (candidate.tags ?? []).map((tag) => tag.trim()).filter(Boolean)
@@ -595,17 +599,22 @@ export function PlaceScreen({
       {sources.map(({ id, source }) => source
         ? <SourceRow key={id} source={source} view={view} onExternal={onExternal} showPostLink={!!source.sharedPost?.url && source !== original} />
         : <View key={id} style={{ paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: p.line }}><Meta>Source {id}</Meta></View>)}
-      <View style={{ paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', gap: 8, alignItems: 'flex-start', borderBottomWidth: venue || original ? 1 : 0, borderColor: p.line }}>
+      <View style={{ paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', gap: 8, alignItems: 'flex-start', borderBottomWidth: venue || original?.sharedPost ? 1 : 0, borderColor: p.line }}>
         <Icon name="pin" size={16} color={p.soft} style={{ marginTop: 2 }} />
         <Copy size={14} muted={!venue?.address} style={{ flex: 1, lineHeight: 21 }}>
           {venue?.address || (venue ? 'Address not provided.' : 'Needs a confirmed location.')}
         </Copy>
       </View>
-      {(venue || original) && <View style={{ flexDirection: 'row' }}>
-        {venue && <TextLink label="Google Maps" style={{ flex: 1, minHeight: 48 }} onPress={() => onExternal(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([venue.name, venue.address, venue.city].filter(Boolean).join(' '))}`)} />}
-        {venue && original && <View style={{ width: 1, backgroundColor: p.line }} />}
-        {original?.sharedPost && <TextLink label="Original post" accessibilityLabel={`Original ${original.sharedPost.platform} post`} style={{ flex: 1, minHeight: 48 }}
-          onPress={() => onExternal(original.sharedPost!.url)} />}
+      {venue && <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+        <TextLink label="Google Maps" accessibilityLabel={`Open ${venue.name} in Google Maps`} style={{ flex: 1, minWidth: 110, minHeight: 48 }} onPress={() => onExternal(googleMapsUrl(venue))} />
+        {!!directions && <><View style={{ width: 1, backgroundColor: p.line }} />
+          <TextLink label="Directions" accessibilityLabel={`Directions to ${venue.name} by public transport in Google Maps`} style={{ flex: 1, minWidth: 110, minHeight: 48 }} onPress={() => onExternal(directions)} /></>}
+        {!!apple && <><View style={{ width: 1, backgroundColor: p.line }} />
+          <TextLink label="Apple Maps" accessibilityLabel={`Open ${venue.name} in Apple Maps`} style={{ flex: 1, minWidth: 110, minHeight: 48 }} onPress={() => onExternal(apple)} /></>}
+      </View>}
+      {original?.sharedPost && <View style={{ flexDirection: 'row', borderTopWidth: venue ? 1 : 0, borderColor: p.line }}>
+        <TextLink label="Original post" accessibilityLabel={`Original ${original.sharedPost.platform} post`} style={{ flex: 1, minHeight: 48 }}
+          onPress={() => onExternal(original.sharedPost!.url)} />
       </View>}
     </View>
   const noteBlock = <>
@@ -808,7 +817,11 @@ function VotesSheet({ view, candidate, onClose }: { view: TripView; candidate: C
 }
 
 export async function launchSafeLink(url: string, onError: (message: string) => void) {
-  try { await openExternal(url) }
+  try {
+    // https only, with one exception: the Apple Maps link built from a place's coordinates (see platform/navigate.ts), on iOS.
+    if (Platform.OS === 'ios' && isAppleMapsUrl(url)) await Linking.openURL(url)
+    else await openExternal(url)
+  }
   catch (err) { onError(err instanceof Error ? err.message : 'Could not open this link.') }
 }
 

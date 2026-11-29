@@ -48,7 +48,11 @@ const routes = routesFactory
 const channelAccess = config.discord.botToken ? discordChannelAccess(config.discord.botToken) : undefined
 // Read on every GET /capabilities: discordBot turns true once the gateway is connected.
 const capabilities = { transcription: Boolean(memoryAdapters.transcription), discordBot: false }
-const built = buildServer(db, { config, queue, memory, routes, demoSessions: sessions, channelAccess, capabilities })
+// Opening hours for manual changes come from the same Places adapter, recorded against the trip.
+const facts = memoryAdapters.places
+  ? (tripId: string) => { const places = memoryAdapters.places!(recordProviderAttempts(db)(tripId, null)); return (placeId: string, date: string, zone: string) => places.facts(placeId, date, zone) }
+  : undefined
+const built = buildServer(db, { config, queue, memory, routes, facts, demoSessions: sessions, channelAccess, capabilities })
 const server = built.app
 server.addHook('onClose', async () => {
   await queue.stop()

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Candidate, MemoryEdit, Source, TripView } from '@waymark/contracts'
 import { TripError } from '../review/service.js'
+import { tagFromPlace } from '../places/categories.js'
 import { knownPlace } from './scope.js'
 
 function stale(view: TripView): never {
@@ -72,10 +73,17 @@ export function applyMemoryEdit(db: DatabaseSync, view: TripView, memberId: stri
       const candidate = candidateOf(view, edit.candidateId)
       const place = knownPlace(db, view, edit.placeId)
       if (!place) throw new TripError(422, 'INVALID_INPUT', 'Search for the place first, then choose one of the results.')
-      if (candidate.state === 'resolved' && candidate.place?.id === place.id) return
+      if (candidate.state === 'resolved' && candidate.place?.id === place.id) {
+        // Matching the same place again changes nothing a plan could use, but it brings the category from Google up to date for a place
+        // that was matched before categories existed.
+        if (!candidate.place.types && place.types) candidate.place = place
+        tagFromPlace(candidate, place)
+        return
+      }
       candidate.state = 'resolved'
       candidate.place = place
       candidate.choices = []
+      tagFromPlace(candidate, place)
       settleImports(view)
       planning = true
       break
@@ -112,11 +120,14 @@ export function applyMemoryEdit(db: DatabaseSync, view: TripView, memberId: stri
       if (same) {
         same.sourceIds.push(source.id)
         if (same.state === 'excluded') same.state = 'resolved'
+        tagFromPlace(same, place)
       } else {
-        view.memory.candidates.push({
+        const created: Candidate = {
           id: randomUUID(), label: place?.name ?? label, state: place ? 'resolved' : 'unresolved',
           place, choices: [], sourceIds: [source.id], votes: [],
-        })
+        }
+        tagFromPlace(created, place)
+        view.memory.candidates.push(created)
       }
       planning = true
       break

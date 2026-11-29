@@ -55,10 +55,12 @@ export function rememberPlaces(db: DatabaseSync, tripId: string, places: readonl
 
 // A place the server has itself returned for this trip (search result, grounding choice) or that a candidate already holds.
 export function knownPlace(db: DatabaseSync, view: TripView, placeId: string): Place | null {
+  const row = db.prepare('SELECT payload FROM memory_places WHERE trip_id = ? AND place_id = ?').get(view.trip.id, placeId)
+  const searched = row ? JSON.parse(String(row.payload)) as Place : null
   for (const candidate of view.memory.candidates) {
     const found = [...candidate.choices, ...(candidate.place ? [candidate.place] : [])].find(place => place.id === placeId)
-    if (found) return found
+    // A place stored before Google's types were kept has none. The latest search for it may, and that is all that is borrowed from it.
+    if (found) return found.types || !searched?.types ? found : { ...found, ...(searched.primaryType && { primaryType: searched.primaryType }), types: searched.types }
   }
-  const row = db.prepare('SELECT payload FROM memory_places WHERE trip_id = ? AND place_id = ?').get(view.trip.id, placeId)
-  return row ? JSON.parse(String(row.payload)) as Place : null
+  return searched
 }

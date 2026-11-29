@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Day, TripDetails, TripPatch, TripView } from '@waymark/contracts'
-import { archiveAccepted, storeProposal, TripError } from '../review/service.js'
+import { archiveAccepted, recordVersionMeta, storeProposal, TripError } from '../review/service.js'
 import { checkDates } from './lifecycle.js'
 import { datesBetween, daysBetween, emptyDay, shiftItinerary } from './shift.js'
 
@@ -14,7 +14,7 @@ const hasStops = (day: Day) => day.stops.length > 0 || Boolean(day.split?.branch
 //   - The same length on other dates is a move: the accepted itinerary moves with it as a new accepted version.
 //   - A new time zone keeps every wall-clock time and re-offsets it, also as a new accepted version.
 // A new version has no confirmations and closes the pending proposals (stale), like any change to the plan.
-export function applyUpdateTrip(db: DatabaseSync, view: TripView, patch: TripPatch): void {
+export function applyUpdateTrip(db: DatabaseSync, view: TripView, patch: TripPatch, memberId?: string): void {
   const before = view.trip
   const firstDate = patch.firstDate ?? before.firstDate
   const lastDate = patch.lastDate ?? before.lastDate
@@ -51,6 +51,10 @@ export function applyUpdateTrip(db: DatabaseSync, view: TripView, patch: TripPat
         itinerary: shiftItinerary(view.accepted.itinerary, { fromZone: before.timezone, toZone: timezone, days: offset }),
       }
       archiveAccepted(db, view)
+      recordVersionMeta(db, view.trip.id, view.accepted.version, { by: memberId, differences: [
+        ...(offset !== 0 ? [`The trip moved by ${offset > 0 ? '+' : ''}${offset} days to ${firstDate} – ${lastDate}; every stop moved with it`] : []),
+        ...(zoneChanged ? [`The time zone changed from ${before.timezone} to ${timezone}; the clock times stayed the same`] : []),
+      ] })
     }
     // Proposals hold times in the old dates or zone. With a new version they are out of date anyway; without one they still are.
     for (const proposal of view.pending) storeProposal(db, view.trip.id, { ...proposal, status: 'stale' })

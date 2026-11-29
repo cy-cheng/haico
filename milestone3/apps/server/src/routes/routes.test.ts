@@ -187,7 +187,7 @@ test('choose_route records the chosen option on the leg and shows it as a change
   assert.deepEqual(leg.route, options[0])
   assert.equal(leg.minutes, 21)
   assert.equal(leg.mode, 'transit')
-  assert.deepEqual(proposal.differences, ['Use walk + rail + walk (21 min) from Chiang Kai-shek Memorial Hall to Ximending · Lunch'])
+  assert.deepEqual(proposal.differences, ['Day 3 · Use walk + rail + walk (21 min) from Chiang Kai-shek Memorial Hall to Ximending · Lunch'])
   // Nothing is accepted until Apply.
   assert.deepEqual((await api.get('')).json<TripView>().accepted, view.accepted)
 })

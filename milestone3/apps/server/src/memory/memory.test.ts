@@ -9,7 +9,7 @@ import { openRouterFixtureModels, openRouterRefusal, openRouterTranscript, repla
 import { createOpenRouterModel } from '../model/openrouter.js'
 import { createWhisperTranscription } from '../model/whisper.js'
 import { createGooglePlaces } from '../places/index.js'
-import { tamsuiSearch, riversideSearch } from '../places/fixtures.js'
+import { tamsuiSearch, riversideSearch, raoheId, raoheSearch, mainStationId, stationSearch } from '../places/fixtures.js'
 import { applyMemoryEdit } from './edit.js'
 import { createMemoryService, type MemoryAdapters } from './index.js'
 import { extraction, groundPick, noMentions, summaryReply } from './fixtures.js'
@@ -455,4 +455,67 @@ test('without credentials the import commands stay unsupported', async t => {
   assert.equal(await memory.ingestMessage(tripId, message('mia', 'Tamsui')), null)
   const start = await server.app.inject({ method: 'POST', url: `/api/v1/trips/${tripId}/commands`, headers: { ...headers, 'idempotency-key': 'k3' }, payload: collect })
   assert.equal(start.statusCode, 200, 'collect itself needs no credentials')
+})
+
+test('an imported place gets its category from Google types, so the app does not show it as a generic Place', async t => {
+  const m = message('mia', 'Raohe Night Market on Friday?')
+  const ctx = setup(t, { chat: [extraction(m.source.id, 'Raohe Night Market', 'Taipei City'), groundPick(raoheId)], places: [raoheSearch] })
+  await ctx.run('mia', collect, 'collect-1')
+  await importOne(ctx, m)
+  const [candidate] = ctx.view().memory.candidates
+  assert.equal(candidate.state, 'resolved')
+  assert.deepEqual(candidate.tags, ['Food'])
+  assert.equal(candidate.place?.primaryType, 'market')
+})
+
+test('adding, matching and resolving a place set its category tag, and tags that are already there stay', async t => {
+  const ctx = setup(t, { places: [raoheSearch, stationSearch] })
+  const get = async (q: string) => (await ctx.server.app.inject({
+    url: `/api/v1/trips/${tripId}/places/search?q=${encodeURIComponent(q)}`, headers: { authorization: 'Bearer t-mia' },
+  })).json<{ id: string }[]>()
+  assert.equal((await get('Raohe Night Market'))[0].id, raoheId)
+  assert.equal((await get('Taipei Main Station'))[0].id, mainStationId)
+  const edit = (revision: number, body: object, key: string) => ctx.run('ben', { kind: 'edit_memory', memoryRevision: revision, edit: body }, key)
+
+  // add_place with a place from the search
+  let view = await edit(0, { kind: 'add_place', label: 'Raohe', placeId: raoheId }, 'add-raohe')
+  assert.deepEqual(view.memory.candidates[0].tags, ['Food'])
+  // add_place by name only, then "Match this place" (resolve) to the station: the candidate had no tags, so it gets the station's
+  view = await edit(1, { kind: 'add_place', label: 'The big station' }, 'add-name')
+  const bare = view.memory.candidates[1]
+  assert.equal(bare.state, 'unresolved')
+  assert.equal(bare.tags, undefined)
+  view = await edit(2, { kind: 'resolve', candidateId: bare.id, placeId: mainStationId }, 'resolve-station')
+  assert.deepEqual(view.memory.candidates[1].tags, ['Transit'])
+  // A candidate that already has tags (extracted earlier, or set by hand) keeps them when it is matched.
+  view = await edit(3, { kind: 'add_place', label: 'Somewhere to eat' }, 'add-eat')
+  const tagged = ctx.view()
+  tagged.memory.candidates[2].tags = ['Sights', 'Evening']
+  saveTrip(ctx.db, tagged)
+  view = await edit(4, { kind: 'resolve', candidateId: tagged.memory.candidates[2].id, placeId: raoheId }, 'resolve-raohe')
+  assert.deepEqual(view.memory.candidates[2].tags, ['Sights', 'Evening'])
+  assert.equal(view.memory.candidates[2].state, 'resolved')
+
+  // A place matched before categories existed (no tags, no types on its place) is brought up to date by matching it again from a search:
+  // no revision change, so a pending proposal stays open.
+  const old = ctx.view()
+  const first = old.memory.candidates[0]
+  delete first.tags
+  delete first.place!.types
+  delete first.place!.primaryType
+  saveTrip(ctx.db, old)
+  const revision = old.memory.revision
+  view = await edit(revision, { kind: 'resolve', candidateId: first.id, placeId: raoheId }, 'rematch')
+  assert.deepEqual(view.memory.candidates[0].tags, ['Food'])
+  assert.equal(view.memory.candidates[0].place?.primaryType, 'market')
+  assert.equal(view.memory.revision, revision)
+  // And adding a place a candidate already holds, without types, gives that candidate the category.
+  const stale = ctx.view()
+  delete stale.memory.candidates[1].tags
+  delete stale.memory.candidates[1].place!.types
+  delete stale.memory.candidates[1].place!.primaryType
+  saveTrip(ctx.db, stale)
+  view = await edit(revision, { kind: 'add_place', label: 'Another station stop', placeId: mainStationId }, 'add-station-again')
+  assert.deepEqual(view.memory.candidates[1].tags, ['Transit'])
+  assert.equal(view.memory.candidates.length, 3, 'the same place is one candidate')
 })

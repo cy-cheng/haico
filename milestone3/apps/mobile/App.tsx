@@ -9,9 +9,11 @@ import {
   type KeyValue, type LoginOutcome, type StoredSession,
 } from './src/platform/auth'
 import { resolveApiBase } from './src/platform/apiBase'
-import { accessProblem, describeFailure } from './src/platform/failure'
-import { clearLastTrip, isPastTrip, loadLastTrip, orderTrips, pickInitialTrip, saveLastTrip, tripMeta } from './src/platform/trips'
-import { featuresFor, noCapabilities, type Capabilities } from './src/platform/capabilities'
+import { accessProblem, describeFailure, isConnectionFailure } from './src/platform/failure'
+import { clearLastTrip, deviceTimeZone, initialDay, isPastTrip, loadLastTrip, orderTrips, pickInitialTrip, reviewCues, saveLastTrip, timeZoneNote, tripMeta } from './src/platform/trips'
+import { createOfflineCache, syncLabel, type OfflineCache } from './src/platform/offline'
+import { deviceCacheStorage } from './src/platform/cacheStorage'
+import { featuresFor, noCapabilities, parseCapabilities, type Capabilities } from './src/platform/capabilities'
 import { deviceStore, loginDeps } from './src/platform/native'
 import { createDemoClient } from './src/platform/demo'
 import { readDestination, readLink } from './src/platform/destination'
@@ -30,6 +32,7 @@ import { TripPicker } from './src/ui/TripPicker'
 import { useWide, wide } from './src/ui/layout'
 import { FadeIn } from './src/ui/motion'
 import { ConnectPreview, SignIn } from './src/ui/session'
+import { OfflineBanner, TimeZoneStrip } from './src/ui/status'
 import { ProposalScreen, TransportScreen, TripScreen, type Segment } from './src/features/trip/TripScreen'
 
 type Tab = 'chat' | 'map' | 'trip' | 'manage'
@@ -60,6 +63,8 @@ export type WaymarkProps = {
   onOpened?: () => void
   /** Where the last-opened trip is remembered, so the next start opens it. Left out for the offline demo and test connections. */
   store?: KeyValue
+  /** Where the last trip list and trips read from the server are kept, so a trip can be read without a connection. Left out for the offline demo and test connections. */
+  cache?: OfflineCache | null
   onResetDemo?: (scenario: PreviewScenario) => void
 }
 
@@ -86,7 +91,7 @@ function BottomInset() {
   return <View style={{ height: useSafeAreaInsets().bottom }} />
 }
 
-function TripWorkspace({ client, destination, serverUrl, preview = false, testConnection = false, onConnectPreview, onSignIn, onDisconnect, disconnectLabel, onOpened, onResetDemo, store }: WaymarkProps) {
+function TripWorkspace({ client, destination, serverUrl, preview = false, testConnection = false, onConnectPreview, onSignIn, onDisconnect, disconnectLabel, onOpened, onResetDemo, store, cache }: WaymarkProps) {
   const isWide = useWide()
   const confirm = useConfirm()
   const [tab, setTab] = useState<Tab>('chat')
@@ -130,6 +135,12 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     setDate(days[Math.max(0, Math.min(days.length - 1, index))] ?? firstDate)
   }, [view, date])
   const [refreshing, setRefreshing] = useState(false)
+  /** The server cannot be reached: what is on screen is the last copy read from it (from the device's cache, or from earlier in this session), and nothing can be changed. */
+  const [disconnected, setDisconnected] = useState(false)
+  const disconnectedRef = useRef(false)
+  disconnectedRef.current = disconnected
+  /** When the trip on screen was last read from the server (or saved on the device, for a copy opened offline). */
+  const [syncedAt, setSyncedAt] = useState<number | null>(null)
   // Trip's map/list view lives here so it survives pushing a proposal / place screen and popping back.
   const [tripMode, setTripMode] = useState<'map' | 'list'>('map')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -150,6 +161,15 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   const [chatDraft, setChatDraft] = useState('')
   const [working, setWorking] = useState<ChatWorking | null>(null)
   const connectionLabel = preview ? 'Offline demo' : testConnection ? 'Test server' : 'Connected'
+  /** Read-only: the trip is a saved copy. The offline demo never is. */
+  const readOnly = disconnected && !preview
+  const locked = busy || readOnly
+  const shownConnection = readOnly ? 'Offline · saved copy' : connectionLabel
+  const offlineNotice = 'You are offline. Changes, chat and place search wait until the connection is back.'
+  const viewRef = useRef(view)
+  viewRef.current = view
+  const dateChosenRef = useRef(dateChosen)
+  dateChosenRef.current = dateChosen
   const screen = stack.at(-1)
   const features = featuresFor({
     capabilities, offline: preview, publicUrl: publicServerUrl(serverUrl),
@@ -180,12 +200,22 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   const push = (entry: Screen) => { setFailure(null); setStack((current) => [...current, entry]) }
   const back = useCallback(() => { setFailure(null); setStack((current) => current.slice(0, -1)); setTripPicker(false) }, [])
 
-  function openTrip(snapshot: TripView, proposalId?: string) {
+  /** A fresh read from the server is on screen: remember it on the device, and note that the server answered. */
+  const remember = useCallback((snapshot: TripView) => {
+    setDisconnected(false)
+    setSyncedAt(Date.now())
+    if (cache) void cache.saveView(snapshot)
+  }, [cache])
+
+  /** `savedAt` marks a copy from the device's cache (opened without a connection): it is shown read-only until the server answers. */
+  function openTrip(snapshot: TripView, proposalId?: string, savedAt?: number) {
     ++viewSequence.current
     setTripId(snapshot.trip.id)
     setView(snapshot)
-    setDate(snapshot.trip.firstDate)
+    // Today when the trip is on (in the trip's own zone), else the first day. A day the person picks stays picked (dateChosen).
+    setDate(initialDay(snapshot.trip, Date.now()))
     setDateChosen(false)
+    if (savedAt !== undefined) { setDisconnected(true); setSyncedAt(savedAt) } else remember(snapshot)
     if (store && !preview) void saveLastTrip(store, snapshot.trip.id)
     setStack(proposalId ? [{ kind: 'proposal', id: proposalId }] : [])
     if (proposalId) setTab('trip')
@@ -201,6 +231,14 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     setStatus('')
   }
 
+  /** Who is signed in, their trips and what the server can do. The list is kept on the device for the next start without a connection. */
+  const readList = useCallback(async () => {
+    const [who, listed, abilities] = await Promise.all([client.me(), client.trips(), client.capabilities().catch(() => null)])
+    const available = orderTrips(listed, Date.now())
+    if (cache) void cache.saveList(who, available, abilities ?? undefined)
+    return { who, available, abilities: abilities ?? noCapabilities }
+  }, [client, cache])
+
   useEffect(() => {
     let live = true
     setInitial(true)
@@ -209,10 +247,27 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     setTripId('')
     /** The trip being opened, so a refusal can name it and the picker can be offered. */
     let attempted: { id: string; list: TripInfo[] } | null = null
+    /** No connection at start: the trip this launch would open, if the device has a copy of it. */
+    async function openSavedCopy(err: unknown): Promise<boolean> {
+      if (!cache || !isConnectionFailure(err) || requestedJoin) return false
+      const last = !requestedTripId && store && !preview ? await loadLastTrip(store) : null
+      const saved = await cache.load(requestedTripId || last || undefined)
+      if (!live || !saved?.view) return false
+      if (requestedTripId && saved.view.trip.id !== requestedTripId) return false
+      setMember(saved.member)
+      setCapabilities(parseCapabilities(saved.capabilities))
+      setTrips(orderTrips(saved.trips, Date.now()))
+      openTrip(saved.view, requestedProposalId, saved.viewSavedAt)
+      return true
+    }
     async function load() {
-      const [who, listed, abilities] = await Promise.all([client.me(), client.trips(), client.capabilities().catch(() => noCapabilities)])
+      let listing: Awaited<ReturnType<typeof readList>>
+      try { listing = await readList() } catch (err) {
+        if (await openSavedCopy(err)) return
+        throw err
+      }
+      const { who, available, abilities } = listing
       if (!live) return
-      const available = orderTrips(listed, Date.now())
       setMember(who)
       setCapabilities(abilities)
       setTrips(available)
@@ -254,14 +309,23 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     })
       .finally(() => { if (live) setInitial(false) })
     return () => { live = false }
-  }, [client, requestedTripId, requestedProposalId, requestedJoin, requestedJoinKey, requestedChannel, requestedGuild, preview, boot, store])
+  }, [client, requestedTripId, requestedProposalId, requestedJoin, requestedJoinKey, requestedChannel, requestedGuild, preview, boot, store, cache, readList])
 
   const refresh = useCallback(async (id: string) => {
     const generation = ++viewSequence.current
     const next = await client.view(id)
-    if (active.current && viewSequence.current === generation) setView(next)
+    if (active.current) {
+      // The server answered. After a spell offline the list, the person and the server's abilities may be the saved ones: read them again.
+      if (disconnectedRef.current) void readList().then(({ who, available, abilities }) => {
+        if (!active.current) return
+        setMember(who)
+        setTrips(available)
+        setCapabilities(abilities)
+      }, () => undefined)
+      if (viewSequence.current === generation) { setView(next); remember(next) } else setDisconnected(false)
+    }
     return next
-  }, [client])
+  }, [client, remember, readList])
 
   useEffect(() => {
     if (!tripId || preview) return
@@ -269,7 +333,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     const reload = () => {
       if (!live || doingWork.current || AppState.currentState === 'background') return
       void refresh(tripId).catch((err) => {
-        if (live && err instanceof RequestError && (err.status === 401 || err.status === 403 || err.status === 404)) {
+        if (live && isConnectionFailure(err)) setDisconnected(true)
+        else if (live && err instanceof RequestError && (err.status === 401 || err.status === 403 || err.status === 404)) {
           ++viewSequence.current
           setView(null)
           const message = err.status === 401 ? err.message : accessProblem(err, tripsRef.current.find((entry) => entry.id === tripId))
@@ -277,7 +342,13 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         }
       })
     }
-    const state = AppState.addEventListener('change', (next) => { if (next === 'active') reload() })
+    const state = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') return
+      reload()
+      // Back after a night in the background: a trip opened without a chosen day moves on to today.
+      const open = viewRef.current
+      if (open && !dateChosenRef.current) setDate(initialDay(open.trip, Date.now()))
+    })
     const interval = setInterval(reload, 8_000)
     return () => { live = false; state.remove(); clearInterval(interval) }
   }, [tripId, preview, refresh])
@@ -288,7 +359,13 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     setProposal(null)
     function load() {
       void client.proposal(tripId, shownProposalId).then((next) => { if (live) loadedProposal(next) })
-        .catch((err) => { if (live) setFailure({ message: messageOf(err), retry: load }) })
+        .catch((err) => {
+          if (!live) return
+          // Without a connection a waiting proposal is still in the saved trip.
+          const saved = isConnectionFailure(err) ? viewRef.current?.pending.find((entry) => entry.id === shownProposalId) : undefined
+          if (saved) { setDisconnected(true); loadedProposal(saved); return }
+          setFailure({ message: messageOf(err), retry: load })
+        })
     }
     load()
     return () => { live = false }
@@ -306,6 +383,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
 
   /** Creates the trip for the open form, then opens it on Manage. A refusal is thrown back to the form, which explains it. */
   async function createTrip(input: NewTrip, key: string) {
+    if (readOnly) throw new Error(offlineNotice)
     const info = await client.create(input, key)
     const snapshot = await client.view(info.id)
     if (!active.current) return
@@ -342,6 +420,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           await refresh(tripId).catch(() => undefined)
           if (shownProposalId) await client.proposal(tripId, shownProposalId).then(loadedProposal).catch(() => undefined)
         }
+        if (isConnectionFailure(err)) setDisconnected(true)
         const described = describeFailure(err)
         setFailure({ message: described.message, hint: described.hint, retry: retryable && described.retryable ? () => void task(operation, label, retryable, keepView) : undefined })
       }
@@ -352,12 +431,21 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     }
   }
 
+  /** Changes are paused while the trip is a saved copy: say so instead of sending a request that cannot arrive. */
+  function offlineBlock(): boolean {
+    if (!readOnly) return false
+    setFailure({ message: offlineNotice })
+    return true
+  }
+
   function command(cmd: SyncCommand, onDone?: (next: TripView) => Promise<void>) {
+    if (offlineBlock()) return Promise.resolve(false)
     const key = actionKey()
     return task(async () => {
       const next = await client.command(tripId, cmd, key)
       if (!active.current) return
       setView(next)
+      remember(next)
       await onDone?.(next)
     }, cmd.kind === 'decide' ? 'Saving your decision…' : 'Saving…')
   }
@@ -379,6 +467,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   }
 
   function work(cmd: AsyncCommand, target?: ChatTarget): Promise<boolean> {
+    if (offlineBlock()) return Promise.resolve(false)
     const key = actionKey()
     let jobId: string | null = null
     const draft = cmd.kind === 'plan' && cmd.request.kind === 'draft'
@@ -477,7 +566,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
 
   /** A typed message: answers an open question, drafts the whole trip ("Plan our 3 days", C1) or revises the accepted plan. */
   function sendChat(instruction: string, state: { context?: PlanContext; editing: string; clarify: Clarification | null } = { context: context?.data, editing, clarify }) {
-    if (!view) return
+    if (!view || offlineBlock()) return
     if (doingWork.current) { setChatDraft(instruction); return }
     const accepted = view.accepted
     const days = dateRange(view.trip.firstDate, view.trip.lastDate)
@@ -601,7 +690,10 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       await refresh(tripId)
     } catch (err) {
       if (!active.current) return
-      if (err instanceof RequestError && (err.status === 401 || err.status === 403 || err.status === 404)) {
+      if (isConnectionFailure(err)) {
+        // The offline banner says so (and offers Try again); the copy on screen stays.
+        setDisconnected(true)
+      } else if (err instanceof RequestError && (err.status === 401 || err.status === 403 || err.status === 404)) {
         setView(null)
         setFailure({ message: err.status === 401 ? err.message : accessProblem(err, trips.find((entry) => entry.id === tripId)), retry: () => setBoot((value) => value + 1) })
       } else {
@@ -625,7 +717,9 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       setTrips(orderTrips(listed, Date.now()))
       setPickerList({ loading: false, error: '' })
     }, (err) => {
-      if (active.current) setPickerList({ loading: false, error: `${describeFailure(err).message} Showing the trips from when you opened Waymark.` })
+      if (!active.current) return
+      if (isConnectionFailure(err)) setDisconnected(true)
+      setPickerList({ loading: false, error: isConnectionFailure(err) ? 'You are offline. Showing the trips from when you were last connected.' : `${describeFailure(err).message} Showing the trips from when you opened Waymark.` })
     })
   }
 
@@ -636,6 +730,9 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       try {
         openTrip(await client.view(id))
       } catch (err) {
+        // No connection: a trip with a copy on the device still opens, read-only.
+        const saved = isConnectionFailure(err) && cache ? await cache.loadView(id) : null
+        if (saved) { openTrip(saved.view, undefined, saved.savedAt); return }
         // Say which trip failed: the person chose it from a list, so "this trip" would not tell them.
         if (err instanceof RequestError && (err.status === 403 || err.status === 404)) {
           throw new RequestError(err.status, { code: err.detail.code, message: accessProblem(err, trips.find((entry) => entry.id === id)) })
@@ -649,7 +746,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   const exit = onDisconnect ? async () => {
     const signedIn = disconnectLabel === 'Sign out'
     const confirmed = await confirm(signedIn
-      ? { title: 'Sign out of Waymark?', message: 'Your trips stay as they are. You will need to sign in with Discord again to open them.', confirmLabel: 'Sign out' }
+      ? { title: 'Sign out of Waymark?', message: 'Your trips stay as they are. You will need to sign in with Discord again to open them, and the copies kept on this device for reading offline are removed.', confirmLabel: 'Sign out' }
       : { title: 'Disconnect the test session?', message: 'The pasted token is forgotten and Waymark goes back to where it started.', confirmLabel: 'Disconnect' })
     if (confirmed && active.current) onDisconnect()
   } : undefined
@@ -681,7 +778,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
 
   function renderScreen(snapshot: TripView, actor: string) {
     const accepted = snapshot.accepted
-    if (screen?.kind === 'memory') return <MemoryScreen view={snapshot} busy={busy} onPlace={showPlace} onRetry={features.reanalyze ? (sourceId) => work({ kind: 'retry_import', sourceId }) : undefined} onExternal={secureExternal}
+    if (screen?.kind === 'memory') return <MemoryScreen view={snapshot} busy={locked} onPlace={showPlace} onRetry={features.reanalyze ? (sourceId) => work({ kind: 'retry_import', sourceId }) : undefined} onExternal={secureExternal}
       onResolve={features.placeLookup ? (candidateId, placeId) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'resolve', candidateId, placeId } }) : undefined}
       onSearch={(query) => client.search(tripId, query)}
       onEditNote={(summaryId, noteId, text) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'edit_note', summaryId, noteId, text } })}
@@ -691,7 +788,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'exclude', candidateId: id },
     }, onDone)
     const placeDetails = (entry: TripView['memory']['candidates'][number], sheet?: { onCollapse(): void; onClose(): void }) => <PlaceScreen key={entry.id} view={snapshot}
-      candidate={entry} actor={actor} busy={busy} resolveAvailable={features.placeLookup} onEdit={(edit) => void command({
+      candidate={entry} actor={actor} busy={locked} resolveAvailable={features.placeLookup} onEdit={(edit) => void command({
         kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit,
       })} onPlan={(slot) => plan({ kind: 'manual', changes: [{ kind: 'add_stop', candidateId: entry.id, ...slot }] })}
       onSearch={(query) => client.search(tripId, query)} onExternal={secureExternal} {...sheet}
@@ -719,7 +816,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           setStack((current) => current.filter((entry) => !(entry.kind === 'proposal' && entry.id === screen.id)))
         }
       })
-      return <ProposalScreen key={proposal.id} proposal={proposal} view={snapshot} busy={busy} onPlace={showPlace}
+      return <ProposalScreen key={proposal.id} proposal={proposal} view={snapshot} busy={locked} onPlace={showPlace}
         onApply={() => decide('apply')} onReject={() => decide('reject')} onEdit={features.planning ? () => {
           selectTab('chat')
           setContext(null)
@@ -729,17 +826,17 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         } : undefined} />
     }
     if (screen?.kind === 'transport') return <TransportScreen key={`${screen.segment.from}/${screen.segment.to}`} segment={screen.segment}
-      busy={busy} onLoad={loadRoutes} onUse={(option) => plan({ kind: 'manual', changes: [{
+      busy={locked} onLoad={loadRoutes} onUse={(option) => plan({ kind: 'manual', changes: [{
         kind: 'choose_route', fromStopId: screen.segment.from, toStopId: screen.segment.to, optionId: option.id,
       }] })} onBack={back} onExternal={secureExternal} />
-    if (tab === 'map') return <MapScreen view={snapshot} busy={busy} onPlace={showPlace} onAsk={features.planning ? (text) => askFrom(date, 'Map', text) : undefined}
+    if (tab === 'map') return <MapScreen view={snapshot} busy={locked} onPlace={showPlace} onAsk={features.planning ? (text) => askFrom(date, 'Map', text) : undefined}
       onRemove={(id) => excludePlace(id)} selection={mapSelection} onSelection={setMapSelection}
       onEdit={(edit) => command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit })} onSearch={(query) => client.search(tripId, query)} placeSearch={features.placeLookup}
       renderDetails={(id, sheet) => {
         const entry = snapshot.memory.candidates.find((candidate) => candidate.id === id)
         return entry ? placeDetails(entry, sheet) : null
       }} />
-    if (tab === 'trip') return <TripScreen view={snapshot} date={date} onDate={(day) => { setDate(day); setDateChosen(true) }} mode={tripMode} onMode={setTripMode} actor={actor} busy={busy} onPlace={showPlace}
+    if (tab === 'trip') return <TripScreen view={snapshot} date={date} onDate={(day) => { setDate(day); setDateChosen(true) }} mode={tripMode} onMode={setTripMode} actor={actor} busy={locked} onPlace={showPlace}
       onTransport={features.routes ? (value) => push({ kind: 'transport', segment: value }) : undefined} onAsk={features.planning ? (value, text, window) => askFrom(value, 'Trip', text, window) : undefined} onProposal={showProposal}
       onConfirm={() => { if (accepted) void command({ kind: accepted.confirmedBy.includes(actor) ? 'unconfirm' : 'confirm', planVersion: accepted.version }) }}
       // Inline Apply / Keep original on the Trip bar (#6): stay on Trip, on this day.
@@ -748,16 +845,17 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       })}
       // Edit mode (T5): the day's edits as one manual plan; the preview opens when it is ready.
       onManual={(changes) => plan({ kind: 'manual', changes })} onMap={() => selectTab('map')} onRefresh={reloadTrip} />
-    if (tab === 'manage') return <ManageScreen view={snapshot} actor={actor} busy={busy} preview={preview} onMemory={() => push({ kind: 'memory' })}
+    if (tab === 'manage') return <ManageScreen view={snapshot} actor={actor} busy={locked} preview={preview} onMemory={() => push({ kind: 'memory' })}
       onPause={() => void command({ kind: 'pause' })} onResume={() => void command({ kind: 'collect', scope: { mode: 'from_now' } })}
       onCollect={(scope) => void command({ kind: 'collect', scope })} onRefresh={reloadTrip}
       // The edit form shows a refusal (e.g. TRIP_DAYS_IN_USE) itself, so this calls the client directly and lets errors through.
       onUpdateTrip={async (patch) => {
+        if (readOnly) throw new Error(offlineNotice)
         const next = await client.command(tripId, { kind: 'update_trip', ...patch }, actionKey())
-        if (active.current) setView(next)
+        if (active.current) { setView(next); remember(next) }
       }}
       onConnect={onConnectPreview} onSignIn={onSignIn} onExit={exit} exitLabel={disconnectLabel} onResetDemo={onResetDemo}
-      connection={connectionLabel}
+      connection={shownConnection}
       onSwitchTrip={trips.length > 1 || !preview ? openPicker : undefined}
       onShare={features.invite ? () => void task(async () => {
         const invitation = `${publicServerUrl(serverUrl)}/trips/${encodeURIComponent(tripId)}?join=1`
@@ -767,7 +865,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       onExport={() => {
         if (accepted) void task(async () => shareCalendar(await client.calendar(tripId, accepted.version), `waymark-v${accepted.version}.ics`), 'Preparing calendar…')
       }} />
-    return <ChatScreen offline={preview} planning={features.planning} context={context} view={snapshot} busy={busy} conversation={chat} clarify={clarify}
+    return <ChatScreen offline={preview} readOnly={readOnly ? 'You are offline. Chat needs a connection.' : undefined} planning={features.planning} context={context} view={snapshot} busy={locked} conversation={chat} clarify={clarify}
       date={date} refreshing={refreshing} onRefresh={() => void reloadTrip()} onQuick={quick} onDayPick={pickDay}
       working={working} statuses={statuses} draft={chatDraft} onDraftTaken={() => setChatDraft('')} onSend={(text) => sendChat(text)} onPick={pickChoice} onPoll={pickPoll}
       onDecide={decideInChat} onReview={showProposal} onResetContext={() => setContext(null)} onMemory={() => push({ kind: 'memory' })} />
@@ -788,12 +886,20 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   // Trip memory lays its two columns out in a wider 1100px block, so its header follows that width to stay aligned.
   const contentRail = !isWide ? common.rail : screen?.kind === 'memory' ? { ...wideContentRail, maxWidth: 1100, paddingHorizontal: 16 } : wideContentRail
   const banner = isWide ? wideBanner : [common.rail, { paddingHorizontal: 16 }]
+  // The Trip tab asks for attention: a count of changes waiting for review, and a dot while the plan still needs this person's confirmation.
+  const cues = view && member ? reviewCues(view, member.id, Date.now()) : { pending: 0, confirm: false }
+  const navTabs = tabs.map((item): TabItem<Tab> => item.id !== 'trip' ? item : {
+    ...item, badge: cues.pending, dot: cues.confirm,
+    attention: [cues.pending ? `${cues.pending} ${cues.pending === 1 ? 'change' : 'changes'} waiting for review` : '', cues.confirm ? 'needs your confirmation' : ''].filter(Boolean).join(', '),
+  })
+  const zoneNote = view ? timeZoneNote(view.trip, deviceTimeZone(), Date.now()) : null
   return <View style={{ flex: 1, flexDirection: isWide ? 'row' : 'column' }}>
-    {isWide && view ? <Sidebar tabs={tabs} active={tab} onSelect={selectTab}
+    {isWide && view ? <Sidebar tabs={navTabs} active={tab} onSelect={selectTab} timeNote={zoneNote}
       tripName={view.trip.name} tripDates={`${formatDate(view.trip.firstDate)} – ${formatDate(view.trip.lastDate)}`}
       tripMeta={tripMeta(trips.find((entry) => entry.id === view.trip.id) ?? view.trip)} past={isPastTrip(view.trip, Date.now())}
       onSwitchTrip={trips.length > 1 || !preview ? openPicker : undefined}
-      connection={connectionLabel} offline={preview} onExit={exit} exitLabel={disconnectLabel} /> : null}
+      connection={shownConnection} offline={preview || readOnly} onExit={exit} exitLabel={disconnectLabel}
+      updated={!preview && syncedAt ? syncLabel(syncedAt, Date.now()) : undefined} onRefresh={preview ? undefined : () => void reloadTrip()} refreshing={refreshing} /> : null}
     <View style={{ flex: 1, minWidth: 0 }}>
     {creating ? <View style={common.rail}><ScreenHeader title="New trip" onBack={leaveCreate} backLabel="Cancel" /></View>
       : screen && view ? screen.kind === 'transport' ? null /* Transport draws its own back + filter bar (Transit.dc.html). */
@@ -817,6 +923,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           {!!view && tab === 'manage' && trips.length > 1 && <Button label="Switch trip" height={36} onPress={openPicker} />}
         </View>
       </View>}
+    {readOnly && !!view && <OfflineBanner since={syncLabel(syncedAt ?? Date.now(), Date.now())} onRetry={() => void reloadTrip()} retrying={refreshing} style={banner} />}
+    {!isWide && !!zoneNote && !creating && !tripPicker && <TimeZoneStrip note={zoneNote} style={[common.rail, { paddingHorizontal: 16 }]} />}
     {failure && <FadeIn key={failure.message} y={-6} duration={180} style={[banner, { paddingTop: 8, gap: 4 }]}>
       <ErrorText message={failure.message} />
       {!!failure.hint && <Meta>{failure.hint}</Meta>}
@@ -843,7 +951,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         </Page>}
     </FadeIn>
     </View>
-    {isWide ? null : view ? <TabBar tabs={tabs} active={tab} onSelect={selectTab} /> : <BottomInset />}
+    {isWide ? null : view ? <TabBar tabs={navTabs} active={tab} onSelect={selectTab} /> : <BottomInset />}
   </View>
 }
 
@@ -872,9 +980,11 @@ function leaveUrl() {
 }
 
 export default function App() {
-  const [demo, setDemo] = useState(() => createDemoClient())
+  // The sample trip starts two weeks from today, so it is never shown as a past trip.
+  const [demo, setDemo] = useState(() => createDemoClient('alex', 'standard', { now: Date.now() }))
   const [instance, setInstance] = useState(0)
-  const [connecting, setConnecting] = useState(false)
+  /** The test-server form is open, and where "Back" returns to. */
+  const [connecting, setConnecting] = useState<false | 'signin' | 'preview'>(false)
   const [connection, setConnection] = useState<{ client: WaymarkClient; origin: string } | null>(null)
   const [session, setSession] = useState<StoredSession | null>(null)
   /** The server to sign in to: null while the web build is finding out whether its page is served by one, '' when there is none. */
@@ -1028,6 +1138,9 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [accessToken, sessionOrigin, slid])
 
+  /** The copy of trips kept for reading offline, for the signed-in server. */
+  const offlineCache = useMemo(() => sessionOrigin ? createOfflineCache(deviceCacheStorage, sessionOrigin) : null, [sessionOrigin])
+
   function signIn() {
     const server = addressRef.current
     if (!server) return
@@ -1048,6 +1161,8 @@ export default function App() {
     openedLink.current = false
     void clearSession(deviceStore)
     void clearLastTrip(deviceStore)
+    // The saved trips go with the session: the next person to sign in on this device never finds them.
+    void createOfflineCache(deviceCacheStorage, '').clear()
     if (ending) void revokeSession(ending)
   }
 
@@ -1058,18 +1173,18 @@ export default function App() {
 
   const canSignIn = !!address
   if (!ready || address === null) return <Frame>{null}</Frame>
-  if (connecting) return <Frame><ConnectPreview address={address} onClose={() => setConnecting(false)} onConnect={(client, origin) => {
+  if (connecting) return <Frame><ConnectPreview address={address} backLabel={connecting === 'signin' ? 'Back to sign in' : 'Back to preview'} onClose={() => setConnecting(false)} onConnect={(client, origin) => {
     setConnecting(false)
     setConnection({ client, origin })
   }} /></Frame>
   if (connection) return <Waymark key="connected" testConnection client={connection.client} serverUrl={connection.origin} destination={destination}
     onOpened={openedDestination} onDisconnect={() => setConnection(null)} />
   if (session && signedClient) return <Waymark key={`signed-in-${session.accessToken.slice(-8)}`} client={signedClient} serverUrl={session.origin} destination={destination}
-    store={deviceStore} onOpened={openedDestination} onDisconnect={signOut} disconnectLabel="Sign out" />
+    store={deviceStore} cache={offlineCache} onOpened={openedDestination} onDisconnect={signOut} disconnectLabel="Sign out" />
   if (canSignIn && !skipSignIn) return <Frame><SignIn origin={address} notice={notice} destination={destination} busy={!!signingIn}
     busyLabel={signingIn === 'finishing' ? 'Finishing sign-in…' : undefined} onSignIn={signIn}
-    onDemo={() => setSkipSignIn(true)} onTestSession={allowTestSession ? () => setConnecting(true) : undefined} /></Frame>
-  return <Waymark key={instance} client={demo} preview destination={destination} onConnectPreview={allowTestSession ? () => setConnecting(true) : undefined}
+    onDemo={() => setSkipSignIn(true)} onTestSession={allowTestSession ? () => setConnecting('signin') : undefined} /></Frame>
+  return <Waymark key={instance} client={demo} preview destination={destination} onConnectPreview={allowTestSession ? () => setConnecting('preview') : undefined}
     onSignIn={canSignIn ? () => { setSkipSignIn(false); signIn() } : undefined}
-    onResetDemo={(scenario) => { setDemo(createDemoClient('alex', scenario)); setInstance((value) => value + 1) }} />
+    onResetDemo={(scenario) => { setDemo(createDemoClient('alex', scenario, { now: Date.now() })); setInstance((value) => value + 1) }} />
 }

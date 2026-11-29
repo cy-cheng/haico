@@ -98,7 +98,7 @@ test('scenario 2: choosing Dadaocheng yields a pending Day 2 afternoon preview a
   // The two new stops get legs so Transport has something to show. Their time is unknown until a route is chosen.
   assert.deepEqual(afternoon.legs.map(leg => [leg.fromStopId, leg.toStopId, leg.minutes]),
     [[afternoon.stops[0].id, afternoon.stops[1].id, null], [afternoon.stops[1].id, afternoon.stops[2].id, null]])
-  assert.deepEqual(proposal.differences.map(line => line.replace(/ from .*/, '')), ['Add Bopiliao Historic Block', 'Add Dihua Street'])
+  assert.deepEqual(proposal.differences.map(line => line.replace(/ \d\d:\d\d–\d\d:\d\d$/, '')), ['Day 2 · Add Bopiliao Historic Block', 'Day 2 · Add Dihua Street'])
   // The failed Dihua Street lookup is a warning, not a failure.
   assert.deepEqual(proposal.warnings.map(warning => [warning.code, warning.stopId]), [['HOURS_UNKNOWN', afternoon.stops[2].id]])
   const sources = (await api.view()).memory.sources
@@ -348,7 +348,7 @@ test('replacesProposalId: the edit starts from the earlier preview, the earlier 
   const view = await api.view()
   assert.deepEqual(view.pending.map(item => item.id), ['p7', later.id])
   // Both Dadaocheng additions are still listed, because the difference is against the accepted plan.
-  assert.match(later.differences.join('\n'), /Add Bopiliao Historic Block from 2026-11-21T14:10:00\+08:00/)
+  assert.match(later.differences.join('\n'), /Day 2 · Add Bopiliao Historic Block 14:10–/)
   assert.match(later.differences.join('\n'), /Add Dihua Street/)
   // A proposal that is no longer pending cannot be edited again.
   const again = await api.post({ ...edit }, 'third')
@@ -387,7 +387,7 @@ test('a first plan is drafted from nothing: Apply gives v1 with the split and th
   const third = proposal.preview.days[2]
   assert.equal(third.split!.meetingStopId, third.stops[1].id)
   assert.deepEqual(third.split!.branches[0].legs.map(leg => leg.toStopId), [third.split!.branches[0].stops[0].id, third.split!.meetingStopId])
-  assert.equal(proposal.differences.filter(line => line.startsWith('Add')).length, 6)
+  assert.equal(proposal.differences.filter(line => line.includes(' · Add ')).length, 6)
   const applied = await api.post({ kind: 'decide', proposalId: proposal.id, action: 'apply' }, 'apply-draft')
   assert.equal(applied.json<TripView>().accepted?.version, 1)
   assert.deepEqual(readTrip(api.db, 'taipei')!.accepted!.itinerary, proposal.preview)

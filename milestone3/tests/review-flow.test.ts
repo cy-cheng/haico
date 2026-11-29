@@ -192,7 +192,10 @@ test('a vote, a candidate note and a direction vote leave a pending proposal rev
     kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'vote', candidateId: 'memorial', value: 'heart' },
   }, 'mia-heart')
   assert.equal(vote.memory.revision, 4)
-  assert.deepEqual(vote.memory.candidates.find(candidate => candidate.id === 'memorial')?.votes, [{ memberId: 'mia', value: 'heart' }])
+  // The sample trip already carries the other members' votes; Mia's changed from check to heart and nobody else's moved.
+  const votes = vote.memory.candidates.find(candidate => candidate.id === 'memorial')?.votes
+  assert.deepEqual(votes?.filter(item => item.memberId === 'mia'), [{ memberId: 'mia', value: 'heart' }])
+  assert.equal(votes?.length, 4)
   const note = await mia.command(demo, {
     kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'set_candidate_note', candidateId: 'memorial', text: 'Morning' },
   }, 'mia-note')

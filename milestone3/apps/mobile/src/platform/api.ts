@@ -56,6 +56,14 @@ export class RequestError extends Error {
   }
 }
 
+/** The server could not be reached (no connection, timed out): the one failure the app answers by showing its saved copy. */
+export class NetworkError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'NetworkError'
+  }
+}
+
 export type SessionSource = {
   accessToken(): string | null | Promise<string | null>
   onUnauthorized?(accessToken: string): void | Promise<void>
@@ -135,7 +143,7 @@ export function createApiClient(address: string, session: SessionSource, http: t
           body: opts.data ? JSON.stringify(opts.data) : undefined,
         })
       } catch {
-        throw new Error(controller.signal.aborted ? 'The server took too long to respond.' : 'Could not reach the trip server. Check its address and your connection.')
+        throw new NetworkError(controller.signal.aborted ? 'The server took too long to respond.' : 'Could not reach the trip server. Check its address and your connection.')
       }
       const slid = token ? response.headers?.get(sessionExpiryHeader) : null
       if (token && slid) session.onExpires?.(token, slid)

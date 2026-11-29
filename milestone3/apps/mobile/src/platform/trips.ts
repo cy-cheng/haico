@@ -1,5 +1,7 @@
 import type { TripInfo } from '@waymark/contracts'
+import type { TripView } from '@waymark/contracts'
 import type { KeyValue } from './auth'
+import { utcOffsetMinutes } from '../ui/timezones'
 
 // The trip list: which trips are over, how the picker describes each, and which trip opens on launch.
 
@@ -54,3 +56,39 @@ export async function loadLastTrip(store: KeyValue): Promise<string | null> {
 }
 export const saveLastTrip = (store: KeyValue, id: string) => store.set(lastTripKey, id).catch(() => undefined)
 export const clearLastTrip = (store: KeyValue) => store.remove(lastTripKey).catch(() => undefined)
+
+/**
+ * The day a trip opens on: today (in the trip's time zone) when it falls within the trip, else the first day, which is also right before
+ * the trip starts and after it ends. Pass the trip's own dates, so a trip that moved opens on its new first day.
+ */
+export function initialDay(trip: Pick<TripInfo, 'firstDate' | 'lastDate' | 'timezone'>, now: number): string {
+  const today = todayIn(trip.timezone, now)
+  return today >= trip.firstDate && today <= trip.lastDate ? today : trip.firstDate
+}
+
+/** The device's time zone, or null when the runtime will not say. */
+export function deviceTimeZone(): string | null {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null } catch { return null }
+}
+
+/**
+ * "Times in Asia/Taipei": shown when the device's clock runs differently from the trip's, so a stop at 14:00 is not read as 14:00 at home.
+ * Two zones count as the same when their offsets agree now and on the trip's first day (Asia/Calcutta and Asia/Kolkata, or Taipei and
+ * Singapore, show nothing). An unknown device zone shows nothing.
+ */
+export function timeZoneNote(trip: Pick<TripInfo, 'firstDate' | 'timezone'>, device: string | null, now: number): string | null {
+  if (!device || device === trip.timezone) return null
+  const start = Date.parse(`${trip.firstDate}T12:00:00Z`)
+  const offsets = [now, start].map((at) => [utcOffsetMinutes(trip.timezone, at), utcOffsetMinutes(device, at)] as const)
+  if (offsets.some((pair) => pair[0] === null || pair[1] === null)) return null
+  return offsets.every(([there, here]) => there === here) ? null : `Times in ${trip.timezone}`
+}
+
+/** What the Trip tab asks for attention to: proposals waiting for a decision, and an accepted plan the person has not confirmed yet. */
+export function reviewCues(view: Pick<TripView, 'pending' | 'accepted' | 'members' | 'trip'>, actor: string, now: number): { pending: number; confirm: boolean } {
+  const pending = view.pending.filter((proposal) => proposal.status === 'pending').length
+  const accepted = view.accepted
+  const confirm = !!accepted && view.members.some((member) => member.id === actor) && !accepted.confirmedBy.includes(actor)
+    && !isPastTrip(view.trip, now) && accepted.itinerary.days.some((day) => day.stops.length > 0 || !!day.split)
+  return { pending, confirm }
+}

@@ -8,7 +8,9 @@ export const PLACES_BASE_URL = 'https://places.googleapis.com/v1/places'
 // Google answers in well under a second. A call that hangs must not hold a job or a request until its own deadline.
 const requestTimeoutMs = 10_000
 
-const searchFields = 'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location'
+// All of these are Text Search Pro fields: `primaryType` and `types` sit in the same SKU as displayName, formattedAddress, addressComponents
+// and location, so asking for them does not move a search into a more expensive tier (opening hours, rating and the like would: Enterprise).
+const searchFields = 'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location,places.primaryType,places.types'
 const factsFields = 'id,timeZone,businessStatus,currentOpeningHours.periods'
 // Which address component names the city, in order of preference. Google's levels mean different things in different countries:
 // in Taiwan level 1 is the city or county ("Taipei City", "New Taipei City"), while level 3 is a village or a district, so level 3 would
@@ -84,7 +86,12 @@ function parsePlace(value: unknown): Place | undefined {
   const address = nonEmptyString(item?.formattedAddress)
   const components = Array.isArray(item?.addressComponents) ? item.addressComponents.map(record) : []
   const city = cityOf(components)
-  return { id, name, coordinates, ...(address ? { address } : {}), ...(city ? { city } : {}) }
+  const primaryType = nonEmptyString(item?.primaryType)
+  const types = Array.isArray(item?.types) ? item.types.flatMap(type => nonEmptyString(type) ?? []).slice(0, 12) : []
+  return {
+    id, name, coordinates, ...(address ? { address } : {}), ...(city ? { city } : {}),
+    ...(primaryType ? { primaryType } : {}), ...(types.length ? { types } : {}),
+  }
 }
 
 function nonEmptyString(value: unknown): string | undefined {

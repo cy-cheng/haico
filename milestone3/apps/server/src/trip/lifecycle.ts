@@ -4,6 +4,7 @@ import type { Member, NewTrip, TripInfo, TripPatch, TripView } from '@waymark/co
 import { readTrip, saveTrip, transaction, type Migration } from '../db/index.js'
 import type { ChannelAccess } from '../auth/discord.js'
 import { canonical } from '../jobs/canonical.js'
+import { maxTripDays } from '../planner/time.js'
 import { TripError } from '../review/service.js'
 
 export const tripMigration: Migration = {
@@ -44,7 +45,7 @@ function nullable(value: unknown, field: string): string | null {
   return value === null ? null : text(value, field, 200)
 }
 
-const maxSpanDays = 90
+const maxSpanDays = maxTripDays
 
 function timezoneName(value: unknown): string {
   const timezone = text(value, 'timezone', 64)

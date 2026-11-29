@@ -192,7 +192,7 @@ test('the Day 3 proposal card compares v1 with the preview in trip time and link
   const fallback = buildChangeProposalCard(initial, initial.pending[0], appOrigin, null)
   assert.equal(fallback.embeds[0].title, 'Change proposal')
   assert.equal(description(fallback),
-    '• Departure on 2026-11-22: 08:30 → 11:00\n• Remove Chiang Kai-shek Memorial Hall from 2026-11-22; keep the place in Drafts')
+    '• Day 3 departure 08:30 → 11:00\n• Day 3 · Remove Chiang Kai-shek Memorial Hall')
 })
 
 test('cards stay within Discord embed limits, escape member text and keep quoted links from previewing', async t => {

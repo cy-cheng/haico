@@ -1,17 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { AcceptedPlan, ApiError, Base, Command, JobRef, Proposal, SyncCommand, TripView } from '@waymark/contracts'
+import type { AcceptedPlan, ApiError, Base, Command, JobRef, Proposal, SyncCommand, TripView, VersionSummary } from '@waymark/contracts'
 import { migrate, readTrip, saveTrip, transaction } from '../db/index.js'
 import { pauseCollection, startCollection, type JobCanceller } from '../memory/collect.js'
 import { applyMemoryEdit } from '../memory/edit.js'
 import { applyUpdateTrip } from '../trip/update.js'
 
 export class TripError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string, readonly current?: Base) {
+  constructor(readonly status: number, readonly code: string, message: string, readonly current?: Base, readonly details?: ApiError['error']['details']) {
     super(message)
   }
 
   body(): ApiError {
-    return { error: { code: this.code, message: this.message, ...(this.current && { current: this.current }) } }
+    return { error: { code: this.code, message: this.message, ...(this.current && { current: this.current }), ...(this.details && { details: this.details }) } }
   }
 }
 
@@ -36,6 +36,10 @@ export function setupReview(db: DatabaseSync): void {
       source_id TEXT NOT NULL, payload TEXT NOT NULL CHECK (json_valid(payload)),
       PRIMARY KEY (trip_id, id)
     ) STRICT;
+  ` }, { id: 'review-version-meta-v1', sql: `
+    ALTER TABLE review_versions ADD COLUMN accepted_at TEXT;
+    ALTER TABLE review_versions ADD COLUMN accepted_by TEXT;
+    ALTER TABLE review_versions ADD COLUMN differences TEXT;
   ` }])
 }
 
@@ -64,9 +68,35 @@ export function getProposal(db: DatabaseSync, view: TripView, id: string): Propo
 
 export function archiveAccepted(db: DatabaseSync, view: TripView): void {
   if (!view.accepted) return
-  db.prepare(`INSERT INTO review_versions VALUES (?, ?, ?)
+  db.prepare(`INSERT INTO review_versions (trip_id, version, payload) VALUES (?, ?, ?)
     ON CONFLICT(trip_id, version) DO UPDATE SET payload = excluded.payload`)
     .run(view.trip.id, view.accepted.version, JSON.stringify(view.accepted))
+}
+
+// Who made a version the accepted one, when, and what it changed. Written once, when the version is created.
+export function recordVersionMeta(db: DatabaseSync, tripId: string, version: number, meta: { by?: string; differences: string[] }, at = new Date()): void {
+  db.prepare('UPDATE review_versions SET accepted_at = ?, accepted_by = ?, differences = ? WHERE trip_id = ? AND version = ?')
+    .run(at.toISOString(), meta.by ?? null, JSON.stringify(meta.differences), tripId, version)
+}
+
+// Every stored version, newest first. A version made before history was recorded has no time, author or differences.
+export function listVersions(db: DatabaseSync, view: TripView): VersionSummary[] {
+  const rows = db.prepare('SELECT payload, accepted_at, accepted_by, differences FROM review_versions WHERE trip_id = ? ORDER BY version DESC')
+    .all(view.trip.id)
+  const versions = rows.map((row): VersionSummary => {
+    const plan = JSON.parse(String(row.payload)) as AcceptedPlan
+    return {
+      version: plan.version,
+      ...(row.accepted_at && { acceptedAt: String(row.accepted_at) }), ...(row.accepted_by && { acceptedBy: String(row.accepted_by) }),
+      differences: row.differences ? JSON.parse(String(row.differences)) as string[] : [],
+      confirmedBy: plan.confirmedBy, current: plan.version === view.accepted?.version,
+    }
+  })
+  // The first version is stored only once something replaces it, so the current one may not be a row yet.
+  if (view.accepted && !versions.some(item => item.version === view.accepted!.version)) {
+    versions.unshift({ version: view.accepted.version, differences: [], confirmedBy: view.accepted.confirmedBy, current: true })
+  }
+  return versions
 }
 
 export function getAccepted(db: DatabaseSync, view: TripView, version: number): AcceptedPlan {
@@ -106,7 +136,7 @@ export function pendingProposal(db: DatabaseSync, view: TripView, id: string): P
   return proposal
 }
 
-function decide(db: DatabaseSync, view: TripView, id: string, action: 'apply' | 'reject'): void {
+function decide(db: DatabaseSync, view: TripView, id: string, action: 'apply' | 'reject', memberId: string): void {
   const proposal = pendingProposal(db, view, id)
   if (action === 'apply') {
     requireBase(view, proposal.base)
@@ -114,6 +144,7 @@ function decide(db: DatabaseSync, view: TripView, id: string, action: 'apply' | 
     view.accepted = { version: proposal.base.planVersion + 1, itinerary: proposal.preview, confirmedBy: [] }
     closeOutdatedProposals(db, view, id)
     archiveAccepted(db, view)
+    recordVersionMeta(db, view.trip.id, view.accepted.version, { by: memberId, differences: proposal.differences })
   } else {
     view.pending = view.pending.filter(other => other.id !== id)
   }
@@ -155,7 +186,7 @@ export function runCommand(
 ): TripView {
   return runOperation(db, tripId, memberId, key, command, view => {
     switch (command.kind) {
-      case 'decide': decide(db, view, command.proposalId, command.action); break
+      case 'decide': decide(db, view, command.proposalId, command.action, memberId); break
       case 'confirm':
       case 'unconfirm': {
         if (!view.accepted || view.accepted.version !== command.planVersion) stale(view)
@@ -178,7 +209,7 @@ export function runCommand(
         break
       case 'update_trip': {
         const { kind: _kind, ...patch } = command
-        applyUpdateTrip(db, view, patch)
+        applyUpdateTrip(db, view, patch, memberId)
         break
       }
       default:

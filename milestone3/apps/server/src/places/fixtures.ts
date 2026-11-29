@@ -58,3 +58,24 @@ export const closedHours = replayPlaceDetails('place-riverside-taipei', {
   id: 'place-riverside-taipei', timeZone: { id: 'Asia/Taipei' }, businessStatus: 'CLOSED_TEMPORARILY',
   currentOpeningHours: { periods: [] },
 })
+
+// Google's own classification rides along on a search result (`primaryType`, `types`). Synthetic, shaped like the real answer.
+const taiwanComponents = (district: string, city: string) => [
+  { longText: district, shortText: district, types: ['administrative_area_level_3', 'political'] },
+  { longText: city, shortText: city, types: ['administrative_area_level_1', 'political'] },
+  { longText: 'Taiwan', shortText: 'TW', types: ['country', 'political'] },
+]
+
+export const raoheId = 'ChIJ-raohe-night-market'
+export const raoheSearch = replayTextSearch({ places: [{
+  id: raoheId, displayName: { text: 'Raohe Street Night Market' }, formattedAddress: 'Raohe St, Songshan District, Taipei City, Taiwan 105',
+  addressComponents: taiwanComponents('Songshan District', 'Taipei City'), location: { latitude: 25.0508, longitude: 121.5775 },
+  primaryType: 'market', types: ['market', 'tourist_attraction', 'food', 'point_of_interest', 'establishment'],
+}] })
+
+export const mainStationId = 'ChIJcYy0Y3KpQjQRXiW_s2lGln8'
+export const stationSearch = replayTextSearch({ places: [{
+  id: mainStationId, displayName: { text: 'Taipei Main Station' }, formattedAddress: 'Zhongzheng District, Taipei City, Taiwan 100',
+  addressComponents: taiwanComponents('Zhongzheng District', 'Taipei City'), location: { latitude: 25.0474428, longitude: 121.5170955 },
+  primaryType: 'train_station', types: ['train_station', 'transit_station', 'point_of_interest', 'establishment'],
+}] })

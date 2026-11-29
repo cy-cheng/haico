@@ -108,7 +108,7 @@ export function checkPreview({ view, base, request, facts, sourceIds }: CheckCon
     }
     try {
       // The itinerary editor's own check is the final word, so an accepted plan can always be edited again.
-      validateDay(day, zone)
+      validateDay(day, zone, view)
     } catch (error) {
       if (!(error instanceof TripError)) throw error
       fail(`${day.date}: ${error.message}`, true)

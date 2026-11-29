@@ -35,7 +35,7 @@ test('reorder moves the stops, keeps each length and the gaps between positions,
   assert.deepEqual(result.preview.days[1].legs.map(leg => [leg.fromStopId, leg.toStopId, leg.minutes]), [
     [tamsui.id, dihua.id, null], [dihua.id, bopiliao.id, null],
   ])
-  assert.match(result.differences[0], /Reorder 2026-11-21: Tamsui Old Street → Dihua Street → Bopiliao Historic Block/)
+  assert.match(result.differences[0], /Day 2 · Reorder: Tamsui Old Street → Dihua Street → Bopiliao Historic Block/)
   // The input itinerary is not modified.
   assert.equal(itinerary.days[1].stops[1].id, bopiliao.id)
 })

@@ -1,19 +1,34 @@
 import type {
   AcceptedPlan, AsyncCommand, Candidate, Command, Day, Itinerary, Job, JobRef, ManualChange,
-  Member, Outcome, Place, PlanContext, Proposal, Reaction, RouteOption, Source, Stop, SyncCommand, TripView,
+  Member, Outcome, Place, PlanContext, Proposal, RouteOption, Source, Stop, SyncCommand, TripView,
 } from '@waymark/contracts'
 import data from '../../../../fixtures/trip-view.json'
 import day3Patch from '../../../../fixtures/day3-patch.json'
 import { allCapabilities, RequestError, type WaymarkClient } from './api'
+import { todayIn } from './trips'
 
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+const dayMs = 86_400_000
+const dateAt = /\d{4}-\d{2}-\d{2}/g
+/** Every date in `text` (a bare date or the date part of a timestamp) moved by `days`. */
+const moveDates = (text: string, days: number) => days === 0 ? text : text.replace(dateAt, (date) => new Date(Date.parse(`${date}T00:00:00Z`) + days * dayMs).toISOString().slice(0, 10))
+
+/** How the sample trip's dates move: none by default (so tests see the fixture's dates), else to start `startsIn` days after today in the trip's zone. */
+export type DemoOptions = { now?: number; startsIn?: number }
+export function demoShift(options: DemoOptions = {}): number {
+  if (options.now === undefined) return 0
+  const first = (data as TripView).trip.firstDate
+  const start = Date.parse(`${todayIn((data as TripView).trip.timezone, options.now)}T00:00:00Z`) + (options.startsIn ?? 14) * dayMs
+  return Math.round((start - Date.parse(`${first}T00:00:00Z`)) / dayMs)
+}
 const asTime = (date: string, time: string) => `${date}T${time}:00+08:00`
 const stop = (day: Day, id: string, candidate: Candidate, start: string, end: string): Stop => ({
   id, candidateId: candidate.id, start: asTime(day.date, start), end: asTime(day.date, end), sourceIds: [...candidate.sourceIds],
 })
 
 const café: Place = {
-  id: 'place-cafe', name: 'Riverside Café (sample)', city: 'New Taipei', address: 'Danshui Riverside, Tamsui District, New Taipei (sample)',
+  id: 'place-cafe', name: 'Riverside Café (sample)', city: 'New Taipei City', address: 'Danshui Riverside, Tamsui District, New Taipei City (sample)',
   coordinates: { lat: 25.1675, lng: 121.4430 },
 }
 
@@ -29,46 +44,33 @@ const sampleRoutes: RouteOption[] = [
   ] },
 ]
 
-const baseFixture = (): TripView => {
-  const trip = copy(data as TripView)
-  const tamsui = trip.memory.candidates.find((candidate) => candidate.id === 'tamsui')
-  if (tamsui) {
-    tamsui.tags = ['Food']
-    tamsui.description = 'A riverside old street with fish ball soup, iron eggs, and A-gei.'
-  }
-  for (const candidate of trip.memory.candidates) if (!candidate.tags?.length) candidate.tags = [candidate.id === 'lunch' ? 'Food' : candidate.id === 'station' ? 'Transit' : 'Sights']
-  // Group reactions from the design's sample data (members in order Mia, Alex, Ben, Yuki; null = not yet).
-  const demoVotes: Record<string, (Reaction | null)[]> = {
-    tamsui: ['heart', 'check', 'check', 'check'], memorial: ['check', 'check', 'heart', 'check'],
-    wharf: ['heart', 'heart', 'check', null], dihua: ['check', 'check', 'heart', 'check'],
-    taipei101: ['heart', null, 'check', 'heart'], longshan: ['check', 'minus', 'check', null], lunch: ['check', 'heart', 'check', 'check'],
-  }
-  for (const candidate of trip.memory.candidates) {
-    const values = demoVotes[candidate.id]
-    if (!values || candidate.votes.length) continue
-    candidate.votes = trip.members.flatMap((member, index) => values[index] ? [{ memberId: member.id, value: values[index]! }] : [])
-  }
+const baseFixture = (source: TripView, moved: (text: string) => string): TripView => {
+  const trip = copy(source)
   if (!trip.memory.candidates.some((candidate) => candidate.id === 'riverside')) {
     trip.memory.candidates.push({ id: 'riverside', label: 'Riverside café', state: 'unresolved', place: null, choices: [café], sourceIds: ['demo-cafe'], votes: [], tags: ['Food'] })
-    trip.memory.sources.push({ id: 'demo-cafe', origin: 'discord', authorId: 'ben', url: null, at: '2026-11-19T18:07:00+08:00',
+    trip.memory.sources.push({ id: 'demo-cafe', origin: 'discord', authorId: 'ben', url: null, at: moved('2026-11-19T18:07:00+08:00'),
       text: 'Could we stop at the Riverside café?', importState: { status: 'needs_details', jobId: 'demo-cafe' } })
   }
   if (!trip.memory.sources.some((source) => source.importState?.status === 'failed')) {
-    trip.memory.sources.push({ id: 'demo-failed', origin: 'discord', authorId: 'yuki', url: null, at: '2026-11-19T18:08:00+08:00',
+    trip.memory.sources.push({ id: 'demo-failed', origin: 'discord', authorId: 'yuki', url: null, at: moved('2026-11-19T18:08:00+08:00'),
       text: 'Shared a clip with no accessible location.', importState: { status: 'failed', jobId: 'demo-failed', reason: 'The original clip was not accessible.' } })
   }
   for (const source of trip.memory.sources) {
     if (source.id === 'm0' || source.id === 'm1' || source.id === 'ky1') source.importState ??= { status: 'imported', jobId: source.id }
   }
   if (!trip.memory.sources.some((source) => source.id === 'm3')) trip.memory.sources.push({
-    id: 'm3', origin: 'discord', authorId: 'mia', url: null, at: '2026-11-19T18:09:00+08:00',
+    id: 'm3', origin: 'discord', authorId: 'mia', url: null, at: moved('2026-11-19T18:09:00+08:00'),
     text: 'On Day 3, leave at 11:00 and skip Chiang Kai-shek Memorial Hall.',
   })
   return trip
 }
 
-export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-summary' | 'empty' = 'standard'): WaymarkClient {
-  const state = baseFixture()
+export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-summary' | 'empty' = 'standard', options: DemoOptions = {}): WaymarkClient {
+  const shift = demoShift(options)
+  const moved = (text: string) => moveDates(text, shift)
+  const fixture = shift ? JSON.parse(moved(JSON.stringify(data))) as TripView : data as TripView
+  const patch = shift ? JSON.parse(moved(JSON.stringify(day3Patch))) as typeof day3Patch : day3Patch
+  const state = baseFixture(fixture, moved)
   const actor = state.members.find((member) => member.id === memberId) ?? state.members[0]
   const jobs = new Map<string, Job>()
   const proposals = new Map<string, Proposal>()
@@ -156,12 +158,12 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
   }
 
   function seedDay3(preview: Itinerary) {
-    return manual(preview, day3Patch.changes as ManualChange[])
+    return manual(preview, patch.changes as ManualChange[])
   }
 
   if (state.accepted && scenario === 'standard') {
     const preview = copy(state.accepted.itinerary)
-    makeProposal(preview, seedDay3(preview), day3Patch.sourceIds, 'p7')
+    makeProposal(preview, seedDay3(preview), patch.sourceIds, 'p7')
     finish({ kind: 'proposal', proposalId: 'p7' }, 'j7')
   }
 
@@ -173,7 +175,7 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
 
   // The scripted afternoon flow plans the day the request names (its context), Day 2 when it names none. The stops sit at 14:00-16:30,
   // inside the free windows of Day 1 and Day 2 in the sample trip.
-  const scriptedDate = '2026-11-21'
+  const scriptedDate = moved('2026-11-21')
   const dayName = (date: string) => `Day ${Math.max(0, state.trip.firstDate <= date ? Math.round((Date.parse(date) - Date.parse(state.trip.firstDate)) / 86_400_000) : 0) + 1}`
   const hours = (window: { start: string; end: string }) => `${window.start.slice(11, 16)} to ${window.end.slice(11, 16)}`
   /** The day and window each open question was about, so the answer plans the same day. */
@@ -217,11 +219,11 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
           : request?.kind !== 'manual' ? request?.context?.selectedOption?.optionId ?? (replacing && request?.kind === 'revise' ? named(instruction) : undefined) : undefined
         // A draft starts from the saved places (the sample itinerary), a new direction from the accepted plan, anything else
         // from the proposal it replaces. Nothing here touches the accepted itinerary until Apply.
-        const fresh = (data as TripView).accepted!.itinerary
+        const fresh = fixture.accepted!.itinerary
         const preview = copy(request?.kind === 'draft' ? fresh : selected ? state.accepted?.itinerary ?? fresh : replacing?.preview ?? state.accepted?.itinerary ?? fresh)
         // The context a question was asked with, carried to its answer.
         const context = request && request.kind !== 'manual' ? request.context : command.kind === 'answer' ? asked.get(command.jobId) : undefined
-        const day3 = /day 3|third day|memorial|中正紀念堂|第三天/i.test(instruction) || (request?.kind === 'revise' && request.context?.date === '2026-11-22')
+        const day3 = /day 3|third day|memorial|中正紀念堂|第三天/i.test(instruction) || (request?.kind === 'revise' && request.context?.date === moved('2026-11-22'))
         if (command.kind === 'answer') {
           const previous = job(command.jobId)
           if (previous.status !== 'succeeded' || previous.result.kind !== 'clarify') fail(422, 'INVALID_INPUT', 'That prompt is no longer available.')
@@ -237,7 +239,7 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
           fail(422, 'INVALID_INPUT', 'There is already a plan for this afternoon.')
         }
         const differences = request?.kind === 'manual' ? manual(preview, request.changes)
-          : selected ? afternoon(preview, selected, context) : day3 && request?.kind !== 'draft' ? seedDay3(preview) : [`Draft ${preview.days.length} days in Taipei and New Taipei`]
+          : selected ? afternoon(preview, selected, context) : day3 && request?.kind !== 'draft' ? seedDay3(preview) : [`Draft ${preview.days.length} days in Taipei City and New Taipei City`]
         const id = makeProposal(preview, differences, selected ? directions.find((option) => option.id === selected)?.sourceIds ?? [] : day3 ? ['m3'] : ['m1', 'm2'])
         if (replacing) replacing.status = 'stale'
         return finish({ kind: 'proposal', proposalId: id })

@@ -42,6 +42,8 @@ export type ScopedSource = {
 export type Place = {
   id: Id; name: string; coordinates: { lat: number; lng: number } | null
   address?: string; city?: string
+  // Wave 2: Google's own classification (`primaryType` and `types` of the Places result), kept so the server can derive a category tag.
+  primaryType?: string; types?: string[]
 }
 export type Candidate = {
   id: Id; label: string; state: 'unresolved' | 'resolved' | 'excluded'
@@ -85,15 +87,40 @@ export type Day = {
   split: { afterStopId: Id; branches: [Branch, Branch]; meetingStopId: Id } | null
 }
 export type Itinerary = { days: Day[] }
+// `confirmedBy` holds member IDs; with TripView.members the app shows who has confirmed and who has not.
 export type AcceptedPlan = { version: number; itinerary: Itinerary; confirmedBy: Id[] }
+// One row of GET /api/v1/trips/{t}/versions (newest first). `GET /trips/{t}/versions/{n}` returns the AcceptedPlan itself.
+export type VersionSummary = {
+  version: number
+  // When the version became the accepted one, and by whom (the member who applied a change). Absent for versions stored before history was recorded.
+  acceptedAt?: string; acceptedBy?: Id
+  // What this version changed from the one before it, as shown on the proposal.
+  differences: string[]
+  confirmedBy: Id[]
+  // True for the version that is accepted now.
+  current: boolean
+}
 export type ManualChange =
   | { kind: 'add_stop'; date: string; candidateId: Id; start: string; end: string }
   | { kind: 'remove_stop'; stopId: Id }
   | { kind: 'retime'; stopId: Id; start: string; end: string }
   | { kind: 'retime_day'; date: string; departAt: string }
   | { kind: 'reorder'; date: string; stopIds: Id[] }
+  // `split` is a full Day['split'] (the client supplies the stops, their IDs and the legs); `split: null` merges the day back into one group.
+  // `split_day` is the form to prefer when making a split: the server creates the stops, IDs and legs.
   | { kind: 'split'; date: string; split: Day['split'] }
   | { kind: 'choose_route'; fromStopId: Id; toStopId: Id; optionId: Id }
+  // Wave 2 additions.
+  // Moves one whole-group stop to another day in a single proposal.
+  | { kind: 'move_stop'; stopId: Id; toDate: string; start: string; end: string }
+  // Splits a day into two groups after an existing whole-group stop. `meeting` is either the whole-group stop that already follows
+  // `afterStopId`, or a new stop (a resolved candidate and its time) that is put right after it.
+  | { kind: 'split_day'; date: string; afterStopId: Id; branches: SplitBranchDraft[]
+    meeting: { stopId: Id } | { candidateId: Id; start: string; end: string } }
+  // A new pending proposal whose itinerary is an earlier accepted version (see GET /trips/{t}/versions). It must be the only change of its request.
+  | { kind: 'restore_version'; version: number }
+// One group of a manual split: who goes, and where and when (resolved candidates only).
+export type SplitBranchDraft = { memberIds: Id[]; stops: { candidateId: Id; start: string; end: string }[] }
 export type PlanContext = {
   date: string
   window?: { start: string; end: string }
@@ -104,7 +131,9 @@ export type PlanRequest =
   | { kind: 'revise'; instruction: string; context?: PlanContext }
   | { kind: 'manual'; changes: ManualChange[] }
 export type Base = { planVersion: number; memoryRevision: number }
-export type Warning = { code: string; message: string; stopId?: Id }
+// Planner codes: HOURS_UNKNOWN and others. Manual changes add PLACE_CLOSED and OUTSIDE_HOURS (opening-hours checks, never a refusal).
+// `stopId` is the row the warning belongs to; `date` is the trip day it is about.
+export type Warning = { code: string; message: string; stopId?: Id; date?: string }
 export type Proposal = {
   id: Id; base: Base; status: 'pending' | 'accepted' | 'rejected' | 'stale'
   preview: Itinerary; differences: string[]; warnings: Warning[]; sourceIds: Id[]
@@ -115,7 +144,13 @@ export type Outcome =
   | { kind: 'clarify'; question: string; options?: PlanningOption[] }
   | { kind: 'memory'; revision: number }
   | { kind: 'summary'; summaryId: Id; sourceIds: Id[] }
-export type ApiError = { error: { code: string; message: string; current?: Base } }
+// One thing wrong with a manual change, tied to the stop and day it is about. `stopId` is the stop at fault (the later one of two that
+// clash, in which case `otherStopId` is the earlier). `code` is one of: OVERLAP, ENDS_BEFORE_START, OUTSIDE_DAY, DEPARTURE_OUTSIDE_DAY,
+// PAST_MEETUP, TRAVEL_TIME, BAD_SPLIT, BAD_LEG, UNKNOWN_STOP, UNKNOWN_DAY, OUTSIDE_TRIP, UNRESOLVED_PLACE, PROTECTED_STOP, NOT_A_MEMBER,
+// MEMBER_IN_BOTH_GROUPS, MEMBER_UNASSIGNED, TOO_FEW_GROUPS, ALREADY_SPLIT, NO_CHANGE.
+export type StopIssue = { code: string; message: string; stopId?: Id; otherStopId?: Id; date?: string }
+// `details.issues` is present on an INFEASIBLE refusal of a manual change (including a failed job's `error`): every problem found, not only the first.
+export type ApiError = { error: { code: string; message: string; current?: Base; details?: { issues: StopIssue[] } } }
 export type Job =
   | { id: Id; status: 'queued' | 'running' | 'cancelled' }
   | { id: Id; status: 'succeeded'; result: Outcome }
@@ -226,7 +261,7 @@ export type ApiErrorCode =
   | 'UNAUTHENTICATED' | 'FORBIDDEN' | 'NOT_FOUND' | 'INVALID_INPUT' | 'INFEASIBLE' | 'UNSUPPORTED_COMMAND' | 'INTERNAL'
   | 'STALE_BASE' | 'ALREADY_DECIDED' | 'KEY_REUSED' | 'IMPORT_NOT_RETRYABLE' | 'UPSTREAM_UNAVAILABLE'
   | 'CHANNEL_ALREADY_BOUND' | 'CHANNEL_CHECK_UNAVAILABLE' | 'AUTH_NOT_CONFIGURED' | 'MEDIA_UNAVAILABLE' | 'RATE_LIMITED'
-  | 'TRIP_DAYS_IN_USE'
+  | 'TRIP_DAYS_IN_USE' | 'TRIP_DATES_CHANGED'
 
 // Wave 1 additions. GET /api/v1/channels/{channelId}: what the create-trip screen shows instead of a raw channel ID.
 export type ChannelInfo = {

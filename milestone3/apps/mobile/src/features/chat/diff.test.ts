@@ -30,7 +30,7 @@ test('Draft lines summarise each day with the split marker and stop counts', () 
   const lines = draftLines(accepted, view.memory.candidates)
   assert.deepEqual(lines.map((line) => line.stops), [1, 1, 5])
   assert.deepEqual(lines[2].names, ['Chiang Kai-shek Memorial Hall', 'split', 'Taipei Main Station'])
-  assert.equal(lines[1].city, 'New Taipei')
+  assert.equal(lines[1].city, 'New Taipei City')
   assert.equal(monthDay('2026-11-20'), '11/20')
 })
 

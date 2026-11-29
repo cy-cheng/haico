@@ -1,4 +1,4 @@
-import type { Command, ManualChange, MemoryEdit, PlanContext, PlanRequest, Reaction, ReadScope, SummaryRange } from '@waymark/contracts'
+import type { Branch, Command, Day, ManualChange, MemoryEdit, PlanContext, PlanRequest, Reaction, ReadScope, SplitBranchDraft, SummaryRange } from '@waymark/contracts'
 import type { ManualPlanCommand } from '../review/manual-jobs.js'
 import { TripError } from '../review/service.js'
 import { readTripPatch } from '../trip/lifecycle.js'
@@ -76,6 +76,50 @@ function instant(value: unknown, field: string): string {
   return time
 }
 
+function list(value: unknown, field: string, max: number): unknown[] {
+  if (!Array.isArray(value) || value.length > max) invalid('Invalid ' + field + '.')
+  return value
+}
+
+function memberIds(value: unknown): string[] {
+  return list(value, 'memberIds', 32).map(id => string(id, 'memberId'))
+}
+
+function draftStop(value: unknown) {
+  const stop = record(value)
+  only(stop, ['candidateId', 'start', 'end'])
+  return { candidateId: string(stop.candidateId, 'candidateId'), start: instant(stop.start, 'start'), end: instant(stop.end, 'end') }
+}
+
+function fullStop(value: unknown) {
+  const stop = record(value)
+  only(stop, ['id', 'candidateId', 'start', 'end', 'sourceIds'])
+  return { id: string(stop.id, 'stop id'), candidateId: string(stop.candidateId, 'candidateId'), start: instant(stop.start, 'start'), end: instant(stop.end, 'end'), sourceIds: [] as string[] }
+}
+
+function branchDraft(value: unknown): SplitBranchDraft {
+  const branch = record(value)
+  only(branch, ['memberIds', 'stops'])
+  return { memberIds: memberIds(branch.memberIds), stops: list(branch.stops, 'stops', 24).map(stop => draftStop(stop)) }
+}
+
+// A whole Day['split'], as the planner stores it. The server rebuilds the legs and the sources from the candidates, so only ids, members,
+// candidates and times are read from it.
+function fullSplit(value: unknown): NonNullable<Day['split']> {
+  const split = record(value)
+  only(split, ['afterStopId', 'meetingStopId', 'branches'])
+  const branches = list(split.branches, 'branches', 2)
+  if (branches.length !== 2) invalid('A split has exactly two groups.')
+  const read = branches.map((item): Branch => {
+    const branch = record(item)
+    only(branch, ['memberIds', 'stops', 'legs'])
+    if ('legs' in branch) list(branch.legs, 'legs', 64)
+    const stops = list(branch.stops, 'stops', 24).map(fullStop)
+    return { memberIds: memberIds(branch.memberIds), stops, legs: [] }
+  }) as [Branch, Branch]
+  return { afterStopId: string(split.afterStopId, 'afterStopId'), meetingStopId: string(split.meetingStopId, 'meetingStopId'), branches: read }
+}
+
 // What this server can do beyond the local itinerary edits. `routes` is on when a Routes provider is configured.
 export type CommandFeatures = { routes?: boolean }
 
@@ -105,6 +149,25 @@ function manualChange(value: unknown, features: CommandFeatures): ManualChange {
     case 'retime':
       only(change, ['kind', 'stopId', 'start', 'end'])
       return { kind: change.kind, stopId: string(change.stopId, 'stopId'), start: instant(change.start, 'start'), end: instant(change.end, 'end') }
+    case 'move_stop':
+      only(change, ['kind', 'stopId', 'toDate', 'start', 'end'])
+      return { kind: change.kind, stopId: string(change.stopId, 'stopId'), toDate: tripDate(change.toDate), start: instant(change.start, 'start'), end: instant(change.end, 'end') }
+    case 'split_day': {
+      only(change, ['kind', 'date', 'afterStopId', 'branches', 'meeting'])
+      const meeting = record(change.meeting)
+      const named = 'stopId' in meeting
+      only(meeting, named ? ['stopId'] : ['candidateId', 'start', 'end'])
+      return { kind: change.kind, date: tripDate(change.date), afterStopId: string(change.afterStopId, 'afterStopId'),
+        branches: list(change.branches, 'branches', 4).map(branchDraft),
+        meeting: named ? { stopId: string(meeting.stopId, 'stopId') } : draftStop(meeting) }
+    }
+    case 'split':
+      only(change, ['kind', 'date', 'split'])
+      return { kind: change.kind, date: tripDate(change.date), split: change.split === null ? null : fullSplit(change.split) }
+    case 'restore_version':
+      only(change, ['kind', 'version'])
+      if (!Number.isSafeInteger(change.version) || (change.version as number) < 1) invalid('Choose an accepted version.')
+      return { kind: change.kind, version: change.version as number }
     default:
       throw new TripError(422, 'UNSUPPORTED_COMMAND', 'This manual change is not available in the local preview.')
   }
@@ -158,9 +221,11 @@ function manualPlan(cmd: Record<string, unknown>, features: CommandFeatures): Ma
   if (!Array.isArray(request.changes) || !request.changes.length || request.changes.length > 64) {
     invalid('Supply between 1 and 64 manual changes per request.')
   }
+  const changes = request.changes.map(change => manualChange(change, features))
+  if (changes.some(change => change.kind === 'restore_version') && changes.length !== 1) invalid('Restore a version on its own, not together with other changes.')
   return {
     kind: 'plan', base: { planVersion: number(base.planVersion, 'planVersion'), memoryRevision: number(base.memoryRevision, 'memoryRevision') },
-    request: { kind: 'manual', changes: request.changes.map(change => manualChange(change, features)) },
+    request: { kind: 'manual', changes },
     ...('replacesProposalId' in cmd && { replacesProposalId: string(cmd.replacesProposalId, 'replacesProposalId') }),
   }
 }

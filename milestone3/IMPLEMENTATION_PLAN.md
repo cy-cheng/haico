@@ -4,7 +4,7 @@
 
 主對話按任務難度與相依關係派工。A 做手機前端與發佈，B 做 Discord、API 與部署，C 做旅程記憶和地點，D 做規劃、交通和版本。Q1 獨立驗收。第 2 節定義共用的操作，第 4 節提供台北行程測資，文末附 TypeScript 契約。[跳到模型分級與 11 張任務卡](#agent-dispatch)
 
-**11/29 實作狀態。** 最新提交 `6c98a8d`。`m3-preview-1` 之後有六個提交：規格對齊、OpenRouter 模型層、登入／旅程／工作／部署、其餘 Discord 卡片、記憶／收集／規劃／路線、Discord 閘道與手機接線。後端（`apps/server/src/`，Fastify 加 SQLite）現在有 `auth/`、`trip/`、`jobs/`、`memory/`、`planner/`、`routes/`、`usage/` 和接上 discord.js 的 Discord Bot：Discord 登入、建立與加入旅程、持久工作佇列、收集與匯入、摘要、規劃、路線、HTTPS 連結頁、`/.well-known/`、簽署日曆連結，以及 `deploy/` 的 Dockerfile。Bot 在伺服器開始監聽後於背景連線，失敗時記錄原因並以遞增間隔（2 秒起、上限 5 分鐘）重試，不影響 API 與工作處理。第 2 節列的命令都已有實作。模型與地圖功能只在環境變數齊備時註冊，否則命令回 422 `UNSUPPORTED_COMMAND`、`GET /routes` 回 404，`GET /api/v1/capabilities` 如實回報。App 能用 Discord 登入、處理深層連結與加入，並依 capabilities 開關功能。**限制：** OpenRouter、Google Places／Routes、Whisper 相容轉錄、Discord OAuth 與閘道、EAS 建置、真機登入與 app link，都只以重播資料或假服務驗證（`npm test` 全部通過），從未實際呼叫，也沒有在裝置上跑過；下表稱「僅測試」。**仍待做：** 手動 `split`、真服務與真機證據、每趟成本實測。啟動、重播、實機服務與安裝設定見 [英文 README](README.md)。
+**11/29 實作狀態。** 最新提交 `6c98a8d`。`m3-preview-1` 之後有六個提交：規格對齊、OpenRouter 模型層、登入／旅程／工作／部署、其餘 Discord 卡片、記憶／收集／規劃／路線、Discord 閘道與手機接線。後端（`apps/server/src/`，Fastify 加 SQLite）現在有 `auth/`、`trip/`、`jobs/`、`memory/`、`planner/`、`routes/`、`usage/` 和接上 discord.js 的 Discord Bot：Discord 登入、建立與加入旅程、持久工作佇列、收集與匯入、摘要、規劃、路線、HTTPS 連結頁、`/.well-known/`、簽署日曆連結，以及 `deploy/` 的 Dockerfile。Bot 在伺服器開始監聽後於背景連線，失敗時記錄原因並以遞增間隔（2 秒起、上限 5 分鐘）重試，不影響 API 與工作處理。第 2 節列的命令都已有實作。模型與地圖功能只在環境變數齊備時註冊，否則命令回 422 `UNSUPPORTED_COMMAND`、`GET /routes` 回 404，`GET /api/v1/capabilities` 如實回報。App 能用 Discord 登入、處理深層連結與加入，並依 capabilities 開關功能。**限制：** OpenRouter、Google Places／Routes、Whisper 相容轉錄、Discord OAuth 與閘道、EAS 建置、真機登入與 app link，都只以重播資料或假服務驗證（`npm test` 全部通過），從未實際呼叫，也沒有在裝置上跑過；下表稱「僅測試」。**第二波（後端）：** 地點類別標籤、移到他日、手動分組與取消分組、逐站的錯誤細節與營業時間警告、版本歷史與還原、規劃涵蓋整趟 90 天，見第 2 節末的「手動修改、版本與分類」。**仍待做：** 真服務與真機證據、每趟成本實測。啟動、重播、實機服務與安裝設定見 [英文 README](README.md)。
 
 ### 實作狀態（`6c98a8d`，11/29）
 
@@ -12,10 +12,10 @@
 
 | 範圍 | 已實作 | 僅測試（重播或假服務，從未實際呼叫） | 待做 |
 |---|---|---|---|
-| 手機 App | 四個分頁、Import log、地點詳情、Transport、Day 3 審閱。離線示範重播 AI Chat、Re-analyze、補地點、路線選擇。連後端時可審閱、套用、確認、暫停與恢復收集、手動加站、投票、筆記、匯出日曆，並依 capabilities 開啟 AI Chat、Ask AI、Change it with AI（`planner`）、Transport 路線（`routes`）、Re-analyze（`imports`）與補地點搜尋（`placeSearch`）；畫面會送出 `answer`、`resolve`、`exclude`、`edit_note`、`choose_route`、`retry_import`、`collect`。登入頁（Sign in with Discord、Try the offline demo）、Manage 的 Invite 與 Sign out、`waymark://trips/{t}[/proposals/{p}][?join=1]` 與同源 HTTPS 網址、8 秒輪詢與回前景重讀 | Discord 登入（PKCE、`expo-secure-store`、`expo-web-browser`；`auth.ts` 在 Node 測試，`native.ts` 沒有在裝置執行）、登入前保存連結並在登入後恢復、`?join=1`、`app.config.ts` 依 `EXPO_PUBLIC_WAYMARK_URL` 產生的 associatedDomains 與 intent filter。`tests/app-live-paths.test.ts` 用真的 client 對真的伺服器。建立旅程畫面（Create trip）：Bot 在沒有旅程的頻道回覆的 Open in app 連結 `{HTTPS 網址}/trips/new?guild&channel` 帶入頻道，Manage → Switch trip → New trip… 另有入口（離線示範不顯示），呼叫 `client.create` 並以白話顯示 `CHANNEL_*`、`AUTH_NOT_CONFIGURED` 等錯誤（僅測試，未在真機執行） | `summarize`／`add_place`／`preference`／`reorder` 的入口；伺服器已提供、App 尚未接上的：編輯旅程設定（`update_trip`）、Excluded places 清單與 Restore（`edit_memory/restore`）、網頁版登入與同源 API 基底（`return=web`、`WAYMARK_WEB_DIR`）、建立旅程畫面的頻道名稱（`GET /channels/{c}`）、旅程選擇清單的 `memberCount` 與排序、讀取 `expiresAt`；兩平台真機建置、簽署與行動網路驗證結果 |
-| HTTP API | `GET /health`；`/api/v1` 下 `GET /capabilities`（公開）、`/me`（含 `expiresAt`）、`/trips`（登入者加入的旅程，依開始日排序並帶 `memberCount`）、`GET /channels/{c}`（頻道名稱與讀取權）、`POST /trips`、`POST /trips/{t}/join`、`GET /trips/{t}`、`/proposals/{p}`、`/jobs/{j}`、`/places/search`（需 Maps 金鑰，否則 422）、`/routes`（需 Maps 金鑰，否則 404）、`/calendar.ics?version=N`、`POST /trips/{t}/commands`；`/auth/discord`（`?return=web` 回到網頁版）、`/auth/discord/callback`、`/auth/mobile/exchange`（別名 `/auth/exchange`）、`/auth/logout`。設定 `WAYMARK_WEB_DIR` 時，同一個伺服器也提供 Expo 網頁版（靜態檔與 SPA 回退）。公開頁 `/trips/{t}[/proposals/{p}]` 與建立旅程的 `/trips/new?guild&channel`、`/.well-known/apple-app-site-association`、`/.well-known/assetlinks.json`、簽署連結 `/calendar/{t}.ics`。bearer 是會滑動的 Discord session（每次使用延長為 7 天，自登入起最長 30 天），或只在本機開啟的兩個兩小時示範 token | 與 Discord 的 OAuth 交換和頻道權限檢查（假的 Discord fetch） | 無新路徑待做；`/places/search`、`/routes` 要有 Maps 金鑰才有真結果 |
-| 命令 | `collect`（範圍與 epoch）、`pause`（取消進行中的匯入與摘要）、`decide`、`confirm`、`unconfirm`、`edit_memory` 的九種編輯（含 `restore`）、`update_trip`（改名稱、日期、時區與細節）、`plan` 的 `manual`（`add_stop`、`remove_stop`、`retime`、`retime_day`、`reorder`，另有需 Routes 的 `choose_route`）。每個命令都需 `Idempotency-Key` | 需供應商的背景命令：`plan` 的 `draft`／`revise`、`answer`、`summarize`、`retry_import`，以及 `choose_route` 與 `/routes` 的真實 Google 回應。缺金鑰時回 422 `UNSUPPORTED_COMMAND` | 手動 `split`（回 422 `UNSUPPORTED_COMMAND`） |
-| 記憶、規劃、交通 | `trip/`（建立、加入、命令分派、簽署日曆連結）、`jobs/`（SQLite 佇列、去重、重試、取消、重啟恢復、完成事件）、`review/`（手動提案、差異、套用、確認、日曆）、`memory/` 的 epoch、收集範圍、來源去重與人工修正，`vote`、`set_candidate_note`、`vote_option` 不增加 revision，`usage/`（每次供應商呼叫一筆，`tripUsage` 加總） | `memory/` 的匯入（轉錄、擷取、Places 定位、寫入）與摘要、`planner/` 的草案、修改、澄清與行程檢查（ID、日界、重疊、營業時間、交通、分組與會合不動）、`routes/` 的交通選項 | 把 `TripPort`、`MemoryPort`、`ReviewPort`、`PlannerPort` 做成完整物件（現為函式、`LocalTripPort` 與 `MemoryService`，`acceptedVersion` 尚未進契約）；`tripUsage` 納入 Routes 並提供 API；真實每趟成本 |
+| 手機 App | 四個分頁、Import log、地點詳情、Transport、Day 3 審閱。離線示範重播 AI Chat、Re-analyze、補地點、路線選擇。連後端時可審閱、套用、確認、暫停與恢復收集、手動加站、投票、筆記、匯出日曆，並依 capabilities 開啟 AI Chat、Ask AI、Change it with AI（`planner`）、Transport 路線（`routes`）、Re-analyze（`imports`）與補地點搜尋（`placeSearch`）；畫面會送出 `answer`、`resolve`、`exclude`、`edit_note`、`choose_route`、`retry_import`、`collect`。登入頁（Sign in with Discord、Try the offline demo）、Manage 的 Invite 與 Sign out、`waymark://trips/{t}[/proposals/{p}][?join=1]` 與同源 HTTPS 網址、8 秒輪詢與回前景重讀 | Discord 登入（PKCE、`expo-secure-store`、`expo-web-browser`；`auth.ts` 在 Node 測試，`native.ts` 沒有在裝置執行）、登入前保存連結並在登入後恢復、`?join=1`、`app.config.ts` 依 `EXPO_PUBLIC_WAYMARK_URL` 產生的 associatedDomains 與 intent filter。`tests/app-live-paths.test.ts` 用真的 client 對真的伺服器。建立旅程畫面（Create trip）：Bot 在沒有旅程的頻道回覆的 Open in app 連結 `{HTTPS 網址}/trips/new?guild&channel` 帶入頻道，Manage → Switch trip → New trip… 另有入口（離線示範不顯示），呼叫 `client.create` 並以白話顯示 `CHANNEL_*`、`AUTH_NOT_CONFIGURED` 等錯誤（僅測試，未在真機執行） | `summarize`／`add_place`／`preference`／`reorder` 的入口；伺服器已提供、App 尚未接上的：移到他日（`move_stop`）、手動分組與取消分組（`split_day`、`split`）、版本歷史與還原（`GET /versions`、`restore_version`）、手動修改被拒時的逐站細節（`error.details.issues`）與提案警告的 `stopId`／`date`、地點的 Google 類別標籤、編輯旅程設定（`update_trip`）、Excluded places 清單與 Restore（`edit_memory/restore`）、網頁版登入與同源 API 基底（`return=web`、`WAYMARK_WEB_DIR`）、建立旅程畫面的頻道名稱（`GET /channels/{c}`）、旅程選擇清單的 `memberCount` 與排序、讀取 `expiresAt`；兩平台真機建置、簽署與行動網路驗證結果 |
+| HTTP API | `GET /health`；`/api/v1` 下 `GET /capabilities`（公開）、`/me`（含 `expiresAt`）、`/trips`（登入者加入的旅程，依開始日排序並帶 `memberCount`）、`GET /channels/{c}`（頻道名稱與讀取權）、`POST /trips`、`POST /trips/{t}/join`、`GET /trips/{t}`、`/proposals/{p}`、`/jobs/{j}`、`/versions`（接受版歷史，新到舊）、`/versions/{n}`（某一版的完整 `AcceptedPlan`）、`/places/search`（需 Maps 金鑰，否則 422）、`/routes`（需 Maps 金鑰，否則 404）、`/calendar.ics?version=N`、`POST /trips/{t}/commands`；`/auth/discord`（`?return=web` 回到網頁版）、`/auth/discord/callback`、`/auth/mobile/exchange`（別名 `/auth/exchange`）、`/auth/logout`。設定 `WAYMARK_WEB_DIR` 時，同一個伺服器也提供 Expo 網頁版（靜態檔與 SPA 回退）。公開頁 `/trips/{t}[/proposals/{p}]` 與建立旅程的 `/trips/new?guild&channel`、`/.well-known/apple-app-site-association`、`/.well-known/assetlinks.json`、簽署連結 `/calendar/{t}.ics`。bearer 是會滑動的 Discord session（每次使用延長為 7 天，自登入起最長 30 天），或只在本機開啟的兩個兩小時示範 token | 與 Discord 的 OAuth 交換和頻道權限檢查（假的 Discord fetch） | 無新路徑待做；`/places/search`、`/routes` 要有 Maps 金鑰才有真結果 |
+| 命令 | `collect`（範圍與 epoch）、`pause`（取消進行中的匯入與摘要）、`decide`、`confirm`、`unconfirm`、`edit_memory` 的九種編輯（含 `restore`）、`update_trip`（改名稱、日期、時區與細節）、`plan` 的 `manual`（`add_stop`、`remove_stop`、`retime`、`retime_day`、`reorder`、`move_stop`、`split_day`、`split`（含 `split: null` 取消分組）、`restore_version`，另有需 Routes 的 `choose_route`）。每個命令都需 `Idempotency-Key` | 需供應商的背景命令：`plan` 的 `draft`／`revise`、`answer`、`summarize`、`retry_import`，以及 `choose_route` 與 `/routes` 的真實 Google 回應。缺金鑰時回 422 `UNSUPPORTED_COMMAND` | 規劃模型還不會產生 `move_stop`、`split_day`、`restore_version`（`planner/schema.ts` 只收原本五種）；契約沒有「兩組以上」的分組（`Day.split` 固定兩組） |
+| 記憶、規劃、交通 | `trip/`（建立、加入、命令分派、簽署日曆連結）、`jobs/`（SQLite 佇列、去重、重試、取消、重啟恢復、完成事件）、`review/`（手動提案、差異、套用、確認、日曆、版本歷史與還原、手動修改的營業時間警告）、`memory/` 的 epoch、收集範圍、來源去重與人工修正，`vote`、`set_candidate_note`、`vote_option` 不增加 revision，`usage/`（每次供應商呼叫一筆，`tripUsage` 加總） | `memory/` 的匯入（轉錄、擷取、Places 定位、寫入）與摘要、`planner/` 的草案、修改、澄清與行程檢查（ID、日界、重疊、營業時間、交通、分組與會合不動；涵蓋整趟，最長 90 天）、`routes/` 的交通選項 | 把 `TripPort`、`MemoryPort`、`ReviewPort`、`PlannerPort` 做成完整物件（現為函式、`LocalTripPort` 與 `MemoryService`，`acceptedVersion` 尚未進契約）；`tripUsage` 納入 Routes 並提供 API；真實每趟成本 |
 | Discord | 無（全部需要 Discord） | 七種卡片 #18、#11、#22、#12、#19、#20、#21 與 Save & finish 對話框、discord.js 閘道（提及、訊息、按鈕、Modal，背景連線與重試）、每次點擊重查頻道讀取權、卡片與對話框存 SQLite 並在重啟後恢復、工作結束自動貼卡、Download .ics 回覆 15 分鐘的簽署連結。`discord/e2e.test.ts` 用假 client 走完整條流程 | 用真實 Discord 伺服器、權限與 Message Content intent 驗證；`permissions=84992` 的邀請連結還沒用過 |
 | 供應商 | `model/` 的中立 `Usage`、`generateValidated`（一次修復、一次暫時性重試）、`provider_attempts` 紀錄；轉錄網址可設定 | OpenRouter chat（`json_schema`）、Whisper 相容轉錄（預設 OpenRouter 網址，可換 OpenAI）、Google Places、Google Routes，金鑰由伺服器在環境變數齊備時注入；Anthropic adapter 保留但沒有接線 | 實際呼叫並記錄各模型的結構化輸出成功率、修復次數與每次成本；擁有者決定轉錄供應商 |
 | 部署 | 可設定的主機、連接埠、`WAYMARK_PUBLIC_URL`、CORS 來源、`WAYMARK_DEV_SESSIONS`、`WAYMARK_DB_PATH`，`.env.example`、`seed:demo`（示範旅程從今天起 14 天後開始，日期、行程與 `p7` 一起平移）、`deploy/Dockerfile`（含網頁版建置階段與 `WAYMARK_WEB_DIR`）與 `deploy/README.md`、`eas.json` 的 `preview` 設定 | `/.well-known/` 檔與安裝說明頁（由環境變數產生，測試只檢查內容，Apple 與 Google 還沒實際抓取） | 公開 HTTPS 主機、固定網域、持久磁碟（Dockerfile 已用 Podman 建置並執行，`docker` 指令在本機沒有權限）、簽署 APK 與 ad hoc iOS 安裝包、填入 `APPLE_TEAM_ID` 與簽章指紋 |
@@ -98,7 +98,7 @@ flowchart LR
 
 ## 2. 大家共用的 API
 
-A 的 App 經由 HTTPS 呼叫下表的路徑，全部以 `/api/v1` 開頭。B 的 Discord Bot 在同一個後端程序呼叫 `TripPort`。兩端共用旅程權限、操作與版本。可從附錄複製完整 TypeScript 型別，或從 repo 匯入。[共用契約](packages/contracts/src/index.ts)。附錄與該檔逐字相同。下表的路徑與命令都已在後端實作，逐項狀態見上方「實作狀態」表。Bot 在同一個程序透過 `discord/server-ports.ts` 呼叫 `trip/service.ts` 的 `LocalTripPort`。它是 `TripPort` 的子集（`list`、`forChannel`、`create`、`join`、`view`、`proposal`、`job`、`calendar`、`run`，加上記憶模組的 `onMessage`、`searchPlaces`），另有契約沒有的 `acceptedVersion(actor, tripId, version)`（讀取包含歷史的接受版）。`routeOptions` 走 `routes/service.ts`，沒有放進 `TripPort`。`acceptedVersion` 仍須納入契約或改用 `ReviewPort`。
+A 的 App 經由 HTTPS 呼叫下表的路徑，全部以 `/api/v1` 開頭。B 的 Discord Bot 在同一個後端程序呼叫 `TripPort`。兩端共用旅程權限、操作與版本。可從附錄複製完整 TypeScript 型別，或從 repo 匯入。[共用契約](packages/contracts/src/index.ts)。附錄與該檔逐字相同。下表的路徑與命令都已在後端實作，逐項狀態見上方「實作狀態」表。Bot 在同一個程序透過 `discord/server-ports.ts` 呼叫 `trip/service.ts` 的 `LocalTripPort`。它是 `TripPort` 的子集（`list`、`forChannel`、`create`、`join`、`view`、`proposal`、`job`、`calendar`、`run`，加上記憶模組的 `onMessage`、`searchPlaces`），另有契約沒有的 `acceptedVersion(actor, tripId, version)`（讀取包含歷史的接受版）與 `versions(actor, tripId)`（接受版歷史列表，回契約的 `VersionSummary[]`）。`routeOptions` 走 `routes/service.ts`，沒有放進 `TripPort`。`acceptedVersion` 與 `versions` 仍須納入契約或改用 `ReviewPort`。
 
 ### 手機從 Discord 登入
 
@@ -128,7 +128,9 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | GET `/trips/{t}` | 無 body | 200 `TripView`，包括基本資料、成員、收集狀態、記憶、已接受版本及待審提案。A 的四個分頁共用這份快照 |
 | GET `/trips/{t}/proposals/{p}` | 無 body | 200 `Proposal`，可查看已套用、拒絕或過期的提案。Bot 卡片可用 ID 重新讀取狀態 |
 | GET `/trips/{t}/jobs/{j}` | 無 body | 200 `Job`。輪詢至終態，取回提案、澄清問題、摘要、記憶版本或失敗原因 |
-| GET `/trips/{t}/places/search?q=...` | 成員輸入的地名或地址 | 200 `Place[]`。B 驗證成員，C 搜尋 Places。選中的 placeId 可綁回原候選，或從地圖加新地點。已實作（僅以重播驗證），需 Places 金鑰（`GOOGLE_PLACES_API_KEY`，或共用的 `GOOGLE_MAPS_API_KEY`），否則對成員回 422 `UNSUPPORTED_COMMAND`。空字串回 `[]`，超過 200 字回 422 `INVALID_INPUT`，Google 失敗回 502 `UPSTREAM_UNAVAILABLE` |
+| GET `/trips/{t}/versions` | 無 body | 200 `VersionSummary[]`，新到舊，每筆一個接受版：`version`、`acceptedAt` 與 `acceptedBy`（把它變成接受版的成員；`update_trip` 平移日期或換時區產生的版本也記錄操作者）、`differences`（該版相對前一版的差異，與提案上顯示的相同）、`confirmedBy`（成員 ID）、`current`。歷史功能之前就存在的版本沒有 `acceptedAt`／`acceptedBy`，`differences` 為空。只有成員、且仍讀得到旅程頻道的人可讀，與其他旅程讀取相同（403／401）。已實作 |
+| GET `/trips/{t}/versions/{n}` | 版本號 `n`（正整數） | 200 `AcceptedPlan`：該版完整行程與當時的 `confirmedBy`。`n` 不存在回 404 `NOT_FOUND`，不是正整數回 422 `INVALID_INPUT`。權限同上。要回到舊版不是直接覆寫，而是送 `plan/manual` 的 `restore_version`（見本節末），產生一般的待審提案。已實作 |
+| GET `/trips/{t}/places/search?q=...` | 成員輸入的地名或地址 | 200 `Place[]`，每筆除 `id`、`name`、座標、`address`、`city` 外，Google 有給時還帶 `primaryType` 與 `types`（最多 12 個），伺服器用它們決定類別標籤。B 驗證成員，C 搜尋 Places。選中的 placeId 可綁回原候選，或從地圖加新地點。已實作（僅以重播驗證），需 Places 金鑰（`GOOGLE_PLACES_API_KEY`，或共用的 `GOOGLE_MAPS_API_KEY`），否則對成員回 422 `UNSUPPORTED_COMMAND`。空字串回 `[]`，超過 200 字回 422 `INVALID_INPUT`，Google 失敗回 502 `UPSTREAM_UNAVAILABLE` |
 | GET `/trips/{t}/routes?version=2&from=s1&to=s2&modes=rail,bus` | 已接受版本、同一段交通的站點 ID、允許的方式 | 200 `RouteOption[]`。預設 Rail + Bus。顯示可取得的時間、票價、轉乘、步驟。Use 將 optionId 送入手動提案。無可用選項回空陣列。已實作（僅以重播驗證），只在設定 Routes 金鑰（`GOOGLE_ROUTES_API_KEY`，或共用的 `GOOGLE_MAPS_API_KEY`）時註冊，否則 404 `NOT_FOUND`。`modes` 可選 `walk,rail,bus,taxi,bike,drive`，`taxi` 恆為空陣列；兩站須在同一天；出發時間是 `from` 站在該版本的結束時間；任一站沒有已定位的地點回空陣列；Google 對所有方式都失敗回 502 `UPSTREAM_UNAVAILABLE`。App 連後端且 `routes` 為真時使用，離線示範仍用樣本路線 |
 | GET `/trips/{t}/calendar.ics?version=2` | 已接受版本號 | 200 `text/calendar`。D 匯出指定版本，A 以登入憑證讀取檔案，透過手機的分享選單匯出。版本不存在回 404，`version` 缺漏或不是正整數回 422 `INVALID_INPUT`。已實作，可匯出歷史版本。Discord #21 的 Download .ics 改用簽署連結 `GET /calendar/{t}.ics?version&member&exp&sig`，15 分鐘有效、綁定一位成員，且該人仍須是旅程成員，它不是 bearer |
 
@@ -146,10 +148,10 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 |---|---|---|---|---|
 | `collect` | `scope: ReadScope` | B，確認範圍後啟動或恢復 | 200 `TripView` | 已實作。第一次呼叫或暫停後呼叫都開始新 epoch；已在收集時重複同一範圍不變，改範圍則取消舊 epoch 的工作。`from_message` 要有 `messageId`。Discord 的 #18 呼叫它（僅測試） |
 | `pause` | 無 | B，保存目前接受版、停止收集 | 200 `TripView` | 已實作。停止收集，取消進行中的匯入與摘要工作並把來源標為 `cancelled`；晚到的結果因 epoch 不符被丟棄 |
-| `edit_memory` | `memoryRevision, edit: MemoryEdit` | C，人工補景點、澄清、改偏好、排除、還原排除或投票 | 200 `TripView` | 已實作，九種編輯全部可用。`restore` 是 `exclude` 的反向：被排除的候選（仍在 `memory.candidates`，`state` 為 `excluded`，App 的「Excluded places」清單就是這些）回到 `resolved`（有地點）或 `unresolved`，保留票與筆記；不是排除狀態時不變。只有 `resolve`、`exclude`、`restore`、`add_place`、`preference`、`edit_note` 增加 `memory.revision` 並使基準不符的待審提案變為 `stale`；`vote`、`set_candidate_note`、`vote_option` 不增加。`resolve` 的 `placeId` 須來自先前的搜尋結果 |
+| `edit_memory` | `memoryRevision, edit: MemoryEdit` | C，人工補景點、澄清、改偏好、排除、還原排除或投票 | 200 `TripView` | 已實作，九種編輯全部可用。`restore` 是 `exclude` 的反向：被排除的候選（仍在 `memory.candidates`，`state` 為 `excluded`，App 的「Excluded places」清單就是這些）回到 `resolved`（有地點）或 `unresolved`，保留票與筆記；不是排除狀態時不變。只有 `resolve`、`exclude`、`restore`、`add_place`、`preference`、`edit_note` 增加 `memory.revision` 並使基準不符的待審提案變為 `stale`；`vote`、`set_candidate_note`、`vote_option` 不增加。`resolve` 的 `placeId` 須來自先前的搜尋結果。`resolve`、`add_place` 與匯入把地點接到沒有標籤的候選時，依 Google 的 `primaryType`／`types` 設類別標籤（`Food`、`Sights`、`Transit`、`Stay`、`Shopping`，對應不到就不加）；已有標籤（例如手動或模型給的）一律保留。對已配對同一地點的候選再 `resolve` 一次，只補上類別，不增加 `revision` |
 | `retry_import` | `sourceId` | B 載入原先獲准的分享與媒體，C 重試該筆失敗的匯入 | 202 `JobRef`，成功結果為 `{kind:"memory",revision}` | 已實作（僅測試）。需 OpenRouter 抽取模型與 Places 金鑰，否則 422 `UNSUPPORTED_COMMAND`。只重試失敗或已取消、仍在範圍內、尚無重試進行中的來源（匯入因逾時或伺服器重啟中斷時，來源會標為 `failed` 並附原因；卡在 `queued`／`running` 但工作已不存在的來源也可重試），否則 409 `IMPORT_NOT_RETRYABLE` |
 | `summarize` | `range: SummaryRange` | B 篩選獲准訊息，C 保存摘要、筆記及可選的方向投票，回傳 summaryId | 202 `JobRef` | 已實作（僅測試）。需 `OPENROUTER_API_KEY` 與 `WAYMARK_MODEL_EXTRACTION`，否則 422 `UNSUPPORTED_COMMAND`；收集尚未開啟時回 409 `INVALID_INPUT` |
-| `plan` | `base: Base, request: PlanRequest, replacesProposalId?` | B 固定輸入快照，D 生成首案、自然語言修改或手動修改的預覽 | 202 `JobRef` | 已實作。`manual` 的 `add_stop`、`remove_stop`、`retime`、`retime_day`、`reorder`（保留分組與會合站）在同一個請求內結束；`choose_route` 需 Routes。`draft`、`revise` 是背景工作（僅測試），需 `OPENROUTER_API_KEY` 與 `WAYMARK_MODEL_PLANNING`，否則 422。手動 `split` 待做，回 422 `UNSUPPORTED_COMMAND` |
+| `plan` | `base: Base, request: PlanRequest, replacesProposalId?` | B 固定輸入快照，D 生成首案、自然語言修改或手動修改的預覽 | 202 `JobRef` | 已實作。`manual` 的 `add_stop`、`remove_stop`、`retime`、`retime_day`、`reorder`（保留分組與會合站）、`move_stop`、`split_day`、`split`、`restore_version` 在同一個請求內結束，語意見本節末的「手動修改、版本與分類」；`choose_route` 需 Routes。`draft`、`revise` 是背景工作（僅測試），需 `OPENROUTER_API_KEY` 與 `WAYMARK_MODEL_PLANNING`，否則 422。手動被拒時 job 的 `error.details.issues` 逐站說明原因；有 Places 金鑰時會查營業時間並以提案警告呈現 |
 | `answer` | `jobId` 及 `text` 或 `optionId`，二選一 | B 讀出原規劃工作保存的 `clarify`。選項 ID 須屬於該題，再將回答與來源交給 D | 202 新的 `JobRef` | 已實作（僅測試），條件同 `plan` 的模型規劃。原工作須是已成功並帶 `clarify` 的規劃，選項 ID 須屬該題，否則 422 `INVALID_INPUT`；基準已過期回 409 `STALE_BASE` |
 | `decide` | `proposalId, action: "apply" 或 "reject"` | D，套用或拒絕指定提案 | 200 `TripView` | 已實作 |
 | `confirm`／`unconfirm` | `planVersion` | D，記錄或撤回呼叫者對該版本的同意 | 200 `TripView` | 已實作 |
@@ -180,8 +182,9 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | 旅程中的物件不存在 | 404 `NOT_FOUND` | 重新載入旅程 |
 | 格式或參照錯誤 | 422 `INVALID_INPUT`（body 不是 JSON 時回 400 `INVALID_INPUT`） | 顯示原因，讓使用者修改 |
 | 還沒開始收集（`collection` 為 `inactive`；已暫停不算）就要求 `summarize` | 409 `INVALID_INPUT` | 先在 #18 開啟收集，再要求摘要 |
-| 已知不可行的行程 | 手動與模型規劃：工作 `failed` 並帶 `INFEASIBLE` 與具體衝突（HTTP 仍為 202 與 200）。沒有可修改的行程時 `revise` 也以此結束 | 顯示原因，讓使用者修改 |
-| 命令、手動變更或編輯在此伺服器沒有提供：未設定對應的模型或地圖金鑰、手動 `split`、沒有 Routes 的 `choose_route` | 422 `UNSUPPORTED_COMMAND`（`GET /capabilities` 會預先告知） | 隱藏或停用該操作 |
+| 已知不可行的行程 | 手動與模型規劃：工作 `failed` 並帶 `INFEASIBLE` 與具體衝突（HTTP 仍為 202 與 200）。沒有可修改的行程時 `revise` 也以此結束。手動修改另帶 `error.details.issues`（`StopIssue[]`：`code`、`message`、`stopId`、`otherStopId`、`date`），列出找到的每一個問題而不只是第一個，`message` 已寫出站名與時間 | 顯示原因；用 `stopId` 與 `date` 標在對應的列上 |
+| 要還原的版本，其日期已不在旅程內（旅程被平移或縮短）或時區不同 | 409 `TRIP_DATES_CHANGED`，訊息列出日期 | 說明該版不能還原；改用目前的版本編輯 |
+| 命令、手動變更或編輯在此伺服器沒有提供：未設定對應的模型或地圖金鑰、沒有 Routes 的 `choose_route`、不認得的手動變更種類 | 422 `UNSUPPORTED_COMMAND`（`GET /capabilities` 會預先告知） | 隱藏或停用該操作 |
 | Discord 登入未設定／登入發起過於頻繁 | 503 `AUTH_NOT_CONFIGURED`／429 `RATE_LIMITED`（帶 `Retry-After`） | 顯示伺服器尚未設定登入，改用離線示範／稍後重試 |
 | 頻道已有旅程／無法查證頻道權限 | 409 `CHANNEL_ALREADY_BOUND`／503 `CHANNEL_CHECK_UNAVAILABLE`（沒有 `DISCORD_BOT_TOKEN` 或 Discord 沒回應） | 改用該頻道已綁的旅程／稍後重試 |
 | 伺服器內部錯誤 | 500 `INTERNAL` | 顯示重試 |
@@ -191,7 +194,28 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | 外部模型或地圖服務失敗（含 OpenRouter 回應不符結構且已修復重試過） | 已受理的 job 進入 `failed`，附 `UPSTREAM_UNAVAILABLE` 與原因 | 顯示重試。單站缺少營業時間、交通估計則以 warning 或 null 呈現。同步的地點搜尋與 `/routes` 失敗時回 502 `UPSTREAM_UNAVAILABLE` |
 | 媒體無法取用（空檔、不支援的容器、無語音、未設定轉錄） | 匯入工作以 `failed`、`MEDIA_UNAVAILABLE` 結束，`Source.importState` 為 `failed` 並附原因，不是 `UPSTREAM_UNAVAILABLE`。貼文另有文字或分享連結時，音訊失敗不使整筆失敗 | 該分享標為失敗並顯示原因 |
 
-錯誤 body 格式為 `{"error":{"code":"STALE_BASE","message":"Refresh this trip and review the new version.","current":{"planVersion":2,"memoryRevision":4}}}`。若 job 開始後才發現資料已變動，查詢 job 仍回 HTTP 200，body 的 `status` 為 `failed`，`error.code` 同樣為 `STALE_BASE`。背景 job 輪詢時可回 `queued` 或 `running`，停止收集而取消的匯入工作回 `cancelled`。這些狀態、job 開始後才發現的 `STALE_BASE` 與 `IMPORT_NOT_RETRYABLE` 都已實作（模型工作僅以重播測試）；手動規劃在同一個請求內結束。契約的 `ApiErrorCode` 列出伺服器會送出的 18 個錯誤碼。
+錯誤 body 格式為 `{"error":{"code":"STALE_BASE","message":"Refresh this trip and review the new version.","current":{"planVersion":2,"memoryRevision":4}}}`。若 job 開始後才發現資料已變動，查詢 job 仍回 HTTP 200，body 的 `status` 為 `failed`，`error.code` 同樣為 `STALE_BASE`。背景 job 輪詢時可回 `queued` 或 `running`，停止收集而取消的匯入工作回 `cancelled`。這些狀態、job 開始後才發現的 `STALE_BASE` 與 `IMPORT_NOT_RETRYABLE` 都已實作（模型工作僅以重播測試）；手動規劃在同一個請求內結束。契約的 `ApiErrorCode` 列出伺服器會送出的 19 個錯誤碼。手動修改被拒時 body 多一個 `details`：`{"error":{"code":"INFEASIBLE","message":"…","details":{"issues":[{"code":"OVERLAP","message":"Longshan 13:00–14:00 starts before Lunch 12:15–13:15 ends.","stopId":"s9","otherStopId":"sLunch","date":"2026-11-22"}]}}}`（`details` 只出現在這種拒絕，其他錯誤不帶）。
+
+### 手動修改、版本與分類（第二波，後端）
+
+以下都走 `POST /trips/{t}/commands`，要 `Idempotency-Key`、成員身分與頻道讀取權，和其他命令一樣；回 202 `JobRef`，`GET /jobs/{j}` 讀結果。
+
+| 項目 | 行為 |
+|---|---|
+| **`move_stop { stopId, toDate, start, end }`** | 一個提案內把一個全員站點從原本那天搬到另一天：從原日移除（連同它的交通段，與 `remove_stop` 一樣不替鄰站補直達段），在目標日依時間插入。站點 ID 與來源保持不變，差異行寫 `Day 1 · Move Tamsui Old Street from Day 2, 14:00–15:15`。拒絕（`INFEASIBLE`，帶 `details.issues`）：分組處與會合站（`PROTECTED_STOP`）、某一組支線上的站（也是 `PROTECTED_STOP`，該站只屬於那幾位成員，請移除後重加）、不在旅程內的日期（`OUTSIDE_TRIP`）、同一天（`NO_CHANGE`，請用 `retime`）、不存在的站（`UNKNOWN_STOP`）、與目標日既有站點重疊（`OVERLAP`） |
+| **`split_day`** | `{ date, afterStopId, branches: SplitBranchDraft[], meeting: {stopId} 或 {candidateId,start,end} }`。從當天某個全員站點之後分成兩組，每組有成員與自己的站點（已解析的候選與時間）；`meeting` 是緊接在分開站點之後的既有全員站點，或新增一個。伺服器產生站點 ID 與每組的 `legs`（分開站 → 各站 → 會合站，時間未知），產生與規劃器相同的 `Day.split`，並把全員線上「分開站 → 會合站」的直達段拿掉。驗證：每位成員剛好在一組（`MEMBER_UNASSIGNED`／`MEMBER_IN_BOTH_GROUPS`／`NOT_A_MEMBER`）、兩組都要有人、至少一組有站點、組數：少於兩組 `TOO_FEW_GROUPS`，**多於兩組 `TOO_MANY_GROUPS`（`Day.split.branches` 的型別固定兩組，契約不動）**、各組站點時間遞增且不重疊、不早於分開站結束（`OVERLAP`）、會合站不早於任何一組的最後一站（`PAST_MEETUP`）、當天已分組（`ALREADY_SPLIT`，先取消）。檢查與規劃器共用 `review/manual.ts` 的 `dayIssues` |
+| **`split`** | 契約原有的種類，現在可用。`split: null` 取消當天的分組：支線站點從行程移除（候選仍在清單裡），會合站留在全員線上，補回分開站到會合站的直達段（時間未知）；當天沒有分組時 `NO_CHANGE`。`split: Day['split']`（完整結構、用戶端自選站點 ID）也接受，檢查同 `split_day`，伺服器重建 `legs` 與 `sourceIds`；一個請求可先 `split: null` 再送新的 `split` 重新分組。因此不另設 `unsplit` |
+| **`reorder`** | 早已實作，指令解析器本來就接受（`reorder.test.ts` 有經 HTTP 的測試）。App 尚未送出 |
+| **逐站的錯誤細節** | 不可行的手動修改，job 的 `error` 是 `INFEASIBLE`，`message` 已寫出站名與時間，並帶 `details.issues: StopIssue[]`：`code`、`message`、`stopId`（出問題的站，兩站衝突時是較晚的那站）、`otherStopId`、`date`。一次列出找到的所有問題。`code`：`OVERLAP`、`ENDS_BEFORE_START`、`OUTSIDE_DAY`、`DEPARTURE_OUTSIDE_DAY`、`PAST_MEETUP`、`TRAVEL_TIME`（交通時間不夠，已知分鐘數時）、`BAD_SPLIT`、`BAD_LEG`、`UNKNOWN_STOP`、`UNKNOWN_DAY`、`OUTSIDE_TRIP`、`UNRESOLVED_PLACE`、`PROTECTED_STOP`、`NOT_A_MEMBER`、`MEMBER_IN_BOTH_GROUPS`、`MEMBER_UNASSIGNED`、`TOO_FEW_GROUPS`、`TOO_MANY_GROUPS`、`ALREADY_SPLIT`、`NO_CHANGE`。App 用 `stopId` 找到列。規劃器的檢查不變（仍用自己的訊息） |
+| **營業時間警告** | 有 Places 金鑰時，手動修改只查「新增或移動的站點」的營業時間（和規劃器一樣只對動過的站）：整天休息 → `PLACE_CLOSED`，不在營業時間內 → `OUTSIDE_HOURS`，查了但沒有資料 → `HOURS_UNKNOWN`（規劃器同一個代碼），都是提案的 `warnings`，帶 `stopId`（對應 `preview` 裡那一站，含支線上的站）與 `date`，**不拒絕**。查詢失敗當作未知，同規劃器。Google 只回今天起七天內的營業時間，所以超出這個範圍的日子不查詢、也不警告（省下一次 Enterprise 等級的 Place Details 呼叫）。查詢在交易之外先做（網路呼叫），同一個 key 重送讀回第一次的結果、不再查。編輯舊提案（`replacesProposalId`）時，舊提案裡仍存在的非營業時間警告保留，營業時間警告重算。沒有金鑰就沒有營業時間檢查 |
+| **差異行的寫法** | 規劃器與手動提案相同，用旅程第幾天與旅程當地的時鐘，不出現日期或 ISO 時間：`Day 3 departure 08:30 → 11:00`、`Day 2 · Add Bopiliao Historic Block 14:10–14:50`、`Day 3 · Change Longshan Temple 13:00–14:00 → 13:05–14:05`、`Day 3 · Remove Chiang Kai-shek Memorial Hall`、`Day 1 · Move …`、`Day 2 · Reorder: A → B → C`、`Day 3 · Use rail (22 min) from A to B`、`Day 2 · Split after Tamsui Old Street: Mia + Alex \| Ben + Yuki; meet at Taipei Main Station 16:00`、`Day 2 · Merge the groups back into one`、`Restore version 1`（`review/describe.ts`）。Discord 卡片直接沿用 |
+| **版本歷史** | `GET /versions`（`VersionSummary[]`，新到舊）與 `GET /versions/{n}`（`AcceptedPlan`），見讀取表。資料表 `review_versions` 增加 `accepted_at`、`accepted_by`、`differences` 三欄（migration `review-version-meta-v1`）。套用提案與 `update_trip` 造成新版本時寫入。 |
+| **`restore_version { version }`** | 新的手動變更種類，必須是該請求唯一的變更（否則 422 `INVALID_INPUT`）。建立一般的待審提案：`preview` 是舊版的行程，基準是目前版本與記憶，差異行第一行是 `Restore version N`；之後 Apply 照常成為新版本（舊版不被改動，歷史只增不減）。**跨日期變更的決定：拒絕，不依位置平移。** 舊版的每一天都必須仍是旅程的日期（旅程變長時舊版仍適用，新增的日子是空的），且時區的 UTC offset 要與現在相同；否則 409 `TRIP_DATES_CHANGED`，訊息列出不在旅程內的日期。理由：平移會把行程搬到另一組日期，成員很難預期，而且旅程被平移時 `update_trip` 已經把「目前版」一併搬過去，要的話從目前版編輯即可。其他拒絕：版本不存在 404 `NOT_FOUND`、就是目前這一版或與目前相同（`INFEASIBLE`，`NO_CHANGE`）、舊版用到的地點現在已不在清單（被排除，`UNRESOLVED_PLACE`，先 `restore` 該地點）。 |
+| **誰確認了** | 不需新欄位：`TripView.accepted.confirmedBy` 是成員 ID，與 `TripView.members` 對照就得到已確認與未確認的名字；每個歷史版本的 `confirmedBy` 也在 `VersionSummary` 與 `AcceptedPlan` 裡。Bot 提醒不在範圍內 |
+| **地點類別** | Places 搜尋的欄位遮罩加上 `places.primaryType,places.types`，`Place` 多兩個選填欄位 `primaryType`、`types`。這兩個欄位和 `displayName`、`formattedAddress`、`addressComponents`、`location` 一樣屬於 Text Search **Pro** 等級，所以搜尋費用等級不變（營業時間、評分等 Enterprise 欄位仍只在 `facts` 查詢才要）。`resolve`、`add_place` 與匯入把地點接到沒有標籤的候選時，用對照表設標籤：餐飲類（restaurant、cafe、bakery、bar、food、各種 `*_restaurant`、night_market）→ `Food`；tourist_attraction、museum、park、temple、shrine、church、historical_landmark、zoo、aquarium、art_gallery 等 → `Sights`；train_station、subway_station、transit_station、bus_station、airport 等 → `Transit`；lodging、hotel 等 → `Stay`；shopping_mall、market、store 等 → `Shopping`；其餘不設。先看 `primaryType`，再依 `types` 順序；夜市（名稱含 Night Market 或「夜市」）一律 `Food`。App 的 `categoryOf` 認得 Food、Shopping、Sights、Stay；`Transit` 顯示為灰色的「Transit」標籤。已有標籤（模型或手動）不動；匯入的佔位標籤 `shared-post` 不算類別，類別標籤接在它後面。程式在 `places/categories.ts` |
+| **規劃範圍** | `planner/time.ts` 的 `tripDates` 原本最多 31 天，90 天的旅程會被截掉後面的日子。現在涵蓋整趟，上限就是建立與 `update_trip` 允許的 90 天（`maxTripDays`）。營業時間查詢改成逐日（先排前面的日子），每次規劃最多 60 筆，所以很長的旅程是後面的日子不查 |
+| **範例資料** | `fixtures/trip-view.json` 的候選現在直接帶標籤與成員投票（離線示範原本在 `demo.ts` 補的那些，已移除），地點的 `city` 與 `trip.details.cities` 改成 `Taipei City`／`New Taipei City`，與伺服器對台灣城市的命名一致，臨場加入的地點不會多出第二個「Taipei」篩選 |
+
 
 ## 3. 後端模組怎麼接
 
@@ -328,7 +352,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 ```json
 {
-  "trip":{"id":"taipei","name":"Taipei Fall Trip","channelId":"ch1","channelName":"taipei-trip","timezone":"Asia/Taipei","firstDate":"2026-11-20","lastDate":"2026-11-22","creatorId":"mia","details":{"cities":["Taipei","New Taipei"],"stay":"Ximending hotel","flights":null,"pace":["Relaxed","Less walking"]}},
+  "trip":{"id":"taipei","name":"Taipei Fall Trip","channelId":"ch1","channelName":"taipei-trip","timezone":"Asia/Taipei","firstDate":"2026-11-20","lastDate":"2026-11-22","creatorId":"mia","details":{"cities":["Taipei City","New Taipei City"],"stay":"Ximending hotel","flights":null,"pace":["Relaxed","Less walking"]}},
   "members":[{"id":"mia","name":"Mia"},{"id":"alex","name":"Alex"},{"id":"ben","name":"Ben"},{"id":"yuki","name":"Yuki"}],
   "collection":"active","epoch":1,"scope":{"mode":"from_now"},
   "memory":{"revision":4,"preferences":[],
@@ -343,15 +367,15 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
       {"id":"ky2","origin":"discord","authorId":"ben","text":"Or visit Fisherman's Wharf, or simply leave the afternoon free.","url":null,"at":"2026-11-19T18:06:00+08:00"}
     ],
     "candidates":[
-      {"id":"memorial","label":"Chiang Kai-shek Memorial Hall","state":"resolved","place":{"id":"ChIJTamiuZ2pQjQRsmnfkkID6UM","name":"Chiang Kai-shek Memorial Hall","city":"Taipei","address":"Zhongzheng District, Taipei City, Taiwan 100","coordinates":{"lat":25.035502,"lng":121.5201832}},"choices":[],"sourceIds":["m1"],"votes":[]},
-      {"id":"lunch","label":"Ximending · Lunch","state":"resolved","place":{"id":"ChIJQXy1aAmpQjQR7UZhdHZCnLE","name":"Ay-Chung Flour-Rice Noodle","city":"Taipei","address":"No. 8-1, Emei St, Wanhua District, Taipei City, Taiwan 108","coordinates":{"lat":25.0432921,"lng":121.5077098}},"choices":[],"sourceIds":["m2"],"votes":[]},
-      {"id":"station","label":"Taipei Main Station","state":"resolved","place":{"id":"ChIJcYy0Y3KpQjQRXiW_s2lGln8","name":"Taipei Main Station","city":"Taipei","address":"Zhongzheng District, Taipei City, Taiwan 100","coordinates":{"lat":25.0474428,"lng":121.5170955}},"choices":[],"sourceIds":["m2"],"votes":[]},
-      {"id":"taipei101","label":"Taipei 101 Observatory","state":"resolved","place":{"id":"ChIJSTLZ6barQjQRMdkCqrP3CNU","name":"Taipei 101 Observatory","city":"Taipei","address":"Section 5, Xinyi Rd, Xinyi District, Taipei City, Taiwan 110","coordinates":{"lat":25.0336752,"lng":121.5648831}},"choices":[],"sourceIds":["m2"],"votes":[]},
-      {"id":"longshan","label":"Longshan Temple","state":"resolved","place":{"id":"ChIJCd7n16ipQjQRihzEWF4z6Pg","name":"Longshan Temple","city":"Taipei","address":"No. 211, Guangzhou St, Wanhua District, Taipei City, Taiwan 108","coordinates":{"lat":25.0373106,"lng":121.4998654}},"choices":[],"sourceIds":["m2"],"votes":[]},
-      {"id":"tamsui","label":"Tamsui Old Street","state":"resolved","place":{"id":"ChIJkf3MYFilQjQRxSE-z1AbDKQ","name":"Tamsui Old Street","city":"New Taipei","address":"Zhongzheng Rd, Tamsui District, New Taipei City, Taiwan 251","coordinates":{"lat":25.168927,"lng":121.4440921}},"choices":[],"sourceIds":["m0","m1","ky1"],"votes":[]},
-      {"id":"bopiliao","label":"Bopiliao Historic Block","state":"resolved","place":{"id":"ChIJ3bYX0KipQjQR6Q_UrbthM_8","name":"Bopiliao Historic Block","city":"Taipei","address":"Kangding Rd, Wanhua District, Taipei City, Taiwan 108","coordinates":{"lat":25.036838,"lng":121.5021648}},"choices":[],"sourceIds":["ky1"],"votes":[]},
-      {"id":"dihua","label":"Dihua Street","state":"resolved","place":{"id":"ChIJeXELiROpQjQR1REJMdOO8Xo","name":"Dihua Street","city":"Taipei","address":"Section 1, Dihua St, Datong District, Taipei City, Taiwan 103","coordinates":{"lat":25.0551019,"lng":121.509983}},"choices":[],"sourceIds":["ky1"],"votes":[]},
-      {"id":"wharf","label":"Fisherman's Wharf","state":"resolved","place":{"id":"ChIJY0IVMS6lQjQRoEDkhKz2QTI","name":"Fisherman's Wharf","city":"New Taipei","address":"Guanhai Rd, Tamsui District, New Taipei City, Taiwan 251","coordinates":{"lat":25.1830092,"lng":121.4121084}},"choices":[],"sourceIds":["ky2"],"votes":[]}
+      {"id":"memorial","label":"Chiang Kai-shek Memorial Hall","state":"resolved","place":{"id":"ChIJTamiuZ2pQjQRsmnfkkID6UM","name":"Chiang Kai-shek Memorial Hall","city":"Taipei City","address":"Zhongzheng District, Taipei City, Taiwan 100","coordinates":{"lat":25.035502,"lng":121.5201832}},"choices":[],"sourceIds":["m1"],"votes":[{"memberId":"mia","value":"check"},{"memberId":"alex","value":"check"},{"memberId":"ben","value":"heart"},{"memberId":"yuki","value":"check"}],"tags":["Sights"]},
+      {"id":"lunch","label":"Ximending · Lunch","state":"resolved","place":{"id":"ChIJQXy1aAmpQjQR7UZhdHZCnLE","name":"Ay-Chung Flour-Rice Noodle","city":"Taipei City","address":"No. 8-1, Emei St, Wanhua District, Taipei City, Taiwan 108","coordinates":{"lat":25.0432921,"lng":121.5077098}},"choices":[],"sourceIds":["m2"],"votes":[{"memberId":"mia","value":"check"},{"memberId":"alex","value":"heart"},{"memberId":"ben","value":"check"},{"memberId":"yuki","value":"check"}],"tags":["Food"]},
+      {"id":"station","label":"Taipei Main Station","state":"resolved","place":{"id":"ChIJcYy0Y3KpQjQRXiW_s2lGln8","name":"Taipei Main Station","city":"Taipei City","address":"Zhongzheng District, Taipei City, Taiwan 100","coordinates":{"lat":25.0474428,"lng":121.5170955}},"choices":[],"sourceIds":["m2"],"votes":[],"tags":["Transit"]},
+      {"id":"taipei101","label":"Taipei 101 Observatory","state":"resolved","place":{"id":"ChIJSTLZ6barQjQRMdkCqrP3CNU","name":"Taipei 101 Observatory","city":"Taipei City","address":"Section 5, Xinyi Rd, Xinyi District, Taipei City, Taiwan 110","coordinates":{"lat":25.0336752,"lng":121.5648831}},"choices":[],"sourceIds":["m2"],"votes":[{"memberId":"mia","value":"heart"},{"memberId":"ben","value":"check"},{"memberId":"yuki","value":"heart"}],"tags":["Sights"]},
+      {"id":"longshan","label":"Longshan Temple","state":"resolved","place":{"id":"ChIJCd7n16ipQjQRihzEWF4z6Pg","name":"Longshan Temple","city":"Taipei City","address":"No. 211, Guangzhou St, Wanhua District, Taipei City, Taiwan 108","coordinates":{"lat":25.0373106,"lng":121.4998654}},"choices":[],"sourceIds":["m2"],"votes":[{"memberId":"mia","value":"check"},{"memberId":"alex","value":"minus"},{"memberId":"ben","value":"check"}],"tags":["Sights"]},
+      {"id":"tamsui","label":"Tamsui Old Street","state":"resolved","place":{"id":"ChIJkf3MYFilQjQRxSE-z1AbDKQ","name":"Tamsui Old Street","city":"New Taipei City","address":"Zhongzheng Rd, Tamsui District, New Taipei City, Taiwan 251","coordinates":{"lat":25.168927,"lng":121.4440921}},"choices":[],"sourceIds":["m0","m1","ky1"],"votes":[{"memberId":"mia","value":"heart"},{"memberId":"alex","value":"check"},{"memberId":"ben","value":"check"},{"memberId":"yuki","value":"check"}],"tags":["Food"],"description":"A riverside old street with fish ball soup, iron eggs, and A-gei."},
+      {"id":"bopiliao","label":"Bopiliao Historic Block","state":"resolved","place":{"id":"ChIJ3bYX0KipQjQR6Q_UrbthM_8","name":"Bopiliao Historic Block","city":"Taipei City","address":"Kangding Rd, Wanhua District, Taipei City, Taiwan 108","coordinates":{"lat":25.036838,"lng":121.5021648}},"choices":[],"sourceIds":["ky1"],"votes":[],"tags":["Sights"]},
+      {"id":"dihua","label":"Dihua Street","state":"resolved","place":{"id":"ChIJeXELiROpQjQR1REJMdOO8Xo","name":"Dihua Street","city":"Taipei City","address":"Section 1, Dihua St, Datong District, Taipei City, Taiwan 103","coordinates":{"lat":25.0551019,"lng":121.509983}},"choices":[],"sourceIds":["ky1"],"votes":[{"memberId":"mia","value":"check"},{"memberId":"alex","value":"check"},{"memberId":"ben","value":"heart"},{"memberId":"yuki","value":"check"}],"tags":["Sights"]},
+      {"id":"wharf","label":"Fisherman's Wharf","state":"resolved","place":{"id":"ChIJY0IVMS6lQjQRoEDkhKz2QTI","name":"Fisherman's Wharf","city":"New Taipei City","address":"Guanhai Rd, Tamsui District, New Taipei City, Taiwan 251","coordinates":{"lat":25.1830092,"lng":121.4121084}},"choices":[],"sourceIds":["ky2"],"votes":[{"memberId":"mia","value":"heart"},{"memberId":"alex","value":"heart"},{"memberId":"ben","value":"check"}],"tags":["Sights"]}
     ]
   },
   "accepted":{"version":1,"confirmedBy":[],"itinerary":{"days":[
@@ -436,9 +460,9 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 | B1 | 命令入口、`Idempotency-Key` 去重與衝突、成員檢查、`auth/`（Discord 登入、session，僅測試）、`trip/`（`POST /trips`、`join`、簽署日曆連結）、`jobs/`（佇列、重試、取消、重啟恢復、完成事件）、`http/`、`GET /capabilities` | `TripPort` 整體物件，`acceptedVersion` 納入契約 |
 | B2 | 七種卡片、Save & finish 對話框、discord.js 閘道、按鈕 ID、點擊者身分與頻道權限重查、卡片綁定與對話框持久化、工作結束自動貼卡、Download .ics 簽署連結、重播去重、跨端重畫（皆僅測試） | 真實 Discord 伺服器驗證、邀請連結與 Message Content intent 實測 |
 | C1 | OpenRouter adapter、`generateValidated`、中立用量與成本、`provider_attempts` 紀錄、Whisper 相容轉錄（網址可設定）、Google Places、Google Routes，皆僅以重播驗證；Anthropic adapter 保留 | 對實際服務各跑一次並記錄模型 ID、成功率、修復次數與每次成本；轉錄供應商決定；Routes 納入 `tripUsage` |
-| C2 | `memory/`：epoch 與收集範圍、匯入（轉錄、擷取、定位、合併、`importState`）、`retry_import`、摘要與方向票、`edit_memory` 九種、`GET /places/search`（匯入與摘要僅重播） | 真實分享的正確率、誤辨與虛構地點數（目標 0） |
-| D1 | `planner/`：draft、revise、answer、clarify、`INFEASIBLE`、`STALE_BASE`、`replacesProposalId`；`routes/`：路線選項、`choose_route`；`reorder`；營業時間與交通估計（僅重播） | 手動 `split`、真實模型與路線服務的驗收紀錄 |
-| D2 | 提案、套用、拒絕、逐人確認、競爭 Apply、歷史版本與日曆（`review/`） | 包成 `ReviewPort`、`acceptedVersion` 納入契約 |
+| C2 | `memory/`：epoch 與收集範圍、匯入（轉錄、擷取、定位、合併、`importState`）、`retry_import`、摘要與方向票、`edit_memory` 九種、`GET /places/search`（匯入與摘要僅重播）、依 Google 類別設定地點標籤 | 真實分享的正確率、誤辨與虛構地點數（目標 0） |
+| D1 | `planner/`：draft、revise、answer、clarify、`INFEASIBLE`、`STALE_BASE`、`replacesProposalId`；`routes/`：路線選項、`choose_route`；`reorder`、`move_stop`、手動 `split_day`／`split`；營業時間與交通估計（僅重播）；規劃涵蓋整趟最長 90 天 | 真實模型與路線服務的驗收紀錄；規劃模型還不會產生新的手動變更種類 |
+| D2 | 提案、套用、拒絕、逐人確認、競爭 Apply、歷史版本列表與讀取（`GET /versions`、`/versions/{n}`）、`restore_version`、手動修改的營業時間警告與逐站錯誤細節、日曆（`review/`） | 包成 `ReviewPort`、`acceptedVersion` 與 `versions` 納入契約 |
 | Q1 | `tests/review-flow.test.ts`、`tests/app-live-paths.test.ts`、各模組測試與 11/25 的三張截圖（版面為 M2 重繪前） | `tests/integration/`、三情境的外部入口重跑、真機與真服務證據 |
 
 **交給主對話的開工指令**（準備實作時使用）：
@@ -616,6 +640,8 @@ export type ScopedSource = {
 export type Place = {
   id: Id; name: string; coordinates: { lat: number; lng: number } | null
   address?: string; city?: string
+  // Wave 2: Google's own classification (`primaryType` and `types` of the Places result), kept so the server can derive a category tag.
+  primaryType?: string; types?: string[]
 }
 export type Candidate = {
   id: Id; label: string; state: 'unresolved' | 'resolved' | 'excluded'
@@ -659,15 +685,40 @@ export type Day = {
   split: { afterStopId: Id; branches: [Branch, Branch]; meetingStopId: Id } | null
 }
 export type Itinerary = { days: Day[] }
+// `confirmedBy` holds member IDs; with TripView.members the app shows who has confirmed and who has not.
 export type AcceptedPlan = { version: number; itinerary: Itinerary; confirmedBy: Id[] }
+// One row of GET /api/v1/trips/{t}/versions (newest first). `GET /trips/{t}/versions/{n}` returns the AcceptedPlan itself.
+export type VersionSummary = {
+  version: number
+  // When the version became the accepted one, and by whom (the member who applied a change). Absent for versions stored before history was recorded.
+  acceptedAt?: string; acceptedBy?: Id
+  // What this version changed from the one before it, as shown on the proposal.
+  differences: string[]
+  confirmedBy: Id[]
+  // True for the version that is accepted now.
+  current: boolean
+}
 export type ManualChange =
   | { kind: 'add_stop'; date: string; candidateId: Id; start: string; end: string }
   | { kind: 'remove_stop'; stopId: Id }
   | { kind: 'retime'; stopId: Id; start: string; end: string }
   | { kind: 'retime_day'; date: string; departAt: string }
   | { kind: 'reorder'; date: string; stopIds: Id[] }
+  // `split` is a full Day['split'] (the client supplies the stops, their IDs and the legs); `split: null` merges the day back into one group.
+  // `split_day` is the form to prefer when making a split: the server creates the stops, IDs and legs.
   | { kind: 'split'; date: string; split: Day['split'] }
   | { kind: 'choose_route'; fromStopId: Id; toStopId: Id; optionId: Id }
+  // Wave 2 additions.
+  // Moves one whole-group stop to another day in a single proposal.
+  | { kind: 'move_stop'; stopId: Id; toDate: string; start: string; end: string }
+  // Splits a day into two groups after an existing whole-group stop. `meeting` is either the whole-group stop that already follows
+  // `afterStopId`, or a new stop (a resolved candidate and its time) that is put right after it.
+  | { kind: 'split_day'; date: string; afterStopId: Id; branches: SplitBranchDraft[]
+    meeting: { stopId: Id } | { candidateId: Id; start: string; end: string } }
+  // A new pending proposal whose itinerary is an earlier accepted version (see GET /trips/{t}/versions). It must be the only change of its request.
+  | { kind: 'restore_version'; version: number }
+// One group of a manual split: who goes, and where and when (resolved candidates only).
+export type SplitBranchDraft = { memberIds: Id[]; stops: { candidateId: Id; start: string; end: string }[] }
 export type PlanContext = {
   date: string
   window?: { start: string; end: string }
@@ -678,7 +729,9 @@ export type PlanRequest =
   | { kind: 'revise'; instruction: string; context?: PlanContext }
   | { kind: 'manual'; changes: ManualChange[] }
 export type Base = { planVersion: number; memoryRevision: number }
-export type Warning = { code: string; message: string; stopId?: Id }
+// Planner codes: HOURS_UNKNOWN and others. Manual changes add PLACE_CLOSED and OUTSIDE_HOURS (opening-hours checks, never a refusal).
+// `stopId` is the row the warning belongs to; `date` is the trip day it is about.
+export type Warning = { code: string; message: string; stopId?: Id; date?: string }
 export type Proposal = {
   id: Id; base: Base; status: 'pending' | 'accepted' | 'rejected' | 'stale'
   preview: Itinerary; differences: string[]; warnings: Warning[]; sourceIds: Id[]
@@ -689,7 +742,13 @@ export type Outcome =
   | { kind: 'clarify'; question: string; options?: PlanningOption[] }
   | { kind: 'memory'; revision: number }
   | { kind: 'summary'; summaryId: Id; sourceIds: Id[] }
-export type ApiError = { error: { code: string; message: string; current?: Base } }
+// One thing wrong with a manual change, tied to the stop and day it is about. `stopId` is the stop at fault (the later one of two that
+// clash, in which case `otherStopId` is the earlier). `code` is one of: OVERLAP, ENDS_BEFORE_START, OUTSIDE_DAY, DEPARTURE_OUTSIDE_DAY,
+// PAST_MEETUP, TRAVEL_TIME, BAD_SPLIT, BAD_LEG, UNKNOWN_STOP, UNKNOWN_DAY, OUTSIDE_TRIP, UNRESOLVED_PLACE, PROTECTED_STOP, NOT_A_MEMBER,
+// MEMBER_IN_BOTH_GROUPS, MEMBER_UNASSIGNED, TOO_FEW_GROUPS, ALREADY_SPLIT, NO_CHANGE.
+export type StopIssue = { code: string; message: string; stopId?: Id; otherStopId?: Id; date?: string }
+// `details.issues` is present on an INFEASIBLE refusal of a manual change (including a failed job's `error`): every problem found, not only the first.
+export type ApiError = { error: { code: string; message: string; current?: Base; details?: { issues: StopIssue[] } } }
 export type Job =
   | { id: Id; status: 'queued' | 'running' | 'cancelled' }
   | { id: Id; status: 'succeeded'; result: Outcome }
@@ -800,7 +859,7 @@ export type ApiErrorCode =
   | 'UNAUTHENTICATED' | 'FORBIDDEN' | 'NOT_FOUND' | 'INVALID_INPUT' | 'INFEASIBLE' | 'UNSUPPORTED_COMMAND' | 'INTERNAL'
   | 'STALE_BASE' | 'ALREADY_DECIDED' | 'KEY_REUSED' | 'IMPORT_NOT_RETRYABLE' | 'UPSTREAM_UNAVAILABLE'
   | 'CHANNEL_ALREADY_BOUND' | 'CHANNEL_CHECK_UNAVAILABLE' | 'AUTH_NOT_CONFIGURED' | 'MEDIA_UNAVAILABLE' | 'RATE_LIMITED'
-  | 'TRIP_DAYS_IN_USE'
+  | 'TRIP_DAYS_IN_USE' | 'TRIP_DATES_CHANGED'
 
 // Wave 1 additions. GET /api/v1/channels/{channelId}: what the create-trip screen shows instead of a raw channel ID.
 export type ChannelInfo = {

@@ -13,6 +13,7 @@ import { settleImports } from './edit.js'
 import {
   extractInstruction, extractSchema, extractValidator, groundInstruction, groundSchema, groundValidator, type Mention,
 } from './extract.js'
+import { placeholderTag, tagFromPlace } from '../places/categories.js'
 import { currentWindow, inScope, rememberPlaces } from './scope.js'
 
 export type IngestPayload = { sourceId: string; epoch: number }
@@ -30,7 +31,6 @@ type Grounded =
 
 class StaleEpoch extends Error {}
 
-const placeholderTag = 'shared-post'
 const urlPattern = /https?:\/\/\S+/g
 
 export function normalizeName(value: string | undefined | null): string {
@@ -205,6 +205,7 @@ function merge(view: TripView, source: Source, grounded: Grounded[]): { planning
     const candidate: Candidate = {
       id: randomUUID(), label, state: place ? 'resolved' : 'unresolved', place, choices, sourceIds: [], votes: [], ...(tags && { tags }),
     }
+    tagFromPlace(candidate, place)
     candidates.push(candidate)
     planning = true
     return candidate
@@ -233,6 +234,7 @@ function merge(view: TripView, source: Source, grounded: Grounded[]): { planning
           target.state = 'resolved'
           target.place = item.place
           target.choices = []
+          tagFromPlace(target, item.place)
           planning = true
         }
         attach(target)

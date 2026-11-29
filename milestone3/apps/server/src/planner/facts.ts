@@ -6,25 +6,32 @@ export type FactsLookup = (placeId: string, date: string, timezone: string) => P
 const maxLookups = 60
 const batch = 6
 
-// Opening hours for every resolved candidate on the dates the plan may touch. A failed lookup is "unknown", never an
-// error: one slow place must not stop a plan. Without a lookup nothing is checked and nothing is warned about.
-export async function collectFacts(view: TripView, dates: string[], lookup: FactsLookup | undefined, signal?: AbortSignal): Promise<FactsMap> {
+// Looks up each (place, date) pair, at most `maxLookups` of them, a few at a time. A failed lookup is "unknown", never an error.
+export async function lookupFacts(pairs: [string, string][], lookup: FactsLookup, timezone: string, signal?: AbortSignal): Promise<FactsMap> {
   const facts: FactsMap = new Map()
-  if (!lookup) return facts
-  const wanted: [string, string][] = []
-  for (const candidate of view.memory.candidates) {
-    if (candidate.state !== 'resolved' || !candidate.place?.id) continue
-    for (const date of dates) wanted.push([candidate.place.id, date])
-  }
-  for (let index = 0; index < Math.min(wanted.length, maxLookups); index += batch) {
+  for (let index = 0; index < Math.min(pairs.length, maxLookups); index += batch) {
     signal?.throwIfAborted()
-    await Promise.all(wanted.slice(index, index + batch).map(async ([placeId, date]) => {
+    await Promise.all(pairs.slice(index, index + batch).map(async ([placeId, date]) => {
       try {
-        facts.set(factsKey(placeId, date), (await lookup(placeId, date, view.trip.timezone)).openingIntervals)
+        facts.set(factsKey(placeId, date), (await lookup(placeId, date, timezone)).openingIntervals)
       } catch {
         facts.set(factsKey(placeId, date), null)
       }
     }))
   }
   return facts
+}
+
+// Opening hours for every resolved candidate on the dates the plan may touch. A failed lookup is "unknown", never an
+// error: one slow place must not stop a plan. Without a lookup nothing is checked and nothing is warned about.
+export async function collectFacts(view: TripView, dates: string[], lookup: FactsLookup | undefined, signal?: AbortSignal): Promise<FactsMap> {
+  if (!lookup) return new Map()
+  // Day by day, so that when a long trip hits the lookup limit it is the later days that go unchecked: Google reports hours for the coming week only.
+  const wanted: [string, string][] = []
+  for (const date of dates) {
+    for (const candidate of view.memory.candidates) {
+      if (candidate.state === 'resolved' && candidate.place?.id) wanted.push([candidate.place.id, date])
+    }
+  }
+  return lookupFacts(wanted, lookup, view.trip.timezone, signal)
 }

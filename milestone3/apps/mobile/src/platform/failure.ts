@@ -1,4 +1,4 @@
-import { RequestError } from './api'
+import { NetworkError, RequestError } from './api'
 
 /** What the person sees when a request fails: the message, what to do next, and whether trying again can help. */
 export type FailureText = { message: string; hint?: string; retryable: boolean }
@@ -33,4 +33,13 @@ export function accessProblem(err: RequestError, trip?: { name: string; channelN
   }
   if (err.status === 404) return `${trip?.name ? `“${trip.name}”` : 'This trip'} is no longer available. It may have been removed. Switch to another trip.`
   return sentence(err.message)
+}
+
+/**
+ * The trip server could not be reached: no connection, a timeout, or a gateway that has nothing behind it (502-504). The app answers this
+ * by showing its saved copy of the trip, read-only, instead of an error. Every other failure is the server's own answer and is shown as is.
+ */
+export function isConnectionFailure(err: unknown): boolean {
+  if (err instanceof NetworkError) return true
+  return err instanceof RequestError && (err.status === 502 || err.status === 503 || err.status === 504)
 }

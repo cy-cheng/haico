@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type {
-  AcceptedPlan, Actor, AsyncCommand, Command, Job, JobRef, NewTrip, Proposal, Source, SyncCommand, TripInfo, TripPort, TripView,
+  AcceptedPlan, Actor, AsyncCommand, Command, Job, JobRef, NewTrip, Proposal, Source, SyncCommand, TripInfo, TripPort, TripView, VersionSummary,
 } from '@waymark/contracts'
 import { findMember } from '../auth/store.js'
 import type { ChannelAccess } from '../auth/discord.js'
 import { readTrip, saveTrip, transaction } from '../db/index.js'
 import type { JobQueue } from '../jobs/queue.js'
 import { toCalendar } from '../review/calendar.js'
-import { getJob, runManualJob, type ManualPlanCommand } from '../review/manual-jobs.js'
-import { getAccepted, getProposal, memberTrip, pendingProposal, requireBase, runCommand, TripError } from '../review/service.js'
+import type { FactsLookup } from '../planner/facts.js'
+import { getJob, prefetchManualFacts, runManualJob, type ManualPlanCommand } from '../review/manual-jobs.js'
+import { getAccepted, getProposal, listVersions, memberTrip, pendingProposal, requireBase, runCommand, TripError } from '../review/service.js'
 import { localDate } from '../planner/time.js'
 import { createTrip, joinTrip } from './lifecycle.js'
 
@@ -37,9 +38,16 @@ export type RequestMeta = { requestSourceId: string | null }
 
 export type LocalTripPort = Pick<TripPort, 'list' | 'forChannel' | 'create' | 'join' | 'view' | 'proposal' | 'job' | 'calendar' | 'run'> & {
   acceptedVersion(actor: Actor, tripId: string, version: number): Promise<AcceptedPlan>
+  // Every stored accepted version, newest first (GET /trips/{t}/versions).
+  versions(actor: Actor, tripId: string): Promise<VersionSummary[]>
 }
 
-export type TripServiceDeps = { db: DatabaseSync; queue: JobQueue; channelAccess: ChannelAccess; now?: () => number }
+export type TripServiceDeps = {
+  db: DatabaseSync; queue: JobQueue; channelAccess: ChannelAccess; now?: () => number
+  // Looks up opening hours for the places a manual change adds or moves, so they can come back as proposal warnings. Without it manual changes
+  // get no hours check. Takes the trip so the call is recorded against it.
+  facts?: (tripId: string) => FactsLookup | undefined
+}
 
 function person(db: DatabaseSync, memberId: string) {
   const member = findMember(db, memberId)
@@ -48,7 +56,7 @@ function person(db: DatabaseSync, memberId: string) {
 }
 
 // The in-process implementation of the parts of TripPort that exist today. Every method checks membership itself.
-export function createTripService({ db, queue, channelAccess, now = Date.now }: TripServiceDeps): LocalTripPort {
+export function createTripService({ db, queue, channelAccess, now = Date.now, facts }: TripServiceDeps): LocalTripPort {
   function requestSource(view: TripView, memberId: string, command: BackgroundCommand, discordSource?: Source): string | null {
     if (command.kind !== 'plan' && command.kind !== 'answer') return null
     if (discordSource) {
@@ -130,9 +138,14 @@ export function createTripService({ db, queue, channelAccess, now = Date.now }: 
     async acceptedVersion(actor, tripId, version) {
       return getAccepted(db, memberTrip(db, tripId, actor.memberId), version)
     },
+    async versions(actor, tripId) {
+      return listVersions(db, memberTrip(db, tripId, actor.memberId))
+    },
     run: (async (actor: Actor, tripId: string, command: Command | ManualPlanCommand, key: string, discordSource?: Source) => {
       if (command.kind === 'plan' && command.request.kind === 'manual') {
-        return runManualJob(db, tripId, actor.memberId, key, command as ManualPlanCommand)
+        const lookup = facts?.(tripId)
+        const hours = lookup ? await prefetchManualFacts(db, tripId, actor.memberId, key, command as ManualPlanCommand, lookup, now()) : undefined
+        return runManualJob(db, tripId, actor.memberId, key, command as ManualPlanCommand, hours)
       }
       if (['plan', 'summarize', 'retry_import', 'answer'].includes(command.kind)) {
         return background(actor.memberId, tripId, command as BackgroundCommand, key, discordSource)

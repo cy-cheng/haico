@@ -98,7 +98,8 @@ test('the demo seed can move the sample trip to other dates, with every date and
   assert.deepEqual(p7!.base, { planVersion: 1, memoryRevision: 4 })
   assert.equal(p7!.preview.days[2]!.departAt, '2026-12-15T11:00:00+08:00')
   assert.deepEqual(p7!.preview.days[2]!.stops.map(stop => stop.id), ['sLunch', 'sMeet'])
-  assert.ok(p7!.differences.some(line => line.includes('2026-12-15')), p7!.differences.join('|'))
+  // Differences speak of days and trip-local clock times, so moving the trip leaves them as they were.
+  assert.deepEqual(p7!.differences, ['Day 3 departure 08:30 → 11:00', 'Day 3 · Remove Chiang Kai-shek Memorial Hall'])
   const applied = runCommand(db, 'taipei', 'alex', 'k', { kind: 'decide', proposalId: 'p7', action: 'apply' })
   assert.equal(applied.accepted!.version, 2)
   assert.equal(applied.accepted!.itinerary.days[2]!.departAt, '2026-12-15T11:00:00+08:00')
@@ -138,5 +139,30 @@ test('npm run seed:demo starts the sample trip N days from today and prints the 
     assert.match(fixed.stdout, /Trip dates: 2027-01-05 to 2027-01-07/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the sample trip carries what the offline demo shows: a category and the group votes on every place, and one set of city names', () => {
+  const db = testDatabase()
+  try {
+    seedDemo(db)
+    const view = readTrip(db, 'taipei')!
+    const categories = new Set(['Food', 'Sights', 'Transit', 'Stay', 'Shopping'])
+    for (const candidate of view.memory.candidates) {
+      assert.ok(candidate.tags?.length && candidate.tags.every(tag => categories.has(tag)), candidate.id + ' has a category tag')
+    }
+    const tags = Object.fromEntries(view.memory.candidates.map(candidate => [candidate.id, candidate.tags![0]]))
+    assert.deepEqual([tags.tamsui, tags.lunch, tags.station, tags.longshan], ['Food', 'Food', 'Transit', 'Sights'])
+    // Votes in member order (Mia, Alex, Ben, Yuki); a member who has not voted yet is simply absent.
+    const votes = (id: string) => view.memory.candidates.find(candidate => candidate.id === id)!.votes
+    assert.deepEqual(votes('wharf'), [{ memberId: 'mia', value: 'heart' }, { memberId: 'alex', value: 'heart' }, { memberId: 'ben', value: 'check' }])
+    assert.equal(votes('longshan').find(vote => vote.memberId === 'alex')?.value, 'minus')
+    assert.deepEqual(votes('station'), [])
+    // The places use the names Google gives Taiwan cities (see places/index.ts), so a place added live joins the same city filter.
+    assert.deepEqual(view.trip.details?.cities, ['Taipei City', 'New Taipei City'])
+    const cities = new Set(view.memory.candidates.map(candidate => candidate.place?.city))
+    assert.deepEqual([...cities].sort(), ['New Taipei City', 'Taipei City'])
+  } finally {
+    db.close()
   }
 })

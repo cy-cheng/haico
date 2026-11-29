@@ -36,7 +36,7 @@ test('every trip route re-checks channel read: a revoked member gets 403, a comm
   const refused = await command('k1')
   assert.equal(refused.statusCode, 403)
   assert.equal(refused.json().error.code, 'FORBIDDEN')
-  for (const path of ['', '/proposals/p1', '/jobs/j1', '/places/search?q=cafe', '/calendar.ics?version=1', '/routes?version=1&from=a&to=b']) {
+  for (const path of ['', '/proposals/p1', '/jobs/j1', '/versions', '/versions/1', '/places/search?q=cafe', '/calendar.ics?version=1', '/routes?version=1&from=a&to=b']) {
     const result = await get(path)
     assert.equal(result.statusCode, path.startsWith('/routes') ? 404 : 403, path)
   }
