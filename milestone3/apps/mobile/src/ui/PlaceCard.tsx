@@ -3,6 +3,7 @@ import { Image, Pressable, Text, View, type StyleProp, type ViewStyle } from 're
 import Svg, { Line, Path, Rect } from 'react-native-svg'
 import type { Candidate, Reaction, TripView } from '@waymark/contracts'
 import { font } from './fonts'
+import { SlideIn } from './motion'
 import { CategoryChip, IconButton, Mono, stroke } from './primitives'
 import { categories, categoryOf, p, reactionCounts, shadow, reactionOrder, reactionStyles, type Category, type CategoryKey } from './tokens'
 
@@ -86,7 +87,7 @@ export type PlaceCardProps = {
  */
 export function PlaceCard({ title, tags, category, area, thumbnailUrl, votes, onOpen, onClose, actions, style }: PlaceCardProps) {
   const cat = typeof category === 'string' ? categories[category] : category ?? categoryOf(tags)
-  return <View style={[{
+  return <SlideIn style={[{
     backgroundColor: p.card, borderTopWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18,
     paddingHorizontal: 14, paddingBottom: 14, boxShadow: shadow(-8, 24, 0.14),
   }, style]}>
@@ -110,7 +111,7 @@ export function PlaceCard({ title, tags, category, area, thumbnailUrl, votes, on
     {!!actions && <View style={{ position: 'absolute', right: 12, bottom: 12, flexDirection: 'row', gap: 4 }}>{actions}</View>}
     <IconButton icon="close" variant="ghost" size={36} iconSize={18} strokeWidth={2.2} accessibilityLabel="Close" onPress={onClose}
       style={{ position: 'absolute', right: 4, top: 6 }} />
-  </View>
+  </SlideIn>
 }
 
 /** PlaceCard props for a trip-memory candidate (thumbnail from its first shared post, area from the place's city). */

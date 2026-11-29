@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { Candidate, Place, SavedSummary, Source, TripView } from '@waymark/contracts'
+import { SlideIn } from '../../ui/motion'
 import { PlaceThumbnail } from '../../ui/PlaceCard'
 import { Button, CategoryChip, ErrorText, Icon, IconButton, Mono, TextLink, Title, categoryOf, font, p, stroke, type IconName } from '../../ui/primitives'
 
@@ -222,7 +223,7 @@ function AddPlaceSheet({ candidate, source, busy, onSearch, onClose, onConfirm }
   return <Modal transparent animationType="fade" visible onRequestClose={onClose}>
     <View style={{ flex: 1, justifyContent: 'flex-end' }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: p.scrim }} />
-      <View accessibilityViewIsModal style={{
+      <SlideIn accessibilityViewIsModal style={{
         width: '100%', maxWidth: 660, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 24, backgroundColor: p.card,
         borderTopWidth: stroke, borderLeftWidth: stroke, borderRightWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18, maxHeight: '85%',
       }}>
@@ -266,7 +267,7 @@ function AddPlaceSheet({ candidate, source, busy, onSearch, onClose, onConfirm }
           <Button grow height={48} label="Not this time" onPress={onClose} />
           <Button grow height={48} kind="primary" label="Confirm" disabled={busy || !choice} onPress={() => onConfirm(choice)} />
         </View>
-      </View>
+      </SlideIn>
     </View>
   </Modal>
 }

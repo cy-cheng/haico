@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { BackHandler, Image, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native'
+import { Animated, BackHandler, Image, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native'
 import type { Candidate, MemoryEdit, Place, Reaction, Source, TripView } from '@waymark/contracts'
 import {
   Button, Chip, CategoryChip, Copy, ErrorText, Heading, Icon, IconButton, Input, Meta, Mono, Panel, SearchPill, TextLink, Title,
@@ -9,6 +9,7 @@ import {
 import { candidatePins, MapCanvas } from '../../ui/MapCanvas'
 import { PlaceCard, placeCardProps, PlaceThumbnail, ReactionCounts, ReactionGlyph, StripeTile } from '../../ui/PlaceCard'
 import { AskBar } from '../../ui/nav'
+import { FadeIn, SlideIn, useSheetMotion } from '../../ui/motion'
 import Svg, { Path } from 'react-native-svg'
 
 const popoverShadow = shadow(8, 22, 0.18)
@@ -148,7 +149,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
 
     {!!pop && <Pressable accessibilityLabel="Close menu" onPress={() => setPop('')}
       style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 40 }} />}
-    {pop === 'city' && <View style={[popover, { right: 66, width: 180 }]}>
+    {pop === 'city' && <FadeIn y={-6} duration={160} style={[popover, { right: 66, width: 180 }]}>
       {[['', 'All'] as const, ...cities.map((name) => [name, name] as const)].map(([value, label]) => {
         const on = city === value
         return <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => { setCity(value); select(null) }}
@@ -158,8 +159,8 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
           {on && <Icon name="check" size={16} strokeWidth={3} />}
         </Pressable>
       })}
-    </View>}
-    {pop === 'filter' && <View style={[popover, { right: 14, width: 210 }]}>
+    </FadeIn>}
+    {pop === 'filter' && <FadeIn y={-6} duration={160} style={[popover, { right: 14, width: 210 }]}>
       {kinds.map((kind) => {
         const on = !hidden.includes(kind.key)
         return <Pressable key={kind.key} accessibilityRole="checkbox" accessibilityLabel={kind.label} accessibilityState={{ checked: on }}
@@ -175,11 +176,11 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
         </Pressable>
       })}
       {!kinds.length && <Meta style={{ padding: 10 }}>No categories yet.</Meta>}
-    </View>}
+    </FadeIn>}
 
-    {full && selected && <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 50 }}>
+    {full && selected && <SlideIn style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 50 }}>
       {renderDetails!(selected.id, { onCollapse: () => setLevel('mini'), onClose: () => select(null) })}
-    </View>}
+    </SlideIn>}
   </View>
 }
 
@@ -194,7 +195,7 @@ function PlaceList({ view, places, onPick, onClose }: { view: TripView; places: 
     const listener = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true })
     return () => listener.remove()
   }, [onClose])
-  return <View style={{
+  return <SlideIn style={{
     position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '78%', zIndex: 35, backgroundColor: p.card, borderTopWidth: stroke,
     borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18, boxShadow: sheetShadow,
   }}>
@@ -228,7 +229,7 @@ function PlaceList({ view, places, onPick, onClose }: { view: TripView; places: 
         </Pressable>
       })}
     </ScrollView>
-  </View>
+  </SlideIn>
 }
 
 /** Source row in Trip memory (author, date, text and links). */
@@ -521,11 +522,14 @@ function VotesSheet({ view, candidate, onClose }: { view: TripView; candidate: C
     { key: 'none', label: reactionPending.label, members: view.members.filter((member) => !valueOf(member.id))
       .map((member) => ({ id: member.id, name: member.name, color: pendingMemberColor })) },
   ]
+  const { scrim, panel, onLayout, close } = useSheetMotion(onClose)
   return <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 60 }}>
-    <Pressable accessibilityRole="button" accessibilityLabel="Hide votes" onPress={onClose}
-      style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: p.scrim }} />
-    <View accessibilityViewIsModal style={{ position: 'absolute', left: 10, right: 10, bottom: 18, paddingVertical: 16, paddingHorizontal: 6,
-      borderWidth: stroke, borderColor: p.ink, borderRadius: 18, backgroundColor: p.card, flexDirection: 'row', gap: 4 }}>
+    <Animated.View style={[{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }, scrim]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Hide votes" onPress={close}
+        style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: p.scrim }} />
+    </Animated.View>
+    <Animated.View accessibilityViewIsModal onLayout={onLayout} style={[{ position: 'absolute', left: 10, right: 10, bottom: 18, paddingVertical: 16, paddingHorizontal: 6,
+      borderWidth: stroke, borderColor: p.ink, borderRadius: 18, backgroundColor: p.card, flexDirection: 'row', gap: 4 }, panel]}>
       {columns.map((column) => <View key={column.key} accessible accessibilityLabel={`${column.label}: ${column.members.length ? column.members.map((member) => member.name).join(', ') : 'nobody'}`}
         style={{ flex: 1, minWidth: 0, alignItems: 'center', gap: 8 }}>
         <View style={{ alignItems: 'center', gap: 4 }}>
@@ -540,7 +544,7 @@ function VotesSheet({ view, candidate, onClose }: { view: TripView; candidate: C
           <Text style={[font('body', 700), { color: p.onaccent, fontSize: 14 }]}>{member.name.trim()[0]?.toUpperCase() ?? '?'}</Text>
         </View>)}
       </View>)}
-    </View>
+    </Animated.View>
   </View>
 }
 

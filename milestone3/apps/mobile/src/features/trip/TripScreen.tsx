@@ -4,6 +4,7 @@ import type { Day, Leg, ManualChange, Proposal, TripView } from '@waymark/contra
 import { MapCanvas, type MapPin, type MapSegment } from '../../ui/MapCanvas'
 import { PlaceCard, placeCardProps } from '../../ui/PlaceCard'
 import { AskBar } from '../../ui/nav'
+import { FadeIn, SlideIn } from '../../ui/motion'
 import {
   Avatar, Button, ButtonPair, Copy, ErrorText, Heading, Icon, IconButton, Meta, Mono, Page, Panel, TextLink, Title,
   categoryOf, dateRange, font, groupColors, memberColor, p, shadow, stroke,
@@ -215,7 +216,7 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, onPl
         disabled={index < 0 || index >= dates.length - 1 || editing} onPress={() => onDate(dates[index + 1])} />
     </View>
     <View style={{ flex: 1, minHeight: 0, borderTopWidth: stroke, borderColor: p.ink, overflow: 'hidden' }}>
-      {body}
+      <FadeIn replayKey={`${mode}:${date}`} duration={180} style={{ flex: 1 }}>{body}</FadeIn>
       {mode === 'map' && !!selectedLeg && day && <TransitCard view={view} day={day} leg={selectedLeg}
         onOpen={onTransport ? () => {
           const from = allStops(day).find((stop) => stop.id === selectedLeg.fromStopId)
@@ -328,7 +329,7 @@ function TransitCard({ view, day, leg, onOpen, onClose }: { view: TripView; day:
   const b = to ? stopName(view, to) : leg.toStopId
   const minutes = legMinutes(leg)
   const cost = fareText(leg.route?.fare) ?? (legMode(leg) === 'walk' ? 'Free' : null)
-  return <View style={{
+  return <SlideIn style={{
     position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 30, paddingHorizontal: 14, paddingBottom: 14, backgroundColor: p.card,
     borderTopWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18, boxShadow: shadow(-8, 24, 0.14),
   }}>
@@ -352,7 +353,7 @@ function TransitCard({ view, day, leg, onOpen, onClose }: { view: TripView; day:
     </Pressable>
     <IconButton icon="close" variant="ghost" size={36} iconSize={18} strokeWidth={2.2} accessibilityLabel="Close" onPress={onClose}
       style={{ position: 'absolute', right: 4, top: 6 }} />
-  </View>
+  </SlideIn>
 }
 
 const statusText = { pending: 'Pending review', accepted: 'Applied', stale: 'Out of date', rejected: 'Kept original' } as const

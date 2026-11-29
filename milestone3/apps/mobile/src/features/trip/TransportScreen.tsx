@@ -8,7 +8,7 @@ import {
 } from '../../ui/primitives'
 import { LegChips } from './ItineraryList'
 import { durationText, fareText, modeLabels, type Segment } from './model'
-import { Sheet } from './Sheet'
+import { Sheet, SheetDone } from './Sheet'
 
 // Transport (#9, Transit.dc.html): route strip, radio rows with collapsible steps, Google Maps + Use, mode filter sheet.
 
@@ -155,7 +155,7 @@ export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExtern
           </Pressable>
         })}
       </View>
-      <Button kind="primary" height={48} label="Done" onPress={closeFilter} style={{ marginTop: 14 }} />
+      <SheetDone style={{ marginTop: 14 }} />
     </Sheet>}
   </View>
 }

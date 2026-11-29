@@ -20,6 +20,7 @@ import { MemoryScreen } from './src/features/memory/MemoryScreen'
 import { launchSafeLink, MapScreen, PlaceScreen, type MapSelection } from './src/features/map/places'
 import { Button, common, Copy, dateRange, ErrorText, Heading, localTripTime, Meta, p, Page, Panel, PillLink, shareCalendar, StatusDot, Title, useWaymarkFonts } from './src/ui/primitives'
 import { ScreenHeader, TabBar, type TabItem } from './src/ui/nav'
+import { FadeIn } from './src/ui/motion'
 import { ConnectPreview, SignIn } from './src/ui/session'
 import { ProposalScreen, TransportScreen, TripScreen, type Segment } from './src/features/trip/TripScreen'
 
@@ -614,6 +615,16 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       onDecide={decideInChat} onReview={showProposal} onResetContext={() => setContext(null)} onMemory={() => push({ kind: 'memory' })} />
   }
 
+  // The content area replays a short transition whenever what it shows changes: a screen slides in from the right on push,
+  // from the left on back, and rises slightly on a tab switch. The children stay mounted, only their paint is animated.
+  const contentKey = creating ? 'create' : initial ? 'initial' : tripPicker ? 'picker'
+    : `${tab}:${stack.map((entry) => `${entry.kind}.${'id' in entry ? entry.id : entry.kind === 'transport' ? `${entry.segment.from}/${entry.segment.to}` : ''}`).join('/')}`
+  const flow = useRef({ key: contentKey, depth: stack.length, move: 'tab' as 'tab' | 'push' | 'pop' })
+  if (flow.current.key !== contentKey) {
+    flow.current = { key: contentKey, depth: stack.length, move: stack.length > flow.current.depth ? 'push' : stack.length < flow.current.depth ? 'pop' : 'tab' }
+  }
+  const move = flow.current.move
+
   return <View style={{ flex: 1 }}>
     {creating ? <View style={common.rail}><ScreenHeader title="New trip" onBack={leaveCreate} backLabel="Cancel" /></View>
       : screen && view ? screen.kind === 'transport' ? null /* Transport draws its own back + filter bar (Transit.dc.html). */
@@ -637,24 +648,25 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           {!!view && tab === 'manage' && trips.length > 1 && <Button label="Switch trip" height={36} onPress={() => setTripPicker(true)} />}
         </View>
       </View>}
-    {failure && <View style={[common.rail, { paddingHorizontal: 16, paddingTop: 8, gap: 4 }]}>
+    {failure && <FadeIn key={failure.message} y={-6} duration={180} style={[common.rail, { paddingHorizontal: 16, paddingTop: 8, gap: 4 }]}>
       <ErrorText message={failure.message} />
       <View style={common.row}>
         {failure.retry && <Button label="Retry" kind="quiet" onPress={failure.retry} disabled={busy} />}
         {view && <Button label="Dismiss" kind="quiet" onPress={() => setFailure(null)} />}
       </View>
-    </View>}
-    {!!status && !(working && tab === 'chat' && !screen) && <View accessibilityLiveRegion="polite" style={[common.rail, { paddingHorizontal: 16, paddingTop: 7 }]}><Meta>{status}</Meta></View>}
+    </FadeIn>}
+    {!!status && !(working && tab === 'chat' && !screen) && <FadeIn accessibilityLiveRegion="polite" y={-4} duration={180} style={[common.rail, { paddingHorizontal: 16, paddingTop: 7 }]}><Meta>{status}</Meta></FadeIn>}
+    <FadeIn replayKey={contentKey} x={move === 'push' ? 36 : move === 'pop' ? -24 : 0} y={move === 'tab' ? 8 : 0} style={{ flex: 1 }}>
     {initial ? <Page><Copy muted>Opening your trips…</Copy></Page>
       : creating ? <CreateTripScreen target={creating} onCreate={createTrip} onCancel={leaveCreate} />
       : tripPicker && view ? <Page>
         <Heading>Your trips</Heading>
         {trips.map((trip) => <Button key={trip.id} label={trip.name} onPress={() => void task(async () => openTrip(await client.view(trip.id)), 'Opening trip…')} selected={trip.id === tripId} />)}
         {!preview && <Button label="New trip…" icon="plus" onPress={startNewTrip} />}
-        {newTripHelp && <Panel>
+        {newTripHelp && <FadeIn y={6}><Panel>
           <Heading size={16}>Start a trip from Discord</Heading>
           <Copy muted>A trip belongs to a Discord channel. Mention @Waymark in the channel you plan in, then tap Open in app on its reply. That opens this form with the channel filled in.</Copy>
-        </Panel>}
+        </Panel></FadeIn>}
         <Button label="Cancel" kind="quiet" onPress={() => { setTripPicker(false); setNewTripHelp(false) }} />
       </Page>
       : view && member ? renderScreen(view, member.id)
@@ -664,6 +676,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           {onSignIn && <Button label="Sign in with Discord" onPress={onSignIn} />}
           {onConnectPreview && <Button label="Connect to test server" onPress={onConnectPreview} />}
         </Page>}
+    </FadeIn>
     {view ? <TabBar tabs={tabs} active={tab} onSelect={selectTab} /> : <BottomInset />}
   </View>
 }

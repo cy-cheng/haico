@@ -4,6 +4,7 @@ import type { Itinerary, Outcome, PlanContext, Proposal, SavedSummary, TripView 
 import {
   Button, ButtonPair, CategoryChip, Composer, Icon, IconButton, Mono, PillLink, StatusDot, Title, categories, dateRange, font, p, stroke,
 } from '../../ui/primitives'
+import { FadeIn } from '../../ui/motion'
 import { clarifyItems, diffDays, draftLines, monthDay, shortLabel } from './diff'
 
 export type Clarification = { jobId: string; outcome: Extract<Outcome, { kind: 'clarify' }> }
@@ -79,6 +80,15 @@ export function ChatScreen({
     ?? (view.pending.some((proposal) => proposal.id === card.proposal.id) ? 'pending' : statuses[card.proposal.id] ?? 'stale')
   const cardProps = { view, busy, statusOf, onDecide, onReview, onMemory }
 
+  // Thread items that were not there on an earlier commit fade in; the ones already shown (or shown when the tab opened) stay still.
+  const seen = useRef<Set<string> | null>(null)
+  const shown: string[] = []
+  const arrive = (key: string, node: ReactNode, style?: StyleProp<ViewStyle>) => {
+    shown.push(key)
+    return <FadeIn key={key} y={8} play={!!seen.current && !seen.current.has(key)} style={style}>{node}</FadeIn>
+  }
+  useEffect(() => { seen.current = new Set([...(seen.current ?? []), ...shown]) })
+
   function submit() {
     const text = message.trim()
     if (!text || busy) return
@@ -96,7 +106,7 @@ export function ChatScreen({
 
       {waiting.length > 0 && <AiTurn>
         <AiBubble><Text style={[font('body', 400), bubbleText]}>{waiting.length === 1 ? 'A change is waiting for review.' : `${waiting.length} changes are waiting for review.`}</Text></AiBubble>
-        {waiting.map((proposal) => <ProposalView key={proposal.id} {...cardProps} card={{ proposal, before: view.accepted?.itinerary ?? null, draft: false }} />)}
+        {waiting.map((proposal) => arrive(`waiting:${proposal.id}`, <ProposalView {...cardProps} card={{ proposal, before: view.accepted?.itinerary ?? null, draft: false }} />))}
       </AiTurn>}
 
       {planning && !conversation.length && <AiTurn>
@@ -121,30 +131,30 @@ export function ChatScreen({
       </AiTurn>}
 
       {conversation.map((entry, index) => {
-        if (entry.kind === 'proposal') return <AiTurn key={entry.id}>
+        if (entry.kind === 'proposal') return arrive(entry.id, <AiTurn>
           {working?.entryId === entry.id ? <WorkingCard working={working} /> : <ProposalView {...cardProps} card={entry.card} />}
-        </AiTurn>
+        </AiTurn>)
         if (entry.kind === 'choice') {
           const picked = entry.options.findIndex((option) => option.id === entry.picked)
           const status = entry.card && statusOf(entry.card)
           const settled = status === 'applied' || status === 'accepted'
-          return <View key={entry.id} style={{ gap: 14 }}>
+          return arrive(entry.id, <>
             <AiTurn>
               <AiBubble><Text style={[font('body', 400), bubbleText]}>{entry.question}</Text></AiBubble>
               {!!entry.note && <Text style={[font('body', 400), { fontSize: 12.5, lineHeight: 18, color: p.soft }]}>{entry.note}</Text>}
               {entry.options.map((option, at) => <OptionCard key={option.id} index={at} option={option} selected={option.id === entry.picked}
                 disabled={busy || !planning || !!settled} onPress={() => onPick(entry.id, option.id)} />)}
             </AiTurn>
-            {picked >= 0 && <UserBubble text={`${letter(picked)} · ${shortLabel(entry.options[picked].label)}`} />}
-            {working?.entryId === entry.id ? <AiTurn><WorkingCard working={working} /></AiTurn>
-              : entry.card ? <AiTurn><ProposalView {...cardProps} card={entry.card} /></AiTurn> : null}
-          </View>
+            {picked >= 0 && arrive(`${entry.id}:pick`, <UserBubble text={`${letter(picked)} · ${shortLabel(entry.options[picked].label)}`} />)}
+            {working?.entryId === entry.id ? arrive(`${entry.id}:working`, <AiTurn><WorkingCard working={working} /></AiTurn>)
+              : entry.card ? arrive(`${entry.id}:card`, <AiTurn><ProposalView {...cardProps} card={entry.card} /></AiTurn>) : null}
+          </>, { gap: 14 })
         }
-        return entry.role === 'you' ? <UserBubble key={index} text={entry.text} />
-          : <AiTurn key={index}><AiBubble><Text style={[font('body', 400), bubbleText]}>{entry.text}</Text></AiBubble></AiTurn>
+        return entry.role === 'you' ? arrive(`msg:${index}`, <UserBubble text={entry.text} />)
+          : arrive(`msg:${index}`, <AiTurn><AiBubble><Text style={[font('body', 400), bubbleText]}>{entry.text}</Text></AiBubble></AiTurn>)
       })}
 
-      {!!working && !working.entryId && <AiTurn><WorkingCard working={working} /></AiTurn>}
+      {!!working && !working.entryId && arrive('working', <AiTurn><WorkingCard working={working} /></AiTurn>)}
 
     </ScrollView>
 

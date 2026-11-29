@@ -1,24 +1,41 @@
-import type { ReactNode } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { createContext, useContext, type ReactNode } from 'react'
+import { Animated, Pressable, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native'
 import type { Candidate } from '@waymark/contracts'
 import { Button, CategoryChip, Copy, Heading, IconButton, Meta, Mono, p, stroke } from '../../ui/primitives'
+import { useSheetMotion } from '../../ui/motion'
 import { clock, hhmm, shiftTime } from './model'
 
-/** Bottom sheet over the current screen (Transit filter, edit-mode pickers): scrim, handle, card. */
+/** Closes the enclosing Sheet with its exit animation; outside a Sheet it does nothing. */
+const SheetClose = createContext<() => void>(() => undefined)
+export const useSheetClose = () => useContext(SheetClose)
+/** Done button for a Sheet's content: closes with the exit animation. */
+export function SheetDone({ style }: { style?: StyleProp<ViewStyle> }) {
+  return <Button kind="primary" height={48} label="Done" onPress={useSheetClose()} style={style} />
+}
+
+/**
+ * Bottom sheet over the current screen (Transit filter, edit-mode pickers): scrim, handle, card. It slides up and fades
+ * its scrim in; closing (scrim, Done, close button) plays the reverse and then calls `onClose`.
+ */
 export function Sheet({ children, onClose, closeLabel = 'Close' }: { children: ReactNode; onClose(): void; closeLabel?: string }) {
-  return <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 50 }}>
-    <Pressable accessibilityRole="button" accessibilityLabel={closeLabel} onPress={onClose}
-      style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: p.scrim }} />
-    <View style={{
-      position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '85%', paddingHorizontal: 16, paddingBottom: 20,
-      backgroundColor: p.card, borderTopWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18,
-    }}>
-      <View style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}>
-        <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p.line2 }} />
-      </View>
-      {children}
+  const { scrim, panel, onLayout, close } = useSheetMotion(onClose)
+  return <SheetClose.Provider value={close}>
+    <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 50 }}>
+      <Animated.View style={[{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }, scrim]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={closeLabel} onPress={close}
+          style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: p.scrim }} />
+      </Animated.View>
+      <Animated.View onLayout={onLayout} style={[{
+        position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '85%', paddingHorizontal: 16, paddingBottom: 20,
+        backgroundColor: p.card, borderTopWidth: stroke, borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18,
+      }, panel]}>
+        <View style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p.line2 }} />
+        </View>
+        {children}
+      </Animated.View>
     </View>
-  </View>
+  </SheetClose.Provider>
 }
 
 /** Edit-mode time stepper: quarter-hour and hour steps, so it works the same on every platform. */
@@ -40,8 +57,12 @@ export function TimeSheet({ title, value, min, max, onChange, onClose }: {
     <View style={{ flexDirection: 'row', gap: 8 }}>
       {steps.map(([label, delta]) => <Button key={label} grow label={label} accessibilityLabel={`${delta < 0 ? 'Earlier' : 'Later'} by ${Math.abs(delta)} minutes`} onPress={() => step(delta)} />)}
     </View>
-    <Button kind="primary" height={48} label="Done" onPress={onClose} style={{ marginTop: 14 }} />
+    <SheetDone style={{ marginTop: 14 }} />
   </Sheet>
+}
+
+function SheetCloseButton() {
+  return <IconButton icon="close" variant="ghost" size={36} accessibilityLabel="Close" onPress={useSheetClose()} />
 }
 
 /** Edit-mode place picker for Add stop and Replace place: resolved places from the trip memory. */
@@ -51,7 +72,7 @@ export function PlacePicker({ title, candidates, onPick, onClose }: {
   return <Sheet onClose={onClose}>
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       <Heading style={{ flex: 1 }}>{title}</Heading>
-      <IconButton icon="close" variant="ghost" size={36} accessibilityLabel="Close" onPress={onClose} />
+      <SheetCloseButton />
     </View>
     {candidates.length === 0 && <Copy muted>No other resolved places in the trip memory.</Copy>}
     <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 6, paddingTop: 6 }}>
