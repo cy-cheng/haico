@@ -7,12 +7,15 @@ import { AskBar } from '../../ui/nav'
 import { FadeIn, SlideIn } from '../../ui/motion'
 import {
   Avatar, Button, ButtonPair, Copy, ErrorText, Heading, Icon, IconButton, Meta, Mono, Page, Panel, TextLink, Title,
-  categoryOf, dateRange, font, groupColors, memberColor, p, shadow, stroke,
+  categoryOf, common, dateRange, font, groupColors, memberColor, p, shadow, stroke, useRefresh,
 } from '../../ui/primitives'
+import { useConfirm } from '../../ui/confirm'
+import { utcOffsetMinutes } from '../../ui/timezones'
+import { applyPrompt, discardPrompt, keepOriginalPrompt } from './decisions'
 import { AddStopButton, DraftsTray, ItineraryList, LegChips, segmentOf, type EditHandlers } from './ItineraryList'
 import {
   allStops, applyDraft, buildItems, buildRail, candidateOf, clock, dayCities, dayEnd, dayTitle, draftChanges, draftOf,
-  durationText, fareText, hhmm, legChips, legMinutes, legMode, nextSlot, shiftTime, stopName, type DayDraft,
+  durationText, emptyDay, fareText, hhmm, legChips, legMinutes, legMode, nextSlot, shiftTime, stopName, type DayDraft,
 } from './model'
 import { useWide, wide } from '../../ui/layout'
 import { TimelineRail } from './Rail'
@@ -34,7 +37,7 @@ type TimeTarget = { stopId: string | 'start'; which: 'start' | 'end' }
  * Trip tab (#3 rail layout, #5 split day, #6 change proposal): day switcher, a map with the timeline rail, and a
  * list view with the proposal / confirmation bar, inline proposal diff, edit mode and the Drafts tray.
  */
-export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, onPlace, onTransport, onAsk, onProposal, onConfirm, onDecide, onManual, onMap }: {
+export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, onPlace, onTransport, onAsk, onProposal, onConfirm, onDecide, onManual, onMap, onRefresh }: {
   view: TripView; date: string; onDate(date: string): void
   /** Map or list view; owned by the parent so it survives opening a proposal or place screen and coming back. */
   mode: 'map' | 'list'; onMode(mode: 'map' | 'list'): void
@@ -48,12 +51,19 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, onPl
   onDecide(proposalId: string, action: 'apply' | 'reject'): void
   /** Sends edit-mode changes as a manual plan (opens its preview). Resolves true when it succeeded. */ onManual?(changes: ManualChange[]): Promise<boolean>
   /** "Pick from map" on a free-time row. */ onMap?(): void
+  /** Pull to refresh: re-reads the trip. */ onRefresh?(): Promise<unknown>
 }) {
   const dates = dateRange(view.trip.firstDate, view.trip.lastDate)
   const index = dates.indexOf(date)
   const accepted = view.accepted
-  const day = accepted?.itinerary.days.find((entry) => entry.date === date)
+  const listed = accepted?.itinerary.days.find((entry) => entry.date === date)
+  // A trip day the accepted itinerary does not list yet is still a day: it can be edited and given stops.
+  const blank = useMemo(() => accepted && !listed && index >= 0
+    ? emptyDay(date, utcOffsetMinutes(view.trip.timezone, Date.parse(`${date}T12:00:00Z`)) ?? 0) : undefined, [accepted, listed, index, date, view.trip.timezone])
+  const day = listed ?? blank
   const setMode = onMode
+  const confirm = useConfirm()
+  const refresh = useRefresh(onRefresh)
   const isWide = useWide()
   const [selected, setSelected] = useState<string | null>(null)
   const [segmentId, setSegmentId] = useState<string | null>(null)
@@ -136,8 +146,25 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, onPl
   const timeStop = draft && timeTarget && timeTarget.stopId !== 'start' ? draft.stops.find((stop) => stop.id === timeTarget.stopId) : undefined
   const pickable = view.memory.candidates.filter((entry) => entry.state === 'resolved' && !(shownDay ? allStops(shownDay) : []).some((stop) => stop.candidateId === entry.id))
 
+  /** Apply asks when it would clear confirmations; Keep original always asks (it cannot be undone). */
+  async function decide(proposal: Proposal, action: 'apply' | 'reject') {
+    const prompt = action === 'apply' ? applyPrompt(view, proposal) : keepOriginalPrompt(view, proposal)
+    if (prompt && !await confirm({ ...prompt, destructive: true })) return
+    onDecide(proposal.id, action)
+  }
   const pendingBars = view.pending.map((proposal) => <PendingBar key={proposal.id} proposal={proposal} busy={busy}
-    onApply={() => onDecide(proposal.id, 'apply')} onKeep={() => onDecide(proposal.id, 'reject')} onReview={() => onProposal(proposal.id)} />)
+    onApply={() => void decide(proposal, 'apply')} onKeep={() => void decide(proposal, 'reject')} onReview={() => onProposal(proposal.id)} />)
+
+  const startAddStop = () => {
+    if (!day || !onManual) return
+    setMode('list')
+    setDraft(draftOf(day))
+    setPicker({})
+  }
+  async function discard() {
+    if (!day || !draft) return
+    if (await confirm({ ...discardPrompt(draftChanges(day, draft).length), destructive: true })) setDraft(null)
+  }
 
   const split = isWide && !!accepted
   const cardOpen = (mode === 'map' || split) && (!!selectedCandidate || !!selectedLeg)
@@ -173,13 +200,23 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, onPl
         : <IconButton icon="map" variant="ghost" size={44} iconSize={22} accessibilityLabel="Back to map" disabled={editing}
           onPress={() => { setMode('map'); setSelected(null); setSegmentId(null) }} />}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-        {dirty && <Button kind="quiet" size="sm" label="Discard" onPress={() => setDraft(null)} accessibilityLabel="Discard edits" />}
+        {dirty && <Button kind="quiet" size="sm" label="Discard" onPress={() => void discard()} accessibilityLabel="Discard edits" />}
         {!!day && !!onManual && <EditToggle editing={editing} disabled={busy} onPress={toggleEdit} />}
       </View>
     </View>
     {!editing && pendingBars}
     {!editing && <ConfirmBar view={view} actor={actor} busy={busy} onConfirm={onConfirm} />}
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: docked ? 24 : 90 }} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: docked ? 24 : 90 }} keyboardShouldPersistTaps="handled"
+      refreshControl={refresh.control}>
+      {!!refresh.error && <ErrorText message={refresh.error} />}
+      {!!shownDay && !editing && !previewDay && allStops(shownDay).length === 0 && <Panel style={{ marginBottom: 10 }}>
+        <Heading size={16}>Nothing planned for this day</Heading>
+        <Copy muted size={14}>Add a saved place as a stop{onAsk ? ', or ask Waymark to suggest a plan for the day' : ''}.</Copy>
+        <View style={common.row}>
+          {!!onManual && <Button kind="primary" icon="plus" label="Add stop" accessibilityLabel="Add a stop to this day" disabled={busy} onPress={startAddStop} />}
+          {!!onAsk && <Button icon="spark" label="Ask AI" onPress={() => onAsk(date, '')} />}
+        </View>
+      </Panel>}
       {shownDay
         ? <ItineraryList view={view} day={shownDay} baseline={!editing && previewDay ? day : null} edit={editing ? handlers : undefined}
           selectedStopId={docked ? selected : null}
@@ -219,20 +256,31 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, onPl
         <Text style={[font('body', 700), { fontSize: 13, color: p.link }]}>Review</Text>
       </View>
     </Pressable>}
-    {!!day && pins.length === 0 && <View style={{ position: 'absolute', left: split ? 16 : 64, right: 16, top: '40%', alignItems: 'center', pointerEvents: 'none' }}>
+    {!!day && pins.length === 0 && <View pointerEvents={allStops(day).length || !onManual ? 'none' : 'box-none'} style={{ position: 'absolute', left: split ? 16 : 64, right: 16, top: '36%', alignItems: 'center', gap: 8 }}>
       <Text style={[font('body', 500), { fontSize: 13.5, color: p.soft, textAlign: 'center', backgroundColor: p.card, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, overflow: 'hidden' }]}>
         {allStops(day).length ? 'These stops have no map location yet.' : 'No stops scheduled for this day.'}
       </Text>
-    </View>}
-    {!day && <View style={{ position: 'absolute', left: split ? 16 : 64, right: 16, top: '40%', alignItems: 'center', pointerEvents: 'none' }}>
-      <Copy muted>No stops scheduled for this day.</Copy>
+      {!allStops(day).length && !!onManual && <Button kind="primary" icon="plus" label="Add stop" accessibilityLabel="Add a stop to this day" disabled={busy} onPress={startAddStop} />}
     </View>}
   </MapCanvas>
 
   let body: ReactNode
   if (!accepted) {
-    body = <ScrollView contentContainerStyle={[{ padding: 16, paddingBottom: 90, gap: 10 }, isWide ? { width: '100%', maxWidth: 560, alignSelf: 'center' } as const : null]}>
-      <Panel><Heading>No accepted itinerary yet</Heading><Copy muted>Ask Waymark to draft your trip, or review a pending proposal.</Copy></Panel>
+    const saved = view.memory.candidates.filter((entry) => entry.state !== 'excluded').length
+    body = <ScrollView refreshControl={refresh.control} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[{ padding: 16, paddingBottom: 90, gap: 10 }, isWide ? { width: '100%', maxWidth: 560, alignSelf: 'center' } as const : null]}>
+      {!!refresh.error && <ErrorText message={refresh.error} />}
+      <Panel>
+        <Heading>{view.pending.length ? 'A draft is ready to review' : 'No itinerary yet'}</Heading>
+        {view.pending.length > 0
+          ? <Copy muted>Review the proposal below. Applying it makes it the trip’s itinerary.</Copy>
+          : <Copy muted>{saved === 0 ? 'Start by collecting places: share links in the Discord channel, or add a place on the Map tab. Then ask Waymark to draft the days.'
+            : `You have ${saved} saved ${saved === 1 ? 'place' : 'places'}. Ask Waymark to draft the days around them.`}</Copy>}
+        {!view.pending.length && (onAsk
+          ? <Button kind="primary" icon="spark" label="Ask Waymark to draft a plan" disabled={busy} onPress={() => onAsk(date, '')} />
+          : <Copy size={13.5} color={p.soft}>Drafting needs the AI planner, which this server has not turned on. Places you save are kept for when it is.</Copy>)}
+        {!view.pending.length && !!onMap && <Button label={saved === 0 ? 'Add places on the map' : 'Browse saved places'} onPress={onMap} />}
+      </Panel>
       {pendingBars}
       <DraftsTray drafts={drafts} onPlace={onPlace} />
     </ScrollView>
@@ -425,6 +473,15 @@ export function ProposalScreen({ proposal, view, busy, onApply, onReject, onEdit
   const waiting = proposal.status === 'pending'
   const from = proposal.base.planVersion
   const isWide = useWide()
+  const confirm = useConfirm()
+  async function apply() {
+    const prompt = applyPrompt(view, proposal)
+    if (prompt && !await confirm({ ...prompt, destructive: true })) return
+    onApply()
+  }
+  async function keep() {
+    if (await confirm({ ...keepOriginalPrompt(view, proposal), destructive: true })) onReject()
+  }
   const panelWide = isWide ? { flex: 1, minWidth: 0 } as const : null
   // Wide: the status panel and the list of changes sit side by side, the days flow in two columns.
   return <ProposalShell>
@@ -438,7 +495,7 @@ export function ProposalScreen({ proposal, view, busy, onApply, onReject, onEdit
       <Copy muted>{waiting ? 'This preview does not change the accepted itinerary until you apply it.'
         : proposal.status === 'stale' ? 'The trip changed after this proposal was made. Review the current itinerary before proposing a new change.'
           : `The current accepted version is v${view.accepted?.version ?? 0}.`}</Copy>
-      {waiting && <ButtonPair disabled={busy} primary={{ label: 'Apply', onPress: onApply }} secondary={{ label: 'Keep original', onPress: onReject }} />}
+      {waiting && <ButtonPair disabled={busy} primary={{ label: 'Apply', onPress: () => void apply() }} secondary={{ label: 'Keep original', onPress: () => void keep() }} />}
       {waiting && onEdit && <Button kind="quiet" icon="spark" label="Change it with AI" disabled={busy} onPress={onEdit} style={{ alignSelf: 'flex-start' }} />}
     </Panel>
     <Panel style={panelWide}>

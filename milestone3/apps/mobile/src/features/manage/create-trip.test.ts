@@ -26,6 +26,8 @@ test('what the server would refuse is explained before sending', () => {
   assert.match(message({ lastDate: '2026-12-04' }), /before/)
   assert.match(message({ lastDate: '2027-03-05' }), /90 days/)
   assert.match(message({ timezone: 'Mars/Base' }), /time zone/)
+  assert.match(message({ firstDate: '', lastDate: '' }), /dates/)
+  assert.match(message({ timezone: ' ' }), /time zone/)
   assert.match(message({ cities: Array.from({ length: 21 }, (_, i) => `c${i}`).join(',') }), /20/)
   assert.match(message({ stay: 'x'.repeat(201) }), /200/)
   assert.equal(message({ lastDate: '2027-03-04' }), '')

@@ -1,11 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
-import type { Candidate, Place, SavedSummary, Source, TripView } from '@waymark/contracts'
+import type { Candidate, MemoryEdit, Place, SavedSummary, Source, TripView } from '@waymark/contracts'
 import { FadeIn, SlideIn } from '../../ui/motion'
 import { useWide } from '../../ui/layout'
 import type { PressState } from '../../ui/hover'
 import { PlaceThumbnail } from '../../ui/PlaceCard'
-import { Button, CategoryChip, ErrorText, Heading, Icon, IconButton, Mono, TextLink, Title, categoryOf, font, p, shadow, stroke, type IconName } from '../../ui/primitives'
+import { Button, CategoryChip, ErrorText, Heading, Icon, IconButton, Mono, TextLink, Title, categoryOf, font, p, shadow, stroke, useRefresh, type IconName } from '../../ui/primitives'
+import { AddPlaceSheet as ManualPlaceSheet } from '../map/AddPlaceSheet'
+import { ExcludedList } from '../map/ExcludedList'
+import { excludedPlaces } from '../map/excluded'
 
 /** "11/18 20:14" in the trip's time zone. */
 function stamp(iso: string, timeZone: string, withDate = true) {
@@ -31,11 +34,19 @@ type Props = {
   onSearch?(query: string): Promise<Place[]>
   /** Edit a saved summary note (absent where the server does not support it). */
   onEditNote?(summaryId: string, noteId: string, text: string): void
+  /** Sends a memory edit: `add_place` from Add place and `restore` from Excluded. Both are hidden without it. May resolve false when the command failed. */
+  onEdit?(edit: MemoryEdit): void | Promise<boolean | void>
+  /** The server can search places (capabilities.placeSearch). Add place explains what is missing when it cannot. */
+  placeSearch?: boolean
+  /** Pull to refresh: re-reads the trip. */
+  onRefresh?(): Promise<unknown>
 }
 
 /** Trip memory (#8): Import log and Summaries behind a segmented control. */
-export function MemoryScreen({ view, busy, onPlace, onRetry, onExternal, onResolve, onSearch, onEditNote }: Props) {
+export function MemoryScreen({ view, busy, onPlace, onRetry, onExternal, onResolve, onSearch, onEditNote, onEdit, placeSearch = false, onRefresh }: Props) {
   const wide = useWide()
+  const refresh = useRefresh(onRefresh)
+  const [addingPlace, setAddingPlace] = useState(false)
   const [section, setSection] = useState<'imports' | 'summaries'>('imports')
   const [adding, setAdding] = useState<{ candidate: Candidate; source: Source } | null>(null)
   const [fixed, setFixed] = useState<string[]>([])
@@ -70,7 +81,13 @@ export function MemoryScreen({ view, busy, onPlace, onRetry, onExternal, onResol
   const log = [...cards, ...failed, ...needs]
   const summaries = [...view.memory.summaries].sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt))
 
-  const importsView = log.length ? log : <Empty title="No imports yet" text="Posts analyzed from the linked Discord channel appear here." />
+  const excluded = excludedPlaces(view)
+  const importsView = <>
+    {!!onEdit && <Button kind="primary" icon="plus" label="Add place" height={40} disabled={busy} onPress={() => setAddingPlace(true)} style={{ alignSelf: 'flex-start' }} />}
+    {log.length ? log : <Empty title="No imports yet" text={`Posts analyzed from the linked Discord channel appear here.${onEdit ? ' You can also add a place yourself.' : ''}`} />}
+    <ExcludedList boxed places={excluded} busy={busy} onRestore={onEdit ? (entry) => { void onEdit({ kind: 'restore', candidateId: entry.id }) } : undefined} />
+  </>
+  const addPlaceSheet = addingPlace && !!onEdit && <ManualPlaceSheet view={view} canSearch={placeSearch} onSearch={onSearch} onAdd={onEdit} busy={busy} onClose={() => setAddingPlace(false)} />
   const summariesView = summaries.length ? summaries.map((summary) => <SummaryCard key={summary.id} summary={summary} view={view} busy={busy} onEditNote={onEditNote} />)
     : <Empty title="No saved summaries" text="Summaries saved from Discord appear here." />
   const addSheet = !!adding && onResolve && <AddPlaceSheet candidate={adding.candidate} source={adding.source} busy={busy} onSearch={onSearch}
@@ -83,10 +100,10 @@ export function MemoryScreen({ view, busy, onPlace, onRetry, onExternal, onResol
   // Wide: the import log and the summaries side by side (each scrolls on its own) in one centred 1100px block.
   if (wide) return <View style={{ flex: 1, width: '100%', borderTopWidth: 1, borderColor: p.line }}>
     <View style={{ flex: 1, width: '100%', maxWidth: 1100, alignSelf: 'center', flexDirection: 'row', gap: 28, paddingHorizontal: 28, paddingTop: 20 }}>
-      <MemoryColumn icon="link" title="Import log" count={log.length} grow={1.15}>{importsView}</MemoryColumn>
+      <MemoryColumn icon="link" title="Import log" count={log.length} grow={1.15} error={refresh.error}>{importsView}</MemoryColumn>
       <MemoryColumn icon="chat" title="Summaries" count={summaries.length} grow={1}>{summariesView}</MemoryColumn>
     </View>
-    {addSheet}
+    {addSheet}{addPlaceSheet}
   </View>
 
   return <View style={{ flex: 1, width: '100%', maxWidth: 660, alignSelf: 'center' }}>
@@ -96,23 +113,24 @@ export function MemoryScreen({ view, busy, onPlace, onRetry, onExternal, onResol
         <Segment icon="chat" count={summaries.length} label="Summaries" on={section === 'summaries'} onPress={() => setSection('summaries')} />
       </View>
     </View>
-    <ScrollView style={{ flex: 1, borderTopWidth: 1, borderColor: p.line }} keyboardShouldPersistTaps="handled"
+    <ScrollView style={{ flex: 1, borderTopWidth: 1, borderColor: p.line }} keyboardShouldPersistTaps="handled" refreshControl={refresh.control}
       contentContainerStyle={{ paddingTop: 12, paddingHorizontal: 16, paddingBottom: 18, gap: 10 }}>
+      {!!refresh.error && <ErrorText message={refresh.error} />}
       {section === 'imports' ? importsView : summariesView}
     </ScrollView>
-    {addSheet}
+    {addSheet}{addPlaceSheet}
   </View>
 }
 
 /** Wide layout: one titled, independently scrolling column of Trip memory. */
-function MemoryColumn({ icon, title, count, grow, children }: { icon: IconName; title: string; count: number; grow: number; children: ReactNode }) {
+function MemoryColumn({ icon, title, count, grow, error, children }: { icon: IconName; title: string; count: number; grow: number; error?: string; children: ReactNode }) {
   return <View accessibilityRole="none" style={{ flex: grow, flexBasis: 0, minWidth: 0 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 12 }}>
       <Icon name={icon} size={18} />
       <Heading size={18}>{title}</Heading>
       <Mono size={13} color={p.soft}>{count}</Mono>
     </View>
-    <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10, paddingBottom: 28 }}>{children}</ScrollView>
+    <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10, paddingBottom: 28 }}>{!!error && <ErrorText message={error} />}{children}</ScrollView>
   </View>
 }
 

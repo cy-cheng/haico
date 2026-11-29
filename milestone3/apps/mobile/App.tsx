@@ -4,9 +4,13 @@ import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets, type Edge } from 're
 import type { AsyncCommand, Member, Mode, NewTrip, PlanContext, PlanRequest, Proposal, SyncCommand, TripInfo, TripView } from '@waymark/contracts'
 import { actionKey, createApiClient, publicServerUrl, RequestError, type Destination, type NewTripTarget, type WaymarkClient } from './src/platform/api'
 import {
-  beginLogin, clearPendingLink, clearSession, finishLogin, loadPendingLink, loadSession, revokeSession, savePendingLink, sessionValid,
-  type LoginOutcome, type StoredSession,
+  beginLogin, beginWebLogin, clearPendingLink, clearSession, finishLogin, loadPendingLink, loadSession, msUntilExpiry, revokeSession, saveSession,
+  savePendingLink, sessionValid, shouldPersistSlide, slideSession,
+  type KeyValue, type LoginOutcome, type StoredSession,
 } from './src/platform/auth'
+import { resolveApiBase } from './src/platform/apiBase'
+import { accessProblem, describeFailure } from './src/platform/failure'
+import { clearLastTrip, isPastTrip, loadLastTrip, orderTrips, pickInitialTrip, saveLastTrip, tripMeta } from './src/platform/trips'
 import { featuresFor, noCapabilities, type Capabilities } from './src/platform/capabilities'
 import { deviceStore, loginDeps } from './src/platform/native'
 import { createDemoClient } from './src/platform/demo'
@@ -14,12 +18,15 @@ import { readDestination, readLink } from './src/platform/destination'
 import type { SavedSummary } from '@waymark/contracts'
 import { ChatHeader, ChatScreen, votesLine, type ChatContext, type ChatEntry, type ChatWorking, type Clarification, type ProposalCard } from './src/features/chat/ChatScreen'
 import { firstChangedDate, wantsFullDraft } from './src/features/chat/diff'
+import { dateFromText, dayContext, dayLabel, dayOptions, pollInstruction, pollTarget, windowLabel, type QuickPrompt, type Window } from './src/features/chat/prompts'
 import { CreateTripScreen } from './src/features/manage/CreateTripScreen'
 import { ManageScreen } from './src/features/manage/ManageScreen'
 import { MemoryScreen } from './src/features/memory/MemoryScreen'
 import { launchSafeLink, MapScreen, PlaceScreen, type MapSelection } from './src/features/map/places'
-import { Button, common, Copy, dateRange, ErrorText, formatDate, Heading, localTripTime, Meta, p, Page, Panel, PillLink, shareCalendar, StatusDot, Title, useWaymarkFonts } from './src/ui/primitives'
+import { Button, common, Copy, dateRange, ErrorText, formatDate, Heading, Meta, p, Page, Panel, PillLink, shareCalendar, StatusDot, Title, useWaymarkFonts } from './src/ui/primitives'
 import { ScreenHeader, Sidebar, TabBar, type TabItem } from './src/ui/nav'
+import { ConfirmProvider, useConfirm } from './src/ui/confirm'
+import { TripPicker } from './src/ui/TripPicker'
 import { useWide, wide } from './src/ui/layout'
 import { FadeIn } from './src/ui/motion'
 import { ConnectPreview, SignIn } from './src/ui/session'
@@ -32,7 +39,8 @@ const tabs: readonly TabItem<Tab>[] = [
 ]
 type Screen = { kind: 'memory' } | { kind: 'place'; id: string } | { kind: 'proposal'; id: string } | { kind: 'transport'; segment: Segment }
 type PreviewScenario = Parameters<typeof createDemoClient>[1]
-type Failure = { message: string; retry?: () => void }
+/** A problem shown above the screen: what happened, what to do about it, and how to try again when trying again can help. */
+type Failure = { message: string; hint?: string; retry?: () => void }
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 const messageOf = (err: unknown) => err instanceof Error ? err.message : 'Something went wrong. Try again.'
@@ -50,6 +58,8 @@ export type WaymarkProps = {
   disconnectLabel?: string
   /** The trip or proposal the link asked for has been opened (or cannot be): the saved link can go. */
   onOpened?: () => void
+  /** Where the last-opened trip is remembered, so the next start opens it. Left out for the offline demo and test connections. */
+  store?: KeyValue
   onResetDemo?: (scenario: PreviewScenario) => void
 }
 
@@ -61,11 +71,14 @@ export function Waymark(props: WaymarkProps) {
 /** App frame: safe area, status bar and the design fonts, which load before the first screen renders. */
 function Frame({ children, edges }: { children: ReactNode; edges?: Edge[] }) {
   const fontsReady = useWaymarkFonts()
+  // The confirmation dialog sits over everything below, so any screen can ask before a destructive action (see ui/confirm.tsx).
   return <SafeAreaProvider>
-    <SafeAreaView edges={edges} style={{ flex: 1, backgroundColor: p.bg }}>
-      <StatusBar barStyle="dark-content" backgroundColor={p.bg} />
-      {fontsReady ? children : null}
-    </SafeAreaView>
+    <ConfirmProvider>
+      <SafeAreaView edges={edges} style={{ flex: 1, backgroundColor: p.bg }}>
+        <StatusBar barStyle="dark-content" backgroundColor={p.bg} />
+        {fontsReady ? children : null}
+      </SafeAreaView>
+    </ConfirmProvider>
   </SafeAreaProvider>
 }
 
@@ -73,16 +86,22 @@ function BottomInset() {
   return <View style={{ height: useSafeAreaInsets().bottom }} />
 }
 
-function TripWorkspace({ client, destination, serverUrl, preview = false, testConnection = false, onConnectPreview, onSignIn, onDisconnect, disconnectLabel, onOpened, onResetDemo }: WaymarkProps) {
+function TripWorkspace({ client, destination, serverUrl, preview = false, testConnection = false, onConnectPreview, onSignIn, onDisconnect, disconnectLabel, onOpened, onResetDemo, store }: WaymarkProps) {
   const isWide = useWide()
+  const confirm = useConfirm()
   const [tab, setTab] = useState<Tab>('chat')
   const [stack, setStack] = useState<Screen[]>([])
   const [member, setMember] = useState<Member | null>(null)
   /** What the server can do. Unknown until the first load finishes; the offline demo does everything. */
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null)
   const [trips, setTrips] = useState<TripInfo[]>([])
+  const tripsRef = useRef(trips)
+  tripsRef.current = trips
   const [tripId, setTripId] = useState('')
   const [tripPicker, setTripPicker] = useState(false)
+  /** The list is being re-read as the picker opens, and whether that failed. */
+  const [pickerList, setPickerList] = useState<{ loading: boolean; error: string }>({ loading: false, error: '' })
+
   /** The Create trip form is open for this Discord channel. It needs no open trip, so a person with none can still reach it. */
   const [creating, setCreating] = useState<NewTripTarget | null>(null)
   /** The channel the last create-trip link named: Switch trip > New trip… reuses it. Without one the app cannot know where to bind. */
@@ -93,6 +112,24 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   /** Every proposal status seen so far (loaded or decided anywhere), so chat cards never fall back to "Out of date" wrongly. */
   const [statuses, setStatuses] = useState<Record<string, Proposal['status']>>({})
   const [date, setDate] = useState('')
+  /** The person picked a day themselves (Trip's day switcher, Apply landing on a day), as opposed to the first-day default. */
+  const [dateChosen, setDateChosen] = useState(false)
+  // When the trip's dates change (an edit here, or another member's edit arriving by polling), keep the selected day's
+  // position in the trip: Day 2 stays Day 2 after a whole-trip move, and a day that no longer exists falls back to the
+  // nearest one. Without this the Trip tab showed a date outside the trip, with no stops and a world-wide map.
+  const shownTrip = useRef<{ id: string; firstDate: string } | null>(null)
+  useEffect(() => {
+    if (!view) return
+    const { id, firstDate, lastDate } = view.trip
+    const before = shownTrip.current
+    shownTrip.current = { id, firstDate }
+    if (!date || before?.id !== id) return
+    const days = dateRange(firstDate, lastDate)
+    if (days.includes(date)) return
+    const index = before ? dateRange(before.firstDate, date).length - 1 : 0
+    setDate(days[Math.max(0, Math.min(days.length - 1, index))] ?? firstDate)
+  }, [view, date])
+  const [refreshing, setRefreshing] = useState(false)
   // Trip's map/list view lives here so it survives pushing a proposal / place screen and popping back.
   const [tripMode, setTripMode] = useState<'map' | 'list'>('map')
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -148,6 +185,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     setTripId(snapshot.trip.id)
     setView(snapshot)
     setDate(snapshot.trip.firstDate)
+    setDateChosen(false)
+    if (store && !preview) void saveLastTrip(store, snapshot.trip.id)
     setStack(proposalId ? [{ kind: 'proposal', id: proposalId }] : [])
     if (proposalId) setTab('trip')
     setTripPicker(false)
@@ -168,9 +207,12 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     setFailure(null)
     setView(null)
     setTripId('')
+    /** The trip being opened, so a refusal can name it and the picker can be offered. */
+    let attempted: { id: string; list: TripInfo[] } | null = null
     async function load() {
-      const [who, available, abilities] = await Promise.all([client.me(), client.trips(), client.capabilities().catch(() => noCapabilities)])
+      const [who, listed, abilities] = await Promise.all([client.me(), client.trips(), client.capabilities().catch(() => noCapabilities)])
       if (!live) return
+      const available = orderTrips(listed, Date.now())
       setMember(who)
       setCapabilities(abilities)
       setTrips(available)
@@ -178,14 +220,18 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       const bound = requestedChannel ? available.find((entry) => entry.channelId === requestedChannel) : undefined
       const form: NewTripTarget | null = requestedChannel && !bound && !preview ? { channelId: requestedChannel, ...(requestedGuild && { guildId: requestedGuild }) } : null
       if (form) setKnownChannel(form)
-      const id = requestedTripId || bound?.id || available[0]?.id
+      // A requested trip wins; else the trip last opened here (if it is still listed); else the first in the list.
+      const last = !requestedTripId && !bound && store && !preview ? await loadLastTrip(store) : null
+      if (!live) return
+      const id = requestedTripId || bound?.id || pickInitialTrip(available, last)
       if (!id) {
         if (form) { setCreating(form); opened.current?.() }
         return
       }
+      attempted = { id, list: available }
       const snapshot = requestedJoin && requestedTripId ? await client.join(id, requestedJoinKey) : await client.view(id)
       if (live) {
-        if (!available.some((entry) => entry.id === snapshot.trip.id)) setTrips([...available, snapshot.trip])
+        if (!available.some((entry) => entry.id === snapshot.trip.id)) setTrips(orderTrips([...available, snapshot.trip], Date.now()))
         openTrip(snapshot, requestedProposalId)
         if (form) setCreating(form)
         opened.current?.()
@@ -196,11 +242,19 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       // A link that cannot work (no access, no such trip) is not kept for the next start. A sign-in problem or a network
       // error is: the person can retry.
       if (err instanceof RequestError && err.status !== 401 && err.status < 500) opened.current?.()
-      setFailure({ message: messageOf(err), retry: () => setBoot((value) => value + 1) })
+      const retry = () => setBoot((value) => value + 1)
+      if (err instanceof RequestError && (err.status === 403 || err.status === 404) && attempted) {
+        // The trip is listed but cannot be opened (access lost, or it is gone): say so, and keep the other trips reachable.
+        const info = attempted.list.find((entry) => entry.id === attempted!.id)
+        setFailure({ message: accessProblem(err, info), retry })
+        return
+      }
+      const described = describeFailure(err)
+      setFailure({ message: described.message, hint: described.hint, retry })
     })
       .finally(() => { if (live) setInitial(false) })
     return () => { live = false }
-  }, [client, requestedTripId, requestedProposalId, requestedJoin, requestedJoinKey, requestedChannel, requestedGuild, preview, boot])
+  }, [client, requestedTripId, requestedProposalId, requestedJoin, requestedJoinKey, requestedChannel, requestedGuild, preview, boot, store])
 
   const refresh = useCallback(async (id: string) => {
     const generation = ++viewSequence.current
@@ -215,10 +269,11 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     const reload = () => {
       if (!live || doingWork.current || AppState.currentState === 'background') return
       void refresh(tripId).catch((err) => {
-        if (live && err instanceof RequestError && (err.status === 401 || err.status === 403)) {
+        if (live && err instanceof RequestError && (err.status === 401 || err.status === 403 || err.status === 404)) {
           ++viewSequence.current
           setView(null)
-          setFailure({ message: err.message, retry: () => setBoot((value) => value + 1) })
+          const message = err.status === 401 ? err.message : accessProblem(err, tripsRef.current.find((entry) => entry.id === tripId))
+          setFailure({ message, retry: () => setBoot((value) => value + 1) })
         }
       })
     }
@@ -268,7 +323,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   }
 
   /** Resolves true when the operation succeeded; failures are shown to the user and resolve false. */
-  async function task(operation: () => Promise<void>, label = 'Working…', retryable = true): Promise<boolean> {
+  async function task(operation: () => Promise<void>, label = 'Working…', retryable = true, keepView = false): Promise<boolean> {
     if (doingWork.current || !active.current) return false
     doingWork.current = true
     ++viewSequence.current
@@ -279,15 +334,16 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     catch (err) {
       if (!active.current) return false
       if (err instanceof RequestError && (err.status === 401 || err.status === 403)) {
-        setView(null)
-        setFailure({ message: messageOf(err), retry: () => setBoot((value) => value + 1) })
+        // Switching to a trip that cannot be opened leaves the open one as it was.
+        if (!keepView) setView(null)
+        setFailure({ message: messageOf(err), hint: err.status === 401 ? describeFailure(err).hint : undefined, retry: () => setBoot((value) => value + 1) })
       } else {
         if (err instanceof RequestError && err.status === 409 && tripId) {
           await refresh(tripId).catch(() => undefined)
           if (shownProposalId) await client.proposal(tripId, shownProposalId).then(loadedProposal).catch(() => undefined)
         }
-        setFailure({ message: messageOf(err), retry: retryable && (!(err instanceof RequestError) || err.status >= 500)
-          ? () => void task(operation, label, retryable) : undefined })
+        const described = describeFailure(err)
+        setFailure({ message: described.message, hint: described.hint, retry: retryable && described.retryable ? () => void task(operation, label, retryable, keepView) : undefined })
       }
       return false
     } finally {
@@ -396,23 +452,14 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     return work({ kind: 'plan', base: { planVersion: view.accepted?.version ?? 0, memoryRevision: view.memory.revision }, request, replacesProposalId }, target)
   }
 
-  function planContext(selectedDate: string, withAfternoon: boolean): PlanContext {
-    const snapshot = view!
-    return { date: selectedDate, ...(withAfternoon ? { window: {
-      start: localTripTime(selectedDate, '13:15', snapshot.trip.timezone),
-      end: localTripTime(selectedDate, '17:30', snapshot.trip.timezone),
-    } } : {}) }
-  }
-
-  /** Opens AI Chat with the day as context (Ask AI from Map/Trip). Typed AskBar text is sent right away (C11). */
-  function askFrom(selectedDate: string, origin: string, text?: string, window?: { start: string; end: string }) {
+  /**
+   * Opens AI Chat with the day as context (Ask AI from Map/Trip, the quick buttons). Typed AskBar text is sent right away (C11).
+   * A free-time row on Trip, or a quick "Fill" button, passes the window it is about (T6); otherwise the context is the day alone.
+   */
+  function askFrom(selectedDate: string, origin: string | null, text?: string, window?: Window) {
     if (!view) return
-    const days = dateRange(view.trip.firstDate, view.trip.lastDate)
     const day = selectedDate || view.trip.firstDate
-    // A free-time row on Trip passes its own window (T6); otherwise the Day 2 afternoon default applies.
-    const next = window
-      ? { data: { date: day, window }, label: `Day ${days.indexOf(day) + 1} · ${window.start.slice(11, 16)}–${window.end.slice(11, 16)} · from ${origin}` }
-      : { data: planContext(day, day === days[1]), label: `Day ${days.indexOf(day) + 1} · from ${origin}` }
+    const next = { data: { date: day, ...(window && { window }) }, label: [dayLabel(view, day), window ? windowLabel(window) : '', origin ? `from ${origin}` : ''].filter(Boolean).join(' · ') }
     setTab('chat')
     setStack([])
     setContext(next)
@@ -420,6 +467,12 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     setEditing('')
     setFailure(null)
     if (text?.trim()) sendChat(text.trim(), { context: next.data, editing: '', clarify: null })
+  }
+
+  /** A quick button under the first AI message: a whole-trip draft, or a day (and free window) taken from the trip's own plan. */
+  function quick(prompt: QuickPrompt) {
+    if (prompt.context) askFrom(prompt.context.date, null, prompt.text, prompt.context.window)
+    else sendChat(prompt.text, { context: undefined, editing: '', clarify: null })
   }
 
   /** A typed message: answers an open question, drafts the whole trip ("Plan our 3 days", C1) or revises the accepted plan. */
@@ -436,8 +489,9 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       return
     }
     const whole = !state.editing && wantsFullDraft(instruction)
-    const requestContext = whole ? undefined : state.context
-      ?? (!state.editing && accepted && days[1] && /day\s*2|second day|afternoon/i.test(instruction) ? planContext(days[1], true) : undefined)
+    // A message that names one day of the trip ("Day 2 afternoon", "the last day") plans that day; naming none leaves the day to the planner.
+    const named = !state.editing && accepted ? dateFromText(instruction, days) : undefined
+    const requestContext = whole ? undefined : state.context ?? (named ? { date: named } : undefined)
     plan(whole || (!accepted && !state.editing) ? { kind: 'draft', instruction, context: requestContext } : { kind: 'revise', instruction, context: requestContext },
       state.editing || undefined, { context: requestContext })
   }
@@ -449,10 +503,10 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     const replaces = entry.card && view.pending.some((item) => item.id === entry.card!.proposal.id) ? entry.card.proposal.id : undefined
     const target = { entryId: entry.id, context: entry.context }
     if (entry.origin.kind === 'poll') {
-      const days = dateRange(view.trip.firstDate, view.trip.lastDate)
-      return plan({ kind: 'revise', instruction: `Plan Day 2 afternoon: ${option.label}.`, context: {
-        ...(entry.context ?? planContext(days[1] ?? days[0], !!days[1])),
-        selectedOption: { summaryId: entry.origin.summaryId, pollId: entry.origin.pollId, optionId },
+      // The day (and free window) the pick was started for; every poll entry carries one.
+      const where = entry.context ?? dayContext(view, view.trip.firstDate, true)
+      return plan({ kind: 'revise', instruction: pollInstruction(view, option.label, where), context: {
+        ...where, selectedOption: { summaryId: entry.origin.summaryId, pollId: entry.origin.pollId, optionId },
       } }, replaces, target)
     }
     if (replaces) return plan({ kind: 'revise', instruction: `Switch to ${option.label} instead.`, context: entry.context }, replaces, target)
@@ -471,26 +525,55 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     void requestPick({ ...entry, picked: optionId }, optionId).then((done) => { if (!done) revertPick(entryId, optionId, entry.picked) })
   }
 
-  /** The saved Discord poll: picking an option starts a choice in the thread. Votes do not change. */
-  function pickPoll(summary: SavedSummary, optionId: string) {
-    if (!view || !summary.poll || doingWork.current) return
-    const days = dateRange(view.trip.firstDate, view.trip.lastDate)
+  /** Starts planning a saved-poll option on a day (and its free window): a choice in the thread, replacing the "which day?" question if that asked. */
+  function startPoll(summary: SavedSummary, optionId: string, where: PlanContext, replaceEntryId?: string) {
+    if (!view || !summary.poll) return
     const snapshot = view
     const entry: Extract<ChatEntry, { kind: 'choice' }> = {
       kind: 'choice', id: `poll-${summary.id}-${actionKey()}`, question: summary.poll.question, picked: optionId,
       note: 'Saved poll from Discord · Picking an option previews a change. It does not change the votes.',
-      origin: { kind: 'poll', summaryId: summary.id, pollId: summary.poll.id }, context: planContext(days[1] ?? days[0], !!days[1]),
+      origin: { kind: 'poll', summaryId: summary.id, pollId: summary.poll.id }, context: where,
       options: summary.poll.options.map((option) => ({ id: option.id, label: option.label, detail: votesLine(option.voterIds, snapshot) })),
     }
-    setChat((old) => [...old, entry])
+    setChat((old) => replaceEntryId && old.some((item) => item.kind === 'dayPick' && item.id === replaceEntryId)
+      ? old.map((item) => item.kind === 'dayPick' && item.id === replaceEntryId ? entry : item) : [...old, entry])
     void requestPick(entry, optionId).then((done) => { if (!done) revertPick(entry.id, optionId, undefined) })
+  }
+
+  /** The saved Discord poll: picking an option plans it on the day the person is looking at, or asks which day. Votes do not change. */
+  function pickPoll(summary: SavedSummary, optionId: string) {
+    if (!view || !summary.poll || doingWork.current) return
+    const target = pollTarget(view, { contextDate: context?.data.date, selectedDate: date, dateChosen })
+    if (target.kind === 'day') {
+      // The chat's own context (its window included) when it is for that day; else the day's first free window.
+      startPoll(summary, optionId, context?.data.date === target.date ? context.data : dayContext(view, target.date, true))
+      return
+    }
+    const label = summary.poll.options.find((option) => option.id === optionId)?.label ?? 'this option'
+    setChat((old) => [...old, {
+      kind: 'dayPick', id: `daypick-${summary.id}-${actionKey()}`, question: `Which day should “${label}” go on?`,
+      note: 'Saved poll from Discord · Picking a day previews a change. It does not change the votes.',
+      options: dayOptions(view), pending: { summaryId: summary.id, pollId: summary.poll!.id, optionId },
+    }])
+  }
+
+  /** The answer to "which day?": plan the pending poll option there. */
+  function pickDay(entryId: string, chosen: string) {
+    const entry = chat.find((item) => item.kind === 'dayPick' && item.id === entryId)
+    if (!view || doingWork.current || entry?.kind !== 'dayPick') return
+    const summary = view.memory.summaries.find((item) => item.id === entry.pending.summaryId)
+    if (!summary?.poll) {
+      setChat((old) => [...old, { role: 'waymark', text: 'That poll is no longer saved in the trip memory.' }])
+      return
+    }
+    startPoll(summary, entry.pending.optionId, dayContext(view, chosen, true), entryId)
   }
 
   /** A decided proposal: remember its status and show Applied / Kept on its chat card, wherever the decision was made. */
   function recordDecision(id: string, action: 'apply' | 'reject', version: number) {
     const outcome = { kind: action === 'apply' ? 'applied' : 'kept', version } as const
     setStatuses((old) => ({ ...old, [id]: action === 'apply' ? 'accepted' : 'rejected' }))
-    setChat((old) => old.map((entry) => entry.kind !== undefined && entry.card?.proposal.id === id ? { ...entry, card: { ...entry.card, outcome } } : entry))
+    setChat((old) => old.map((entry) => (entry.kind === 'proposal' || entry.kind === 'choice') && entry.card?.proposal.id === id ? { ...entry, card: { ...entry.card, outcome } } : entry))
   }
 
   /** Apply / Keep original on a chat card. Apply lands on Trip on the changed day; Keep original stays in chat with a note. */
@@ -504,9 +587,72 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         setTab('trip')
         setTripMode('list')
         setDate(firstChangedDate(card.proposal.preview, card.before) ?? date)
+        setDateChosen(true)
       } else setChat((old) => [...old, { role: 'waymark', text: `Kept the original itinerary. It stays at v${version}.` }])
     })
   }
+
+  /** Pull to refresh on Chat: re-reads the trip (the plan, proposals and memory) without blocking the composer. */
+  async function reloadTrip() {
+    if (!tripId || refreshing || doingWork.current) return
+    setRefreshing(true)
+    setFailure(null)
+    try {
+      await refresh(tripId)
+    } catch (err) {
+      if (!active.current) return
+      if (err instanceof RequestError && (err.status === 401 || err.status === 403 || err.status === 404)) {
+        setView(null)
+        setFailure({ message: err.status === 401 ? err.message : accessProblem(err, trips.find((entry) => entry.id === tripId)), retry: () => setBoot((value) => value + 1) })
+      } else {
+        const described = describeFailure(err)
+        setFailure({ message: described.message, hint: described.hint, retry: described.retryable ? () => void reloadTrip() : undefined })
+      }
+    } finally {
+      if (active.current) setRefreshing(false)
+    }
+  }
+
+  /** Switch trip: opens the list and re-reads it, so a trip created or joined elsewhere shows up. */
+  function openPicker() {
+    setCreating(null)
+    setNewTripHelp(false)
+    setTripPicker(true)
+    if (preview) return
+    setPickerList({ loading: true, error: '' })
+    client.trips().then((listed) => {
+      if (!active.current) return
+      setTrips(orderTrips(listed, Date.now()))
+      setPickerList({ loading: false, error: '' })
+    }, (err) => {
+      if (active.current) setPickerList({ loading: false, error: `${describeFailure(err).message} Showing the trips from when you opened Waymark.` })
+    })
+  }
+
+  /** Picking a trip in the list. The open trip is only replaced once the new one has loaded. */
+  function openFromPicker(id: string) {
+    if (id === tripId && view) { setTripPicker(false); return }
+    void task(async () => {
+      try {
+        openTrip(await client.view(id))
+      } catch (err) {
+        // Say which trip failed: the person chose it from a list, so "this trip" would not tell them.
+        if (err instanceof RequestError && (err.status === 403 || err.status === 404)) {
+          throw new RequestError(err.status, { code: err.detail.code, message: accessProblem(err, trips.find((entry) => entry.id === id)) })
+        }
+        throw err
+      }
+    }, 'Opening trip…', true, true)
+  }
+
+  /** Sign out / disconnect, after asking: signing out is the one tap that takes a person away from their trips. */
+  const exit = onDisconnect ? async () => {
+    const signedIn = disconnectLabel === 'Sign out'
+    const confirmed = await confirm(signedIn
+      ? { title: 'Sign out of Waymark?', message: 'Your trips stay as they are. You will need to sign in with Discord again to open them.', confirmLabel: 'Sign out' }
+      : { title: 'Disconnect the test session?', message: 'The pasted token is forgotten and Waymark goes back to where it started.', confirmLabel: 'Disconnect' })
+    if (confirmed && active.current) onDisconnect()
+  } : undefined
 
   const segment = screen?.kind === 'transport' ? screen.segment : null
   const from = segment?.from
@@ -538,7 +684,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     if (screen?.kind === 'memory') return <MemoryScreen view={snapshot} busy={busy} onPlace={showPlace} onRetry={features.reanalyze ? (sourceId) => work({ kind: 'retry_import', sourceId }) : undefined} onExternal={secureExternal}
       onResolve={features.placeLookup ? (candidateId, placeId) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'resolve', candidateId, placeId } }) : undefined}
       onSearch={(query) => client.search(tripId, query)}
-      onEditNote={(summaryId, noteId, text) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'edit_note', summaryId, noteId, text } })} />
+      onEditNote={(summaryId, noteId, text) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'edit_note', summaryId, noteId, text } })}
+      onEdit={(edit) => command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit })} placeSearch={features.placeLookup} onRefresh={reloadTrip} />
     // Place details: a pushed page (from Trip, Memory, proposals) or the in-place sheet over the Map.
     const excludePlace = (id: string, onDone?: () => Promise<void>) => void command({
       kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'exclude', candidateId: id },
@@ -549,7 +696,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       })} onPlan={(slot) => plan({ kind: 'manual', changes: [{ kind: 'add_stop', candidateId: entry.id, ...slot }] })}
       onSearch={(query) => client.search(tripId, query)} onExternal={secureExternal} {...sheet}
       onRemove={() => excludePlace(entry.id, sheet ? undefined : async () => back())}
-      onOpenDay={(day) => { setStack([]); setTab('trip'); setDate(day) }} />
+      onOpenDay={(day) => { setStack([]); setTab('trip'); setDate(day); setDateChosen(true) }} />
     if (screen?.kind === 'place') {
       const entry = snapshot.memory.candidates.find((candidate) => candidate.id === screen.id)
       if (!entry) return <Page><Copy>This place is no longer in the trip memory.</Copy></Page>
@@ -565,6 +712,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           setStack([])
           setTab('trip')
           setTripMode('list')
+          setDateChosen(true)
           setDate(proposal.preview.days.find((day) => JSON.stringify(day) !== JSON.stringify(accepted?.itinerary.days.find((old) => old.date === day.date)))?.date ?? date)
         } else {
           // Kept original: pop the proposal and return to wherever it was opened from.
@@ -586,11 +734,12 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       }] })} onBack={back} onExternal={secureExternal} />
     if (tab === 'map') return <MapScreen view={snapshot} busy={busy} onPlace={showPlace} onAsk={features.planning ? (text) => askFrom(date, 'Map', text) : undefined}
       onRemove={(id) => excludePlace(id)} selection={mapSelection} onSelection={setMapSelection}
+      onEdit={(edit) => command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit })} onSearch={(query) => client.search(tripId, query)} placeSearch={features.placeLookup}
       renderDetails={(id, sheet) => {
         const entry = snapshot.memory.candidates.find((candidate) => candidate.id === id)
         return entry ? placeDetails(entry, sheet) : null
       }} />
-    if (tab === 'trip') return <TripScreen view={snapshot} date={date} onDate={setDate} mode={tripMode} onMode={setTripMode} actor={actor} busy={busy} onPlace={showPlace}
+    if (tab === 'trip') return <TripScreen view={snapshot} date={date} onDate={(day) => { setDate(day); setDateChosen(true) }} mode={tripMode} onMode={setTripMode} actor={actor} busy={busy} onPlace={showPlace}
       onTransport={features.routes ? (value) => push({ kind: 'transport', segment: value }) : undefined} onAsk={features.planning ? (value, text, window) => askFrom(value, 'Trip', text, window) : undefined} onProposal={showProposal}
       onConfirm={() => { if (accepted) void command({ kind: accepted.confirmedBy.includes(actor) ? 'unconfirm' : 'confirm', planVersion: accepted.version }) }}
       // Inline Apply / Keep original on the Trip bar (#6): stay on Trip, on this day.
@@ -598,12 +747,18 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         recordDecision(proposalId, action, next.accepted?.version ?? (view?.accepted?.version ?? 0) + (action === 'apply' ? 1 : 0))
       })}
       // Edit mode (T5): the day's edits as one manual plan; the preview opens when it is ready.
-      onManual={(changes) => plan({ kind: 'manual', changes })} onMap={() => selectTab('map')} />
+      onManual={(changes) => plan({ kind: 'manual', changes })} onMap={() => selectTab('map')} onRefresh={reloadTrip} />
     if (tab === 'manage') return <ManageScreen view={snapshot} actor={actor} busy={busy} preview={preview} onMemory={() => push({ kind: 'memory' })}
       onPause={() => void command({ kind: 'pause' })} onResume={() => void command({ kind: 'collect', scope: { mode: 'from_now' } })}
-      onConnect={onConnectPreview} onSignIn={onSignIn} onExit={onDisconnect} exitLabel={disconnectLabel} onResetDemo={onResetDemo}
+      onCollect={(scope) => void command({ kind: 'collect', scope })} onRefresh={reloadTrip}
+      // The edit form shows a refusal (e.g. TRIP_DAYS_IN_USE) itself, so this calls the client directly and lets errors through.
+      onUpdateTrip={async (patch) => {
+        const next = await client.command(tripId, { kind: 'update_trip', ...patch }, actionKey())
+        if (active.current) setView(next)
+      }}
+      onConnect={onConnectPreview} onSignIn={onSignIn} onExit={exit} exitLabel={disconnectLabel} onResetDemo={onResetDemo}
       connection={connectionLabel}
-      onSwitchTrip={trips.length > 1 || !preview ? () => setTripPicker(true) : undefined}
+      onSwitchTrip={trips.length > 1 || !preview ? openPicker : undefined}
       onShare={features.invite ? () => void task(async () => {
         const invitation = `${publicServerUrl(serverUrl)}/trips/${encodeURIComponent(tripId)}?join=1`
         if (Platform.OS === 'web') await navigator.clipboard.writeText(invitation)
@@ -613,6 +768,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         if (accepted) void task(async () => shareCalendar(await client.calendar(tripId, accepted.version), `waymark-v${accepted.version}.ics`), 'Preparing calendar…')
       }} />
     return <ChatScreen offline={preview} planning={features.planning} context={context} view={snapshot} busy={busy} conversation={chat} clarify={clarify}
+      date={date} refreshing={refreshing} onRefresh={() => void reloadTrip()} onQuick={quick} onDayPick={pickDay}
       working={working} statuses={statuses} draft={chatDraft} onDraftTaken={() => setChatDraft('')} onSend={(text) => sendChat(text)} onPick={pickChoice} onPoll={pickPoll}
       onDecide={decideInChat} onReview={showProposal} onResetContext={() => setContext(null)} onMemory={() => push({ kind: 'memory' })} />
   }
@@ -635,8 +791,9 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   return <View style={{ flex: 1, flexDirection: isWide ? 'row' : 'column' }}>
     {isWide && view ? <Sidebar tabs={tabs} active={tab} onSelect={selectTab}
       tripName={view.trip.name} tripDates={`${formatDate(view.trip.firstDate)} – ${formatDate(view.trip.lastDate)}`}
-      onSwitchTrip={trips.length > 1 || !preview ? () => { setCreating(null); setTripPicker(true) } : undefined}
-      connection={connectionLabel} offline={preview} onExit={onDisconnect} exitLabel={disconnectLabel} /> : null}
+      tripMeta={tripMeta(trips.find((entry) => entry.id === view.trip.id) ?? view.trip)} past={isPastTrip(view.trip, Date.now())}
+      onSwitchTrip={trips.length > 1 || !preview ? openPicker : undefined}
+      connection={connectionLabel} offline={preview} onExit={exit} exitLabel={disconnectLabel} /> : null}
     <View style={{ flex: 1, minWidth: 0 }}>
     {creating ? <View style={common.rail}><ScreenHeader title="New trip" onBack={leaveCreate} backLabel="Cancel" /></View>
       : screen && view ? screen.kind === 'transport' ? null /* Transport draws its own back + filter bar (Transit.dc.html). */
@@ -657,11 +814,12 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
               <Meta>{view && tab !== 'manage' ? `${view.trip.name} · ${connectionLabel}` : `Waymark · ${connectionLabel}`}</Meta>
             </View>
           </View>
-          {!!view && tab === 'manage' && trips.length > 1 && <Button label="Switch trip" height={36} onPress={() => setTripPicker(true)} />}
+          {!!view && tab === 'manage' && trips.length > 1 && <Button label="Switch trip" height={36} onPress={openPicker} />}
         </View>
       </View>}
     {failure && <FadeIn key={failure.message} y={-6} duration={180} style={[banner, { paddingTop: 8, gap: 4 }]}>
       <ErrorText message={failure.message} />
+      {!!failure.hint && <Meta>{failure.hint}</Meta>}
       <View style={common.row}>
         {failure.retry && <Button label="Retry" kind="quiet" onPress={failure.retry} disabled={busy} />}
         {view && <Button label="Dismiss" kind="quiet" onPress={() => setFailure(null)} />}
@@ -670,21 +828,16 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     {!!status && !(working && tab === 'chat' && !screen) && <FadeIn accessibilityLiveRegion="polite" y={-4} duration={180} style={[banner, { paddingTop: 7 }]}><Meta>{status}</Meta></FadeIn>}
     <FadeIn replayKey={contentKey} x={move === 'push' ? 36 : move === 'pop' ? -24 : 0} y={move === 'tab' ? 8 : 0} style={{ flex: 1 }}>
     {initial ? <Page><Copy muted>Opening your trips…</Copy></Page>
-      : creating ? <CreateTripScreen target={creating} onCreate={createTrip} onCancel={leaveCreate} />
-      : tripPicker && view ? <Page>
-        <Heading>Your trips</Heading>
-        {trips.map((trip) => <Button key={trip.id} label={trip.name} onPress={() => void task(async () => openTrip(await client.view(trip.id)), 'Opening trip…')} selected={trip.id === tripId} />)}
-        {!preview && <Button label="New trip…" icon="plus" onPress={startNewTrip} />}
-        {newTripHelp && <FadeIn y={6}><Panel>
-          <Heading size={16}>Start a trip from Discord</Heading>
-          <Copy muted>A trip belongs to a Discord channel. Mention @Waymark in the channel you plan in, then tap Open in app on its reply. That opens this form with the channel filled in.</Copy>
-        </Panel></FadeIn>}
-        <Button label="Cancel" kind="quiet" onPress={() => { setTripPicker(false); setNewTripHelp(false) }} />
-      </Page>
+      : creating ? <CreateTripScreen target={creating} onCreate={createTrip} onCancel={leaveCreate}
+        onLookupChannel={(id) => client.channel(id)} onOpenTrip={(id) => void task(async () => openTrip(await client.view(id)), 'Opening trip…')} />
+      : tripPicker ? <TripPicker trips={trips} currentId={view?.trip.id} now={Date.now()} 
+        refreshing={pickerList.loading} error={pickerList.error} busy={busy} onOpen={openFromPicker} newTripHelp={newTripHelp}
+        onNew={preview ? undefined : startNewTrip} onCancel={() => { setTripPicker(false); setNewTripHelp(false) }} />
       : view && member ? renderScreen(view, member.id)
         : <Page>
           {!failure && <Panel><Heading>No trips yet</Heading><Copy muted>Open an invitation to join a trip from your Discord channel. To start a new one, mention @Waymark in the channel and tap Open in app on its reply.</Copy></Panel>}
-          {onDisconnect && <Button label={disconnectLabel ?? 'Disconnect test session'} onPress={onDisconnect} />}
+          {trips.length > 0 && <Button label="Switch trip" kind="primary" onPress={openPicker} />}
+          {exit && <Button label={disconnectLabel ?? 'Disconnect test session'} onPress={() => void exit()} />}
           {onSignIn && <Button label="Sign in with Discord" onPress={onSignIn} />}
           {onConnectPreview && <Button label="Connect to test server" onPress={onConnectPreview} />}
         </Page>}
@@ -697,15 +850,25 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
 const wideContentRail = { flexShrink: 0, width: '100%', maxWidth: wide.content + 32, alignSelf: 'center', paddingHorizontal: 8 } as const
 const wideBanner = { flexShrink: 0, width: '100%', paddingHorizontal: 24, alignItems: 'flex-start' } as const
 
-// The server this build talks to: EXPO_PUBLIC_API_URL, or the public address links open on (EXPO_PUBLIC_WAYMARK_URL).
-const address = process.env.EXPO_PUBLIC_API_URL || process.env.EXPO_PUBLIC_WAYMARK_URL || ''
+// The server this build talks to (see platform/apiBase.ts): EXPO_PUBLIC_API_URL, else on a phone the public address links open on
+// (EXPO_PUBLIC_WAYMARK_URL), else on the web the page's own origin when a Waymark server serves it.
+const configuredApi = process.env.EXPO_PUBLIC_API_URL ?? ''
+const configuredLinks = process.env.EXPO_PUBLIC_WAYMARK_URL ?? ''
+const webSameOrigin = process.env.EXPO_PUBLIC_WEB_SAME_ORIGIN === '1'
 const allowTestSession = __DEV__ || process.env.EXPO_PUBLIC_ALLOW_TEST_SESSION === '1'
-// Discord sends the browser back to waymark://auth/callback, which only a phone can receive.
-const canSignIn = Platform.OS !== 'web' && !!address
+const onWeb = Platform.OS === 'web' && typeof window !== 'undefined'
+/** The page's own origin: trusted for links, and where Discord sends the browser back to. */
+const pageOrigin = onWeb ? window.location.origin : null
 
 const signInMessages: Partial<Record<LoginOutcome['kind'], string>> = {
   denied: 'Discord sign-in was cancelled. Sign in to open your trips.',
   cancelled: 'The sign-in page was closed before it finished. Try again.',
+}
+
+/** Drops /auth/callback?state&code (or a used trip link) from the address bar, so reloading never replays it. */
+function leaveUrl() {
+  if (!onWeb) return
+  try { window.history.replaceState(null, '', '/') } catch { /* the address bar stays as it is */ }
 }
 
 export default function App() {
@@ -714,58 +877,87 @@ export default function App() {
   const [connecting, setConnecting] = useState(false)
   const [connection, setConnection] = useState<{ client: WaymarkClient; origin: string } | null>(null)
   const [session, setSession] = useState<StoredSession | null>(null)
-  /** The saved session and link have been read: until then nothing is shown, so a signed-in person never sees the sign-in page. */
+  /** The server to sign in to: null while the web build is finding out whether its page is served by one, '' when there is none. */
+  const [address, setAddress] = useState<string | null>(onWeb ? null : configuredApi || configuredLinks)
+  /** The saved session, link and server address have been read: until then nothing is shown, so a signed-in person never sees the sign-in page. */
   const [ready, setReady] = useState(false)
-  const [signingIn, setSigningIn] = useState(false)
+  /** 'waiting': the browser is open on Discord (or the tab is leaving for it). 'finishing': the tab came back from Discord and is exchanging the code. */
+  const [signingIn, setSigningIn] = useState<false | 'waiting' | 'finishing'>(() => onWeb && window.location.pathname === '/auth/callback' ? 'finishing' : false)
   const [notice, setNotice] = useState('')
   /** The person chose the offline demo instead of signing in. */
   const [skipSignIn, setSkipSignIn] = useState(false)
   const [link, setLink] = useState<{ url: string } | null>(null)
   const openedLink = useRef(false)
   const sessionRef = useRef<StoredSession | null>(null)
-  sessionRef.current = session
-  const trusted = useMemo(() => [
-    Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : null, connection?.origin, session?.origin, address,
-  ], [connection, session])
+  /** The last session written to storage: a slid expiry is only written again once it has moved on (see shouldPersistSlide). */
+  const savedRef = useRef<StoredSession | null>(null)
+  const addressRef = useRef(address)
+  addressRef.current = address
+  const trusted = useMemo(() => [pageOrigin, connection?.origin, session?.origin, address, configuredLinks], [connection, session, address])
   const destination = useMemo(() => readDestination(link?.url ?? null, trusted), [link, trusted])
   const trustedRef = useRef(trusted)
   trustedRef.current = trusted
 
+  /** The one place the signed-in session changes, so the in-memory copy, the state and the saved copy stay together. */
+  const updateSession = useCallback((next: StoredSession | null, persisted = true) => {
+    sessionRef.current = next
+    if (persisted) savedRef.current = next
+    setSession(next)
+  }, [])
+
   const applyOutcome = useCallback((outcome: LoginOutcome) => {
-    if (outcome.kind === 'ignored') return
+    if (outcome.kind === 'ignored' || outcome.kind === 'redirected') return
     setSigningIn(false)
     if (outcome.kind === 'signed-in') {
-      setSession(outcome.session)
+      updateSession(outcome.session)
       setNotice('')
     } else if (!sessionRef.current) {
       setNotice(outcome.kind === 'failed' ? outcome.message : signInMessages[outcome.kind] ?? '')
     }
-  }, [])
+  }, [updateSession])
 
-  // Startup: the saved session (if still valid) and the link that was waiting for a sign-in.
+  // Startup: the saved session (if still valid), the link that was waiting for a sign-in, and the server to talk to.
   useEffect(() => {
     let active = true
     void (async () => {
-      const [saved, pendingLink] = await Promise.all([loadSession(deviceStore, Date.now()), loadPendingLink(deviceStore)])
+      const [saved, pendingLink, base] = await Promise.all([
+        loadSession(deviceStore, Date.now()), loadPendingLink(deviceStore),
+        resolveApiBase({ web: onWeb, apiUrl: configuredApi, waymarkUrl: configuredLinks, sameOrigin: webSameOrigin, pageOrigin: pageOrigin ?? undefined }),
+      ])
       if (!active) return
-      if (saved) setSession(saved)
-      if (pendingLink && !openedLink.current && readDestination(pendingLink, trustedRef.current)) {
+      setAddress(base)
+      // A sign-in that finished while this was loading wins over the older saved session.
+      if (saved && !sessionRef.current) updateSession(saved)
+      if (pendingLink && !openedLink.current && readDestination(pendingLink, [...trustedRef.current, base])) {
         openedLink.current = true
         setLink({ url: pendingLink })
       }
       setReady(true)
     })()
     return () => { active = false }
-  }, [])
+  }, [updateSession])
 
-  // Links: a trip or proposal to open (kept until it has been opened), or the return from the sign-in browser.
+  // Links: a trip or proposal to open (kept until it has been opened), or the return from the sign-in browser. On web the initial URL is the
+  // page's own address, so this also receives /auth/callback after Discord and /trips/... from a shared link.
   useEffect(() => {
     let active = true
+    const seen = new Set<string>()
     const receive = (url: string) => {
-      const target = readLink(url, trustedRef.current)
-      if (!target) return
+      const target = readLink(url, trustedRef.current, pageOrigin)
+      if (!target || seen.has(url)) return
+      seen.add(url)
       if (target.kind === 'auth') {
-        void finishLogin(loginDeps, url).then((outcome) => { if (active) applyOutcome(outcome) })
+        // The address bar goes back to / at once: the code in it works once, and a reload must not try it again.
+        leaveUrl()
+        setSigningIn('finishing')
+        void finishLogin(loginDeps, url).then((outcome) => {
+          if (!active) return
+          applyOutcome(outcome)
+          if (outcome.kind === 'ignored') {
+            setSigningIn(false)
+            setNotice('That sign-in link has expired or was already used. Sign in again.')
+          }
+        })
         return
       }
       openedLink.current = true
@@ -773,50 +965,99 @@ export default function App() {
       setLink({ url })
     }
     const listener = Linking.addEventListener('url', (event) => receive(event.url))
-    void Linking.getInitialURL().then((url) => { if (active && url && (!openedLink.current || readLink(url)?.kind === 'auth')) receive(url) }, () => undefined)
+    void Linking.getInitialURL().then((url) => { if (active && url && (!openedLink.current || readLink(url, undefined, pageOrigin)?.kind === 'auth')) receive(url) }, () => undefined)
     return () => { active = false; listener.remove() }
   }, [applyOutcome])
 
-  // The session ends on its own clock: sign out when it does, so the next request is not the first to find out.
+  // Web: coming back to the page with the Back button after leaving for Discord restores it from memory, still "waiting".
   useEffect(() => {
-    if (!session) return
-    const wait = Date.parse(session.expiresAt) - Date.now()
-    const timer = setTimeout(() => expire('Your session ended. Sign in again.'), Math.min(Math.max(wait, 0), 2 ** 31 - 1))
-    return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session])
+    if (!onWeb) return
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) setSigningIn((state) => state === 'waiting' ? false : state) }
+    window.addEventListener('pageshow', restored)
+    return () => window.removeEventListener('pageshow', restored)
+  }, [])
 
   function expire(message: string) {
-    setSession(null)
+    updateSession(null)
+    // Back to the sign-in page, never to the offline demo: a real person's trips are not the sample.
+    setSkipSignIn(false)
     setNotice(message)
     void clearSession(deviceStore)
   }
 
-  const signedClient = useMemo(() => session ? createApiClient(session.origin, {
-    accessToken: () => sessionValid(session, Date.now()) ? session.accessToken : null,
+  // The session ends on its own clock, and the server moves that clock on each use: sign out when it really ends, so the next request is not
+  // the first to find out. The timer re-reads the expiry each time it fires, so a session that slid in the meantime is not cut short.
+  useEffect(() => {
+    if (!session) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const check = () => {
+      const current = sessionRef.current
+      if (!current) return
+      const wait = msUntilExpiry(current, Date.now())
+      if (wait <= 0) { expire('Your session ended. Sign in again.'); return }
+      timer = setTimeout(check, Math.min(wait + 50, 2 ** 31 - 1))
+    }
+    check()
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.accessToken])
+
+  /** The server slid the session (X-Session-Expires-At, or `expiresAt` of /me): follow it instead of assuming a fixed lifetime. */
+  const slid = useCallback((accessToken: string, expiresAt: string) => {
+    const current = sessionRef.current
+    if (!current || current.accessToken !== accessToken) return
+    const next = slideSession(current, expiresAt)
+    if (!next) return
+    const saved = savedRef.current
+    if (saved && shouldPersistSlide(saved, next)) {
+      updateSession(next)
+      void saveSession(deviceStore, next).catch(() => undefined)
+    } else {
+      sessionRef.current = next
+    }
+  }, [updateSession])
+
+  // A new client only when the session itself changes (token or server), not each time its expiry slides.
+  const accessToken = session?.accessToken
+  const sessionOrigin = session?.origin
+  const signedClient = useMemo(() => accessToken && sessionOrigin ? createApiClient(sessionOrigin, {
+    accessToken: () => { const current = sessionRef.current; return current && current.accessToken === accessToken && sessionValid(current, Date.now()) ? accessToken : null },
     onUnauthorized: (token) => { if (sessionRef.current?.accessToken === token) expire('Your session ended. Sign in again.') },
-  }) : null, [session])
+    onExpires: slid,
+  }) : null,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [accessToken, sessionOrigin, slid])
 
   function signIn() {
+    const server = addressRef.current
+    if (!server) return
     setNotice('')
-    setSigningIn(true)
-    void beginLogin(loginDeps, address).then(applyOutcome)
+    setSigningIn('waiting')
+    if (onWeb) void beginWebLogin(loginDeps, server, (url) => window.location.assign(url)).then(applyOutcome)
+    else void beginLogin(loginDeps, server).then(applyOutcome)
   }
 
   function signOut() {
-    const ending = session
-    setSession(null)
+    const ending = sessionRef.current
+    updateSession(null)
     setNotice('')
-    setSkipSignIn(true)
+    // The sign-in page, not the offline demo: the person signed out, they did not ask for sample data.
+    setSkipSignIn(false)
+    // The link that opened this session is done with: the next sign-in starts from the person's own trips.
+    setLink(null)
+    openedLink.current = false
     void clearSession(deviceStore)
+    void clearLastTrip(deviceStore)
     if (ending) void revokeSession(ending)
   }
 
   function openedDestination() {
     void clearPendingLink(deviceStore)
+    leaveUrl()
   }
 
-  if (!ready) return <Frame>{null}</Frame>
+  const canSignIn = !!address
+  if (!ready || address === null) return <Frame>{null}</Frame>
   if (connecting) return <Frame><ConnectPreview address={address} onClose={() => setConnecting(false)} onConnect={(client, origin) => {
     setConnecting(false)
     setConnection({ client, origin })
@@ -824,8 +1065,9 @@ export default function App() {
   if (connection) return <Waymark key="connected" testConnection client={connection.client} serverUrl={connection.origin} destination={destination}
     onOpened={openedDestination} onDisconnect={() => setConnection(null)} />
   if (session && signedClient) return <Waymark key={`signed-in-${session.accessToken.slice(-8)}`} client={signedClient} serverUrl={session.origin} destination={destination}
-    onOpened={openedDestination} onDisconnect={signOut} disconnectLabel="Sign out" />
-  if (canSignIn && !skipSignIn) return <Frame><SignIn origin={address} notice={notice} destination={destination} busy={signingIn} onSignIn={signIn}
+    store={deviceStore} onOpened={openedDestination} onDisconnect={signOut} disconnectLabel="Sign out" />
+  if (canSignIn && !skipSignIn) return <Frame><SignIn origin={address} notice={notice} destination={destination} busy={!!signingIn}
+    busyLabel={signingIn === 'finishing' ? 'Finishing sign-in…' : undefined} onSignIn={signIn}
     onDemo={() => setSkipSignIn(true)} onTestSession={allowTestSession ? () => setConnecting(true) : undefined} /></Frame>
   return <Waymark key={instance} client={demo} preview destination={destination} onConnectPreview={allowTestSession ? () => setConnecting(true) : undefined}
     onSignIn={canSignIn ? () => { setSkipSignIn(false); signIn() } : undefined}

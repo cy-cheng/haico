@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Animated, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View, type StyleProp, type ViewStyle } from 'react-native'
+import { Animated, Easing, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, Text, View, type StyleProp, type ViewStyle } from 'react-native'
 import type { Itinerary, Outcome, PlanContext, Proposal, SavedSummary, TripView } from '@waymark/contracts'
 import {
   Button, ButtonPair, CategoryChip, Composer, Icon, IconButton, Mono, PillLink, StatusDot, Title, categories, dateRange, font, p, stroke,
@@ -8,6 +8,7 @@ import { FadeIn } from '../../ui/motion'
 import { useWide } from '../../ui/layout'
 import type { PressState } from '../../ui/hover'
 import { clarifyItems, diffDays, draftLines, monthDay, shortLabel } from './diff'
+import { quickPrompts, type QuickPrompt } from './prompts'
 
 export type Clarification = { jobId: string; outcome: Extract<Outcome, { kind: 'clarify' }> }
 export type ChatContext = { data: PlanContext; label: string }
@@ -18,12 +19,16 @@ export type ProposalCard = {
 }
 export type ChoiceOption = { id: string; label: string; detail?: string }
 export type ChoiceOrigin = { kind: 'clarify'; jobId: string } | { kind: 'poll'; summaryId: string; pollId: string }
+/** The trip has several days and the chat does not know which one a saved-poll pick is for: the person is asked. */
+export type DayPickPending = { summaryId: string; pollId: string; optionId: string }
 export type ChatEntry =
   | { kind?: undefined; role: 'you' | 'waymark'; text: string }
   | { kind: 'proposal'; id: string; card: ProposalCard }
   /** A/B/C question from the AI (clarify) or a saved Discord poll; the pick and its proposal stay attached to it. */
   | { kind: 'choice'; id: string; question: string; note?: string; options: ChoiceOption[]; origin: ChoiceOrigin
     context?: PlanContext; picked?: string; card?: ProposalCard }
+  /** "Which day is this for?" before a saved-poll option is planned. `options` are the trip's days (id = date). */
+  | { kind: 'dayPick'; id: string; question: string; note?: string; options: ChoiceOption[]; pending: DayPickPending }
 /** A planning job in progress: the step list shown in the AI turn (inside `entryId` when it answers a choice). */
 export type ChatWorking = { steps: string[]; entryId?: string; startedAt: number }
 
@@ -50,10 +55,16 @@ export function ChatHeader({ channel, note, live = true, onMemory }: { channel: 
 
 export function ChatScreen({
   view, context, busy, conversation, clarify, working, statuses = {}, draft = '', onDraftTaken, planning = true, offline = false,
-  onSend, onPick, onPoll, onDecide, onReview, onResetContext, onMemory,
+  date, refreshing = false, onRefresh, onQuick, onDayPick, onSend, onPick, onPoll, onDecide, onReview, onResetContext, onMemory,
 }: {
   view: TripView; context: ChatContext | null; busy: boolean; conversation: ChatEntry[]; clarify: Clarification | null
   working: ChatWorking | null; planning?: boolean; offline?: boolean
+  /** The day selected on Trip: the quick buttons are about it. */
+  date: string
+  /** Pull to refresh re-reads the trip. */
+  refreshing?: boolean; onRefresh?(): void
+  onQuick(prompt: QuickPrompt): void
+  onDayPick(entryId: string, date: string): void
   /** Proposal statuses known outside `view.pending` (e.g. after a decision on the proposal screen). */
   statuses?: Record<string, Proposal['status']>
   /** Text that could not be sent (a request was running): placed in the composer for the user to send. */
@@ -77,10 +88,12 @@ export function ChatScreen({
   const summary = view.memory.summaries.findLast((entry) => !!entry.poll)
   const poll = summary?.poll
   const days = dateRange(view.trip.firstDate, view.trip.lastDate)
+  const quick = quickPrompts(view, date)
   const inThread = new Set(conversation.flatMap((entry) => entry.kind === 'proposal' ? [entry.card.proposal.id]
     : entry.kind === 'choice' && entry.card ? [entry.card.proposal.id] : []))
   const waiting = view.pending.filter((proposal) => !inThread.has(proposal.id))
-  const pollInThread = conversation.some((entry) => entry.kind === 'choice' && entry.origin.kind === 'poll' && entry.origin.summaryId === summary?.id)
+  const pollInThread = conversation.some((entry) => (entry.kind === 'choice' && entry.origin.kind === 'poll' && entry.origin.summaryId === summary?.id)
+    || (entry.kind === 'dayPick' && entry.pending.summaryId === summary?.id))
   const statusOf = (card: ProposalCard): Proposal['status'] | 'applied' | 'kept' => card.outcome?.kind
     ?? (view.pending.some((proposal) => proposal.id === card.proposal.id) ? 'pending' : statuses[card.proposal.id] ?? 'stale')
   const cardProps = { view, busy, statusOf, onDecide, onReview, onMemory }
@@ -104,7 +117,8 @@ export function ChatScreen({
   // Wide: the scroll area spans the main area (so its scrollbar sits at the edge) while the thread and composer share one 760px column.
   const column: ViewStyle = { width: '100%', maxWidth: 760, alignSelf: 'center' }
   return <KeyboardAvoidingView style={wide ? { flex: 1, width: '100%' } : { flex: 1, width: '100%', maxWidth: 660, alignSelf: 'center' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <ScrollView ref={scroller} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: true })} keyboardShouldPersistTaps="handled"
+    <ScrollView ref={scroller} onContentSizeChange={() => { if (!refreshing) scroller.current?.scrollToEnd({ animated: true }) }} keyboardShouldPersistTaps="handled"
+      refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={p.accent} colors={[p.accent]} /> : undefined}
       style={{ flex: 1, borderTopWidth: 1, borderColor: p.line }}
       contentContainerStyle={wide ? { ...column, paddingTop: 20, paddingHorizontal: 20, paddingBottom: 18, gap: 16 } : { paddingTop: 8, paddingHorizontal: 16, paddingBottom: 14, gap: 14 }}>
       {!planning && <AiTurn><AiBubble>
@@ -125,10 +139,9 @@ export function ChatScreen({
             : 'I’ll use saved places and notes to draft your trip, then you review it before you apply.'}</Text>
           {offline && <Text style={[font('body', 400), bubbleText, { color: p.muted, fontSize: 13 }]}>This offline demo uses scripted replies. Try planning all {days.length} days, Day 2 afternoon, or leaving later on Day 3.</Text>}
         </AiBubble>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <Button label={`Plan our ${days.length} days`} icon="sparkle" height={36} disabled={busy} onPress={() => onSend(`Plan our ${days.length} days`)} />
-          {!!view.accepted && days.length > 1 && <Button label="Day 2 afternoon" height={36} disabled={busy} onPress={() => onSend('Day 2 afternoon is still open — plan it for us')} />}
-        </View>
+        {quick.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {quick.map((prompt, at) => <Button key={prompt.label} label={prompt.label} icon={at === 0 ? 'sparkle' : undefined} height={36} disabled={busy} onPress={() => onQuick(prompt)} />)}
+        </View>}
       </AiTurn>}
 
       {planning && !!poll && !!summary && !context && !clarify && !pollInThread && <AiTurn>
@@ -158,6 +171,12 @@ export function ChatScreen({
               : entry.card ? arrive(`${entry.id}:card`, <AiTurn><ProposalView {...cardProps} card={entry.card} /></AiTurn>) : null}
           </>, { gap: 14 })
         }
+        if (entry.kind === 'dayPick') return arrive(entry.id, <AiTurn>
+          <AiBubble><Text style={[font('body', 400), bubbleText]}>{entry.question}</Text></AiBubble>
+          {!!entry.note && <Text style={[font('body', 400), { fontSize: 12.5, lineHeight: 18, color: p.soft }]}>{entry.note}</Text>}
+          <Options>{entry.options.map((option, at) => <OptionCard key={option.id} index={at} option={option} selected={false}
+            disabled={busy || !planning} onPress={() => onDayPick(entry.id, option.id)} />)}</Options>
+        </AiTurn>, { gap: 14 })
         return entry.role === 'you' ? arrive(`msg:${index}`, <UserBubble text={entry.text} />)
           : arrive(`msg:${index}`, <AiTurn><AiBubble><Text style={[font('body', 400), bubbleText]}>{entry.text}</Text></AiBubble></AiTurn>)
       })}
@@ -176,10 +195,10 @@ export function ChatScreen({
     </View>}
     {planning && (wide
       ? <View style={{ borderTopWidth: 1, borderColor: p.line, backgroundColor: p.bg }}>
-        <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder="Message AI" style={{ ...column, borderTopWidth: 0, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 20 }}
+        <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder={clarify ? 'Reply to AI' : 'Message AI'} style={{ ...column, borderTopWidth: 0, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 20 }}
           accessibilityLabel={clarify ? 'Reply to AI' : 'Message AI'} sendDisabled={busy || !message.trim()} />
       </View>
-      : <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder="Message AI"
+      : <Composer value={message} onChangeText={setMessage} onSend={submit} placeholder={clarify ? 'Reply to AI' : 'Message AI'}
         accessibilityLabel={clarify ? 'Reply to AI' : 'Message AI'} sendDisabled={busy || !message.trim()} />)}
   </KeyboardAvoidingView>
 }

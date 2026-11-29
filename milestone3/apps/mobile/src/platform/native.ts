@@ -3,52 +3,44 @@ import * as Crypto from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import * as WebBrowser from 'expo-web-browser'
 import type { Entropy, KeyValue, LoginDeps } from './auth'
+import { sha256 } from './sha256'
+import { browserStorages, createWebStore } from './webstore'
 
 // The phone side of auth.ts: Keychain or Keystore through expo-secure-store, and expo-crypto for random bytes and SHA-256.
-// Web has no secure store. It uses sessionStorage (gone when the tab closes) and falls back to memory.
+// Web has no secure store: see webstore.ts (the session in localStorage, the sign-in attempt in sessionStorage).
 
 const memory = new Map<string, string>()
+const webStore = createWebStore(browserStorages)
 
-function webStorage(): Storage | null {
-  try {
-    return typeof sessionStorage === 'undefined' ? null : sessionStorage
-  } catch {
-    return null
-  }
-}
-
-export const deviceStore: KeyValue = {
+const phoneStore: KeyValue = {
   async get(key) {
-    if (Platform.OS === 'web') {
-      try { return webStorage()?.getItem(key) ?? memory.get(key) ?? null } catch { return memory.get(key) ?? null }
-    }
     try { return await SecureStore.getItemAsync(key) } catch { return memory.get(key) ?? null }
   },
   async set(key, value) {
-    if (Platform.OS === 'web') {
-      try { webStorage()?.setItem(key, value) } catch { /* private mode: keep it in memory */ }
-      memory.set(key, value)
-      return
-    }
     try { await SecureStore.setItemAsync(key, value); memory.delete(key) } catch { memory.set(key, value) }
   },
   async remove(key) {
     memory.delete(key)
-    if (Platform.OS === 'web') {
-      try { webStorage()?.removeItem(key) } catch { /* nothing stored */ }
-      return
-    }
     try { await SecureStore.deleteItemAsync(key) } catch { /* nothing stored */ }
   },
 }
 
+export const deviceStore: KeyValue = Platform.OS === 'web' ? webStore : phoneStore
+
 export const deviceEntropy: Entropy = {
   randomBytes: (count) => Crypto.getRandomBytes(count),
-  sha256: async (data) => new Uint8Array(await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, data as BufferSource)),
+  sha256: async (data) => {
+    // crypto.subtle only exists on https pages and localhost; a web build on plain http over a private network hashes in script instead.
+    if (Platform.OS === 'web' && !globalThis.crypto?.subtle) return sha256(data)
+    return new Uint8Array(await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, data as BufferSource))
+  },
 }
+
+const pageOrigin = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : undefined
 
 export const loginDeps: LoginDeps = {
   store: deviceStore,
   entropy: deviceEntropy,
+  ...(pageOrigin && { webOrigin: pageOrigin }),
   openAuth: (url, redirect) => WebBrowser.openAuthSessionAsync(url, redirect),
 }

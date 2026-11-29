@@ -49,17 +49,24 @@ export function useFocusRing() {
  * Wide-screen navigation (web, 1024px and up): a card sidebar with the wordmark, the open trip with "Switch trip", the four tabs as 44px rows
  * (hl2 pill behind the active one) and the connection state with the sign-out control at the bottom.
  */
-export function Sidebar<T extends string>({ tabs, active, onSelect, tripName, tripDates, onSwitchTrip, connection, offline, exitLabel, onExit }: {
+export function Sidebar<T extends string>({ tabs, active, onSelect, tripName, tripDates, tripMeta, past = false, onSwitchTrip, connection, offline, exitLabel, onExit }: {
   tabs: readonly TabItem<T>[]; active: T; onSelect(id: T): void
-  tripName: string; tripDates: string; onSwitchTrip?(): void
+  tripName: string; tripDates: string
+  /** "3 members · #channel" under the dates. */ tripMeta?: string
+  /** The trip is over: marked "Past trip". */ past?: boolean
+  onSwitchTrip?(): void
   connection: string; offline: boolean; exitLabel?: string; onExit?(): void
 }) {
   useFocusRing()
   return <View style={{ width: wide.sidebar, flexShrink: 0, backgroundColor: p.card, borderRightWidth: stroke, borderColor: p.ink, paddingTop: 22, paddingBottom: 16, paddingHorizontal: 14 }}>
     <View style={{ paddingHorizontal: 8, paddingBottom: 18 }}><Title size={26}>Waymark</Title></View>
-    <View accessible accessibilityLabel={`Open trip: ${tripName}, ${tripDates}`} style={{ marginHorizontal: 4, marginBottom: 18, padding: 12, borderRadius: 12, backgroundColor: p.bg, borderWidth: 1, borderColor: p.line, gap: 2 }}>
+    <View accessible accessibilityLabel={`Open trip: ${tripName}, ${tripDates}${tripMeta ? `, ${tripMeta}` : ''}${past ? ', past trip' : ''}`} style={{ marginHorizontal: 4, marginBottom: 18, padding: 12, borderRadius: 12, backgroundColor: p.bg, borderWidth: 1, borderColor: p.line, gap: 2 }}>
       <Text numberOfLines={2} style={[font('body', 700), { fontSize: 14.5, lineHeight: 19, color: p.ink }]}>{tripName}</Text>
       <Text numberOfLines={1} style={[font('body', 400), { fontSize: 12.5, color: p.muted }]}>{tripDates}</Text>
+      {!!tripMeta && <Text numberOfLines={2} style={[font('body', 400), { fontSize: 12.5, color: p.muted }]}>{tripMeta}</Text>}
+      {past && <View style={{ alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, borderWidth: 1, borderColor: p.line2 }}>
+        <Text style={[font('body', 700), { fontSize: 11, letterSpacing: 0.3, color: p.soft }]}>Past trip</Text>
+      </View>}
       {!!onSwitchTrip && <Pressable accessibilityRole="button" accessibilityLabel="Switch trip" onPress={onSwitchTrip}
         style={(state: WebPressState) => ({ alignSelf: 'flex-start', minHeight: 28, marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 4, cursor: 'pointer' as never, opacity: state.pressed ? 0.6 : 1 })}>
         {(state: WebPressState) => <>
@@ -126,9 +133,11 @@ export function AskBar({ onSubmit, hidden = false, placeholder = 'Ask AI…', di
     setOpen(false)
     onSubmit(value)
   }
-  return <View style={[{
+  // The band spans the screen bottom but only its button or input may take touches, so controls under it (the Map tab's
+  // "N places" pill) stay tappable. react-native-web honours the prop form here, not the style form.
+  return <View pointerEvents="box-none" style={[{
     position: 'absolute', left: 0, right: 0, bottom: 0, height: 72, paddingHorizontal: 14, paddingVertical: 10,
-    flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', pointerEvents: 'box-none', zIndex: 20,
+    flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', zIndex: 20,
   }, style]}>
     {open ? <View style={{
       flex: 1, minWidth: 0, height: 52, borderRadius: 26, borderWidth: stroke, borderColor: p.ink, backgroundColor: p.card,

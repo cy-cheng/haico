@@ -1,5 +1,5 @@
 import type {
-  ApiError, AsyncCommand, Command, Id, Job, JobRef, Member, Mode, NewTrip, Place,
+  ApiError, AsyncCommand, ChannelInfo, Command, Id, Job, JobRef, Me, Member, Mode, NewTrip, Place,
   Proposal, RouteOption, SyncCommand, TripInfo, TripView,
 } from '@waymark/contracts'
 
@@ -32,7 +32,8 @@ export function parseCapabilities(value: unknown): Capabilities {
 export interface WaymarkClient {
   /** What the server can do. Needs no session. An older server without the endpoint reports nothing as available. */
   capabilities(): Promise<Capabilities>
-  me(): Promise<Member>
+  /** The signed-in member. `expiresAt` (when the session ends if unused) comes from a real server; the offline demo has none. */
+  me(): Promise<Member & { expiresAt?: string }>
   trips(): Promise<TripInfo[]>
   create(trip: NewTrip, key: string): Promise<TripInfo>
   join(tripId: Id, key: string): Promise<TripView>
@@ -40,6 +41,8 @@ export interface WaymarkClient {
   proposal(tripId: Id, proposalId: Id): Promise<Proposal>
   job(tripId: Id, jobId: Id): Promise<Job>
   search(tripId: Id, query: string): Promise<Place[]>
+  /** Names a Discord channel and says whether the signed-in member can read it (GET /channels/:id). */
+  channel(channelId: Id): Promise<ChannelInfo>
   routes(tripId: Id, version: number, from: Id, to: Id, modes: Mode[]): Promise<RouteOption[]>
   calendar(tripId: Id, version: number): Promise<string>
   command(tripId: Id, command: SyncCommand, key: string): Promise<TripView>
@@ -56,7 +59,12 @@ export class RequestError extends Error {
 export type SessionSource = {
   accessToken(): string | null | Promise<string | null>
   onUnauthorized?(accessToken: string): void | Promise<void>
+  /** The server slid the session: it now ends at `expiresAt` (X-Session-Expires-At on any authenticated response, or `expiresAt` of GET /me). */
+  onExpires?(accessToken: string, expiresAt: string): void
 }
+
+/** The header every authenticated response carries. Exposed to the browser through Access-Control-Expose-Headers. */
+export const sessionExpiryHeader = 'X-Session-Expires-At'
 
 /** A trip or proposal to open, optionally joining the trip first. */
 export type TripDestination = { tripId: string; proposalId?: string; join?: boolean }
@@ -129,6 +137,8 @@ export function createApiClient(address: string, session: SessionSource, http: t
       } catch {
         throw new Error(controller.signal.aborted ? 'The server took too long to respond.' : 'Could not reach the trip server. Check its address and your connection.')
       }
+      const slid = token ? response.headers?.get(sessionExpiryHeader) : null
+      if (token && slid) session.onExpires?.(token, slid)
       if (!response.ok) {
         if (response.status === 401 && token) await session.onUnauthorized?.(token)
         const parsed = await response.json().catch(() => null) as Partial<ApiError> | null
@@ -153,7 +163,12 @@ export function createApiClient(address: string, session: SessionSource, http: t
       if (err instanceof RequestError && err.status === 404) return noCapabilities
       throw err
     }),
-    me: () => request<Member>('/me'),
+    me: async () => {
+      const me = await request<Me>('/me')
+      const token = await session.accessToken()
+      if (token && typeof me.expiresAt === 'string') session.onExpires?.(token, me.expiresAt)
+      return me
+    },
     trips: () => request<TripInfo[]>('/trips'),
     create: (data, key) => request<TripInfo>('/trips', { post: true, data, key }),
     join: (id, key) => request<TripView>(`${tripPath(id)}/join`, { post: true, key }),
@@ -161,6 +176,7 @@ export function createApiClient(address: string, session: SessionSource, http: t
     proposal: (id, proposal) => request<Proposal>(`${tripPath(id)}/proposals/${encodeURIComponent(proposal)}`),
     job: (id, job) => request<Job>(`${tripPath(id)}/jobs/${encodeURIComponent(job)}`),
     search: (id, q) => request<Place[]>(query(`${tripPath(id)}/places/search`, { q })),
+    channel: (id) => request<ChannelInfo>(`/channels/${encodeURIComponent(id)}`),
     routes: (id, version, from, to, modes) => request<RouteOption[]>(query(`${tripPath(id)}/routes`, { version, from, to, modes: modes.join(',') })),
     calendar: (id, version) => request<string>(query(`${tripPath(id)}/calendar.ics`, { version }), { text: true }),
     command,

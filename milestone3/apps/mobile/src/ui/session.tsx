@@ -48,23 +48,27 @@ export function ConnectPreview({ onConnect, onClose, address: initialAddress }: 
   </Page>
 }
 
-/** Shown when there is no session and the app knows a server: before a trip link opens, and after a session ends. */
-export function SignIn({ origin, notice, destination, busy, onSignIn, onDemo, onTestSession }: {
+/** Shown when there is no session and the app knows a server: before a trip link opens, and after sign-out or a session that ended. */
+export function SignIn({ origin, notice, destination, busy, busyLabel, onSignIn, onDemo, onTestSession }: {
   origin: string
   /** Why the person is here: an expired session, a refused or closed sign-in, a failed exchange. */ notice?: string
   /** What they were trying to open. */ destination?: Destination | null
   busy: boolean
+  /** The button's text while `busy` (default: waiting for Discord). */ busyLabel?: string
   onSignIn(): void
   onDemo(): void
   onTestSession?(): void
 }) {
-  const [unavailable, setUnavailable] = useState(false)
+  // Whether the server can sign people in: asked once, so a server without Discord login says so before the person taps.
+  const [server, setServer] = useState<'checking' | 'ready' | 'no-login' | 'unreachable'>('checking')
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let live = true
+    setServer('checking')
     createApiClient(origin, { accessToken: () => null }).capabilities()
-      .then((capabilities) => { if (live) setUnavailable(!capabilities.discordLogin) }, () => undefined)
+      .then((capabilities) => { if (live) setServer(capabilities.discordLogin ? 'ready' : 'no-login') }, () => { if (live) setServer('unreachable') })
     return () => { live = false }
-  }, [origin])
+  }, [origin, attempt])
   const trip = destination && 'tripId' in destination ? destination : null
   const target = trip?.proposalId ? 'this proposal' : trip ? 'this trip' : destination ? 'the new trip form' : 'your trips'
   return <Page>
@@ -72,13 +76,19 @@ export function SignIn({ origin, notice, destination, busy, onSignIn, onDemo, on
     <Copy muted>Sign in with Discord to open {target}.{trip?.join ? ' You will join it once you are signed in.' : ''}</Copy>
     <Panel>
       {!!notice && <ErrorText message={notice} />}
-      {unavailable && <ErrorText message="Discord sign-in is not set up on this server yet." />}
-      <Button label={busy ? 'Waiting for Discord…' : 'Sign in with Discord'} kind="primary" onPress={onSignIn} disabled={busy || unavailable} />
+      {server === 'no-login' && <ErrorText message="Discord sign-in is not set up on this server yet." />}
+      {server === 'unreachable' && <>
+        <ErrorText message="Could not reach the trip server. Check your connection, then try again." />
+        <Button label="Try again" kind="quiet" onPress={() => setAttempt((value) => value + 1)} style={{ alignSelf: 'flex-start' }} />
+      </>}
+      <Button label={busy ? busyLabel ?? 'Waiting for Discord…' : 'Sign in with Discord'} kind="primary" onPress={onSignIn} disabled={busy || server === 'no-login'} />
+      {server === 'checking' && <Meta>Checking the server…</Meta>}
       <Meta>{origin}</Meta>
     </Panel>
     <View style={common.row}>
       <Button label="Try the offline demo" kind="quiet" onPress={onDemo} disabled={busy} />
       {onTestSession && <Button label="Connect to test server" kind="quiet" onPress={onTestSession} disabled={busy} />}
     </View>
+    <Meta>The offline demo shows a sample trip. It does not use your Discord account and saves nothing.</Meta>
   </Page>
 }

@@ -5,6 +5,8 @@ import { RequestError, serverOrigin } from './api'
 //   1. make a random state and a PKCE verifier, keep them, open the system browser on GET /api/v1/auth/discord;
 //   2. Discord and the server send the browser back to waymark://auth/callback?state&code (or error=access_denied);
 //   3. POST /api/v1/auth/mobile/exchange {code, code_verifier} returns a 24-hour bearer session.
+// The browser build follows the same steps with `return=web`: Discord sends the tab back to <origin>/auth/callback?state&code, the
+// verifier and state wait in sessionStorage, and the exchange goes to POST /api/v1/auth/exchange. The session token is kept in localStorage.
 // Everything here is plain TypeScript so it runs under Node in the tests. The phone-specific parts (secure storage,
 // the browser, random numbers) are passed in; see native.ts.
 
@@ -55,18 +57,27 @@ export async function createPkce(entropy: Entropy): Promise<Pkce> {
   return { state, verifier, challenge: base64url(await entropy.sha256(ascii)) }
 }
 
-export function authorizeUrl(origin: string, pkce: Pick<Pkce, 'state' | 'challenge'>): string {
+/** `returnTo: 'web'` asks the server to send the browser back to its own /auth/callback instead of waymark://. */
+export function authorizeUrl(origin: string, pkce: Pick<Pkce, 'state' | 'challenge'>, returnTo: 'app' | 'web' = 'app'): string {
   return `${serverOrigin(origin)}/api/v1/auth/discord?` + new URLSearchParams({
-    state: pkce.state, code_challenge: pkce.challenge, code_challenge_method: 'S256',
+    state: pkce.state, code_challenge: pkce.challenge, code_challenge_method: 'S256', ...(returnTo === 'web' && { return: 'web' }),
   }).toString()
 }
 
-/** Reads the redirect the server sends to the app. Anything else (other host, extra fields, odd values) is not a callback. */
-export function readAuthCallback(link: string | null | undefined): AuthCallback | null {
+/**
+ * Reads the redirect the server sends to the app: waymark://auth/callback, or on web `<webOrigin>/auth/callback` (the page's own origin;
+ * a callback on any other origin is not ours). Anything else (other host, extra fields, odd values) is not a callback.
+ */
+export function readAuthCallback(link: string | null | undefined, webOrigin?: string | null): AuthCallback | null {
   if (!link) return null
   try {
     const url = new URL(link)
-    if (url.protocol !== 'waymark:' || url.hostname !== 'auth' || url.pathname !== '/callback' || url.port || url.username || url.password || url.hash) return null
+    if (url.username || url.password || url.hash) return null
+    if (url.protocol === 'waymark:') {
+      if (url.hostname !== 'auth' || url.pathname !== '/callback' || url.port) return null
+    } else if (!webOrigin || url.origin === 'null' || url.origin !== new URL(webOrigin).origin || url.pathname !== '/auth/callback') {
+      return null
+    }
     const params = url.searchParams
     const names = [...params.keys()]
     if (names.length !== new Set(names).size || names.some((name) => !['state', 'code', 'error'].includes(name))) return null
@@ -82,12 +93,12 @@ export function readAuthCallback(link: string | null | undefined): AuthCallback 
 }
 
 export async function exchangeCode(
-  origin: string, code: string, verifier: string, http: typeof fetch = fetch, now: () => number = Date.now,
+  origin: string, code: string, verifier: string, http: typeof fetch = fetch, now: () => number = Date.now, endpoint: 'mobile/exchange' | 'exchange' = 'mobile/exchange',
 ): Promise<StoredSession> {
   const base = serverOrigin(origin)
   let response: Response
   try {
-    response = await http(`${base}/api/v1/auth/mobile/exchange`, {
+    response = await http(`${base}/api/v1/auth/${endpoint}`, {
       method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({ code, code_verifier: verifier }),
     })
@@ -119,6 +130,27 @@ export async function revokeSession(session: StoredSession, http: typeof fetch =
 
 export function sessionValid(session: Pick<StoredSession, 'expiresAt'> | null | undefined, now: number): boolean {
   return !!session && Date.parse(session.expiresAt) - expirySkewMs > now
+}
+
+/** Milliseconds until the app should treat the session as ended (the expiry less the safety margin `sessionValid` uses). Zero or less: now. */
+export const msUntilExpiry = (session: Pick<StoredSession, 'expiresAt'>, now: number) => Date.parse(session.expiresAt) - expirySkewMs - now
+
+/** Saving the slid expiry on every response would write storage every few seconds; it is kept when it moved this much. */
+const persistEveryMs = 5 * 60_000
+
+/**
+ * The server slides a session forward each time it is used (7 days idle, 30 at most) and says so in `expiresAt` (GET /me) and the
+ * X-Session-Expires-At header. Returns the session with that expiry, or null when the value is not a usable date.
+ */
+export function slideSession(session: StoredSession, expiresAt: string | null | undefined): StoredSession | null {
+  const at = expiresAt ? Date.parse(expiresAt) : NaN
+  if (!Number.isFinite(at) || at === Date.parse(session.expiresAt)) return null
+  return { ...session, expiresAt: new Date(at).toISOString() }
+}
+/** Whether a slid session is worth writing to storage now (always when it ends earlier: the server shortened it). */
+export function shouldPersistSlide(saved: Pick<StoredSession, 'expiresAt'>, next: Pick<StoredSession, 'expiresAt'>): boolean {
+  const moved = Date.parse(next.expiresAt) - Date.parse(saved.expiresAt)
+  return moved < 0 || moved >= persistEveryMs
 }
 
 async function readJson(store: KeyValue, key: string): Promise<Record<string, unknown> | null> {
@@ -178,12 +210,16 @@ export type LoginOutcome =
   /** Not ours: no login waiting, another state, or a callback another handler already used. */
   | { kind: 'ignored' }
   | { kind: 'failed'; message: string }
+  /** Web: the tab is leaving for Discord; the sign-in finishes when it comes back to /auth/callback. */
+  | { kind: 'redirected' }
 
 export type LoginDeps = {
   store: KeyValue
   entropy: Entropy
   http?: typeof fetch
   now?: () => number
+  /** Web only: the page's own origin. A callback link on it is accepted, and its code goes to /auth/exchange. */
+  webOrigin?: string
   /** Opens the system browser and resolves when it returns to `redirect` or is closed. */
   openAuth(url: string, redirect: string): Promise<{ type: string; url?: string }>
   /** How long a closed browser waits for a late redirect before the attempt is dropped. */
@@ -195,8 +231,8 @@ export type LoginDeps = {
 const used = new Set<string>()
 
 /** Handles waymark://auth/callback. Needs the login the app started, matched by state, and uses it once. */
-export async function finishLogin(deps: Pick<LoginDeps, 'store' | 'http' | 'now'>, link: string): Promise<LoginOutcome> {
-  const callback = readAuthCallback(link)
+export async function finishLogin(deps: Pick<LoginDeps, 'store' | 'http' | 'now' | 'webOrigin'>, link: string): Promise<LoginOutcome> {
+  const callback = readAuthCallback(link, deps.webOrigin)
   if (!callback || used.has(callback.state)) return { kind: 'ignored' }
   const now = deps.now ?? Date.now
   const pending = await loadPendingLogin(deps.store, now())
@@ -205,7 +241,7 @@ export async function finishLogin(deps: Pick<LoginDeps, 'store' | 'http' | 'now'
   await clearPendingLogin(deps.store)
   if ('error' in callback) return { kind: 'denied' }
   try {
-    const session = await exchangeCode(pending.origin, callback.code, pending.verifier, deps.http, now)
+    const session = await exchangeCode(pending.origin, callback.code, pending.verifier, deps.http, now, link.startsWith('waymark:') ? 'mobile/exchange' : 'exchange')
     await saveSession(deps.store, session)
     return { kind: 'signed-in', session }
   } catch (err) {
@@ -239,4 +275,23 @@ export async function beginLogin(deps: LoginDeps, origin: string): Promise<Login
   const left = await loadPendingLogin(deps.store, now())
   if (left?.state === pkce.state) await clearPendingLogin(deps.store)
   return { kind: 'cancelled' }
+}
+
+/**
+ * Web: starts a sign-in by sending this tab to the server, which sends it to Discord and back to <origin>/auth/callback. The verifier and
+ * state are kept in sessionStorage meanwhile (see webstore.ts). `navigate` is window.location.assign.
+ */
+export async function beginWebLogin(deps: Pick<LoginDeps, 'store' | 'entropy' | 'now'>, origin: string, navigate: (url: string) => void): Promise<LoginOutcome> {
+  const now = deps.now ?? Date.now
+  let url: string
+  let pkce: Pkce
+  try {
+    pkce = await createPkce(deps.entropy)
+    url = authorizeUrl(origin, pkce, 'web')
+  } catch (err) {
+    return { kind: 'failed', message: err instanceof Error ? err.message : 'Could not start the sign-in.' }
+  }
+  await savePendingLogin(deps.store, { state: pkce.state, verifier: pkce.verifier, origin: serverOrigin(origin), startedAt: now() })
+  navigate(url)
+  return { kind: 'redirected' }
 }

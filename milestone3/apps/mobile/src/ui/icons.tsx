@@ -45,6 +45,10 @@ export const iconPaths = {
   /** Partial ring; rotate it for a busy step. */
   spinner: 'M21 12a9 9 0 1 1-6.2-8.55',
   pause: 'M8 5v14M16 5v14',
+  /** Date picker. */
+  calendar: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
+  /** Time zone picker. */
+  globe: `${circle(12, 12, 10)}M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z`,
   /** Saved-places list (Map bottom sheet). */
   list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
   download: 'M12 3v12M7 10l5 5 5-5M5 21h14',

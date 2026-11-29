@@ -11,8 +11,13 @@ import { PlaceCard, placeCardProps, PlaceThumbnail, ReactionCounts, ReactionGlyp
 import { AskBar } from '../../ui/nav'
 import { FadeIn, SlideIn, useSheetMotion } from '../../ui/motion'
 import { useWide, wide as wideSize } from '../../ui/layout'
+import { useConfirm } from '../../ui/confirm'
 import type { PressState } from '../../ui/hover'
 import Svg, { Path } from 'react-native-svg'
+import { draftOf, hhmm, nextSlot } from '../trip/model'
+import { AddPlaceSheet } from './AddPlaceSheet'
+import { ExcludedList } from './ExcludedList'
+import { emptyPlaces, excludedPlaces, removePrompt } from './excluded'
 
 const popoverShadow = shadow(8, 22, 0.18)
 const sheetShadow = shadow(-8, 24, 0.14)
@@ -49,7 +54,7 @@ type DetailChrome = { onCollapse(): void; onClose(): void }
  */
 export type MapSelection = { id: string | null; level: 'mini' | 'full' }
 
-export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, onRemove, selection, onSelection }: {
+export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, onRemove, selection, onSelection, onEdit, onSearch, placeSearch = false }: {
   view: TripView
   /** A request is running: Ask AI is disabled so typed text is not lost. */
   busy?: boolean
@@ -59,8 +64,14 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
   onAsk?(text: string): void
   /** Renders the expanded place sheet over the map. */
   renderDetails?(id: string, chrome: DetailChrome): ReactNode
-  /** Remove (exclude) a resolved place from the mini card. */
+  /** Remove (exclude) a resolved place from the mini card. Asks first. */
   onRemove?(id: string): void
+  /** Sends a memory edit: `add_place` from Add place and `restore` from the Excluded list. Both are hidden without it. May resolve false when the command failed. */
+  onEdit?(edit: MemoryEdit): void | Promise<boolean | void>
+  /** Google place search through the server, for Add place. */
+  onSearch?(query: string): Promise<Place[]>
+  /** The server can search places (capabilities.placeSearch). Add place explains what is missing when it cannot. */
+  placeSearch?: boolean
   /** Optional controlled selection, so the open place survives a pushed screen (e.g. a proposal) and back. */
   selection?: MapSelection
   onSelection?(next: MapSelection): void
@@ -74,6 +85,8 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
   const setSelection = onSelection ?? setOwnSelection
   const setLevel = (next: MapSelection['level']) => setSelection({ id: selectedId, level: next })
   const [listOpen, setListOpen] = useState(false)
+  const [adding, setAdding] = useState<{ query: string } | null>(null)
+  const confirm = useConfirm()
   // Wide layout only: the row under the pointer lights its pin; the map area's width decides what fits beside the place card.
   const wide = useWide()
   const [hoverId, setHoverId] = useState<string | null>(null)
@@ -98,6 +111,18 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
   const filtered = active.filter((entry) =>
     `${entry.label} ${entry.place?.address ?? ''} ${entry.place?.city ?? ''} ${(entry.tags ?? []).join(' ')}`.toLowerCase().includes(needle)
     && (!city || entry.place?.city === city) && !hidden.includes(categoryOf(entry.tags).key))
+  const excluded = excludedPlaces(view)
+  const emptiness = emptyPlaces({ total: active.length, filtering: hidden.length > 0 || !!city || !!needle, collection: view.collection })
+  const askRemove = onRemove ? async (id: string) => {
+    const entry = view.memory.candidates.find((candidate) => candidate.id === id)
+    if (!entry) return
+    const prompt = removePrompt(view, entry)
+    if (await confirm({ ...prompt, destructive: true })) onRemove(id)
+  } : undefined
+  const restore = onEdit ? (entry: Candidate) => { void onEdit({ kind: 'restore', candidateId: entry.id }) } : undefined
+  const empty = <EmptyPlaces kind={emptiness === 'none' ? 'none' : 'filtered'} collecting={view.collection === 'active'} query={query.trim()}
+    onAdd={onEdit ? (text) => setAdding({ query: text }) : undefined} />
+  const addSheet = adding && onEdit && <AddPlaceSheet view={view} canSearch={placeSearch} onSearch={onSearch} onAdd={onEdit} initialQuery={adding.query} busy={busy} onClose={() => setAdding(null)} />
   const pins = candidatePins(filtered)
   const selected = selectedId ? filtered.find((entry) => entry.id === selectedId) ?? null : null
   const isFiltered = hidden.length > 0
@@ -142,7 +167,10 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
             <Title size={22}>Saved places</Title>
             <Mono size={13} color={p.soft}>{filtered.length} {filtered.length === 1 ? 'place' : 'places'}</Mono>
           </View>
-          <SearchPill accessibilityLabel="Search places" value={query} onChangeText={setQuery} placeholder="Search places" />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <SearchPill containerStyle={{ flex: 1, minWidth: 0 }} accessibilityLabel="Search places" value={query} onChangeText={setQuery} placeholder="Search places" />
+            {!!onEdit && <IconButton icon="plus" variant="accent" iconSize={20} accessibilityLabel="Add place" onPress={() => setAdding({ query: '' })} />}
+          </View>
           {cities.length > 1 && <FilterRow label="City">
             <FilterChip label="All" on={!city} onPress={() => { setCity(''); select(null) }} />
             {cities.map((name) => <FilterChip key={name} label={name} on={city === name} onPress={() => { setCity(city === name ? '' : name); select(null) }} />)}
@@ -156,12 +184,13 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
           </FilterRow>}
         </View>
         <ScrollView ref={listScroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
-          {filtered.length === 0 && <Copy muted style={{ paddingHorizontal: 16, paddingVertical: 16 }}>No places match these filters.</Copy>}
+          {filtered.length === 0 && <View style={{ padding: 16 }}>{empty}</View>}
           {filtered.map((entry) => <PlaceRow key={entry.id} entry={entry} view={view} selected={entry.id === selected?.id} hovered={entry.id === hoverId}
             onLayout={(event) => { rowTops.current.set(entry.id, event.nativeEvent.layout.y) }}
             onHover={(on) => setHoverId((old) => on ? entry.id : old === entry.id ? null : old)}
             onPress={() => { pickedFromList.current = true; select(selected?.id === entry.id && level === 'mini' ? null : entry.id) }}
             onOpen={() => expand(entry.id)} />)}
+          <ExcludedList places={excluded} busy={busy} onRestore={restore} />
         </ScrollView>
       </View>
 
@@ -172,19 +201,19 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
         <MapCanvas pins={pins} selectedId={lit} minPinDistance={38} accessibilityLabel="Map of saved places"
           insets={{ bottom: 130, right: full ? Math.max(0, Math.min(detailsWidth, mapWidth - 260)) : 0 }}
           onPin={(id) => select(selectedId === id ? null : id)} onBackground={() => select(null)}>
-          {pins.length === 0 && <View style={{ position: 'absolute', left: 24, right: 24, top: 40, alignItems: 'center', pointerEvents: 'none' }}>
-            <Panel><Copy muted>{filtered.length ? 'These places have no map location yet.' : 'No places match these filters.'}</Copy></Panel>
+          {pins.length === 0 && filtered.length > 0 && <View style={{ position: 'absolute', left: 24, right: 24, top: 40, alignItems: 'center', pointerEvents: 'none' }}>
+            <Panel><Copy muted>These places have no map location yet.</Copy></Panel>
           </View>}
         </MapCanvas>
 
-        {onAsk && <AskBar hidden={(!!selected && !askBeside) || full} disabled={busy} placeholder="Ask AI, e.g. “Recommend Taipei cafés”" onSubmit={onAsk}
+        {onAsk && <AskBar hidden={(!!selected && !askBeside) || full} disabled={busy} placeholder="Ask AI, e.g. “Suggest a café nearby”" onSubmit={onAsk}
           style={{ left: 'auto', width: selected && askBeside ? Math.min(520, mapWidth - cardLeft) : 520, maxWidth: '100%', paddingHorizontal: 16 }} />}
 
         {selected && level === 'mini' && <View style={{ position: 'absolute', left: 16, right: 16, bottom: 16, maxWidth: 420, zIndex: 30 }}>
           <PlaceCard {...placeCardProps(selected, view)} area={placeArea(selected).join(' · ') || (selected.state === 'unresolved' ? 'Needs details' : null)}
             onOpen={() => expand(selected.id)} onClose={() => select(null)}
             actions={onRemove && selected.state === 'resolved' ? <IconButton icon="trash" variant="danger" size={40} iconSize={18}
-              accessibilityLabel={`Remove ${selected.label} from the trip`} onPress={() => onRemove(selected.id)} /> : undefined} />
+              accessibilityLabel={`Remove ${selected.label} from the trip`} onPress={() => void askRemove?.(selected.id)} /> : undefined} />
         </View>}
 
         {full && selected && <FadeIn key={selected.id} x={28} duration={200} style={{
@@ -194,6 +223,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
           {renderDetails!(selected.id, { onCollapse: () => setLevel('mini'), onClose: () => select(null) })}
         </FadeIn>}
       </View>
+      {addSheet}
     </View>
   }
 
@@ -201,6 +231,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
     <View style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <SearchPill containerStyle={{ flex: 1, minWidth: 0 }} accessibilityLabel="Search places" value={query} onChangeText={setQuery}
         placeholder="Search places" onFocus={() => setPop('')} />
+      {!!onEdit && <IconButton icon="plus" iconSize={20} accessibilityLabel="Add place" onPress={() => { setPop(''); setAdding({ query: '' }) }} />}
       <IconButton icon="city" iconSize={20} accessibilityLabel="Choose city" active={pop === 'city' || !!city}
         accessibilityState={{ expanded: pop === 'city' }} onPress={() => setPop(pop === 'city' ? '' : 'city')} />
       <IconButton icon="filter" iconSize={20} accessibilityLabel={isFiltered ? 'Filter, some categories hidden' : 'Filter'} active={pop === 'filter'}
@@ -210,12 +241,12 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
     <View style={{ flex: 1, minHeight: 0, borderTopWidth: stroke, borderColor: p.ink, overflow: 'hidden' }}>
       <MapCanvas pins={pins} selectedId={selected?.id} minPinDistance={38} insets={{ bottom: 70 }} accessibilityLabel="Map of saved places"
         onPin={(id) => select(selectedId === id ? null : id)} onBackground={() => select(null)}>
-        {pins.length === 0 && <View style={{ position: 'absolute', left: 24, right: 24, top: 40, alignItems: 'center', pointerEvents: 'none' }}>
-          <Panel><Copy muted>{filtered.length ? 'These places have no map location yet. Open the list to see them.' : 'No places match these filters.'}</Copy></Panel>
+        {pins.length === 0 && <View pointerEvents={filtered.length ? 'none' : 'box-none'} style={{ position: 'absolute', left: 20, right: 20, top: 28, alignItems: 'center' }}>
+          {filtered.length ? <Panel><Copy muted>These places have no map location yet. Open the list to see them.</Copy></Panel> : empty}
         </View>}
       </MapCanvas>
 
-      {!selected && !listOpen && <View style={{ position: 'absolute', left: 14, bottom: 14, zIndex: 19 }}>
+      {!selected && !listOpen && (active.length > 0 || excluded.length > 0) && <View style={{ position: 'absolute', left: 14, bottom: 14, zIndex: 19 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`List of ${filtered.length} saved places`} onPress={() => { setListOpen(true); setPop('') }}
           style={({ pressed }) => ({
             minHeight: 44, borderRadius: 22, borderWidth: stroke, borderColor: p.ink, backgroundColor: p.card, paddingHorizontal: 16,
@@ -226,16 +257,16 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
         </Pressable>
       </View>}
 
-      {onAsk && <AskBar hidden={!!selected || !!pop || listOpen} disabled={busy} placeholder="Ask AI, e.g. “Recommend Taipei cafés”" onSubmit={onAsk} />}
+      {onAsk && <AskBar hidden={!!selected || !!pop || listOpen} disabled={busy} placeholder="Ask AI, e.g. “Suggest a café nearby”" onSubmit={onAsk} />}
 
       {selected && level === 'mini' && <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 30 }}>
         <PlaceCard {...placeCardProps(selected, view)} area={placeArea(selected).join(' · ') || (selected.state === 'unresolved' ? 'Needs details' : null)}
           onOpen={() => expand(selected.id)} onClose={() => select(null)}
           actions={onRemove && selected.state === 'resolved' ? <IconButton icon="trash" variant="danger" size={40} iconSize={18}
-            accessibilityLabel={`Remove ${selected.label} from the trip`} onPress={() => onRemove(selected.id)} /> : undefined} />
+            accessibilityLabel={`Remove ${selected.label} from the trip`} onPress={() => void askRemove?.(selected.id)} /> : undefined} />
       </View>}
 
-      {listOpen && <PlaceList view={view} places={filtered} onClose={() => setListOpen(false)}
+      {listOpen && <PlaceList view={view} places={filtered} empty={empty} excluded={excluded} busy={busy} onRestore={restore} onClose={() => setListOpen(false)}
         onPick={(id) => { setListOpen(false); expand(id) }} />}
     </View>
 
@@ -273,7 +304,24 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
     {full && selected && <SlideIn style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 50 }}>
       {renderDetails!(selected.id, { onCollapse: () => setLevel('mini'), onClose: () => select(null) })}
     </SlideIn>}
+    {addSheet}
   </View>
+}
+
+/** Empty list: no places yet (how they arrive, Add place) or the filters hide them all (a way to search Google for the typed text). */
+function EmptyPlaces({ kind, collecting, query, onAdd }: { kind: 'none' | 'filtered'; collecting: boolean; query: string; onAdd?(text: string): void }) {
+  if (kind === 'filtered') {
+    return <Panel>
+      <Copy muted>No places match these filters.</Copy>
+      {!!query && !!onAdd && <Button label={`Search for “${query.length > 24 ? `${query.slice(0, 24)}…` : query}”`} accessibilityLabel={`Search for ${query} to add a place`} icon="search" onPress={() => onAdd(query)} />}
+    </Panel>
+  }
+  return <Panel style={{ maxWidth: 420 }}>
+    <Heading size={17}>No places yet</Heading>
+    <Copy muted size={14}>Places arrive when someone shares a link or a place name in the Discord channel, and Waymark finds them there. You can also add one yourself.</Copy>
+    {!collecting && <Copy size={13.5} color={p.warnInk}>Waymark is not reading the channel right now. Start collecting in Manage.</Copy>}
+    {!!onAdd && <Button kind="primary" icon="plus" label="Add place" onPress={() => onAdd('')} />}
+  </Panel>
 }
 
 const popover = {
@@ -338,7 +386,9 @@ function PlaceRow({ entry, view, selected, hovered, onPress, onOpen, onHover, on
 }
 
 /** Saved places as a bottom sheet over the map: thumbnail, name, category, area and reaction counts. */
-function PlaceList({ view, places, onPick, onClose }: { view: TripView; places: Candidate[]; onPick(id: string): void; onClose(): void }) {
+function PlaceList({ view, places, empty, excluded, busy, onRestore, onPick, onClose }: {
+  view: TripView; places: Candidate[]; empty: ReactNode; excluded: Candidate[]; busy: boolean; onRestore?(candidate: Candidate): void; onPick(id: string): void; onClose(): void
+}) {
   useEffect(() => {
     const listener = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true })
     return () => listener.remove()
@@ -355,7 +405,7 @@ function PlaceList({ view, places, onPick, onClose }: { view: TripView; places: 
       <IconButton icon="close" variant="ghost" iconSize={20} strokeWidth={2.2} accessibilityLabel="Close list" onPress={onClose} />
     </View>
     <ScrollView contentContainerStyle={{ paddingBottom: 12 }}>
-      {places.length === 0 && <Copy muted style={{ paddingHorizontal: 16, paddingVertical: 12 }}>No places match these filters.</Copy>}
+      {places.length === 0 && <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}>{empty}</View>}
       {places.map((entry) => {
         const card = placeCardProps(entry, view)
         const cat = categoryOf(entry.tags)
@@ -376,6 +426,7 @@ function PlaceList({ view, places, onPick, onClose }: { view: TripView; places: 
           <Icon name="chevronRight" size={18} color={p.muted} />
         </Pressable>
       })}
+      <ExcludedList places={excluded} busy={busy} onRestore={onRestore} />
     </ScrollView>
   </SlideIn>
 }
@@ -411,6 +462,7 @@ export function PlaceScreen({
   /** Show a scheduled day in Trip. */ onOpenDay?(date: string): void
 }) {
   const wide = useWide()
+  const confirm = useConfirm()
   const ownNote = candidate.notes?.find((note) => note.memberId === actor)?.text ?? ''
   const [note, setNote] = useState(ownNote)
   const [editingNote, setEditingNote] = useState(false)
@@ -459,7 +511,25 @@ export function PlaceScreen({
     finally { setSearching(false) }
   }
 
-  const remove = canRemove ? () => { setVotesOpen(false); onRemove!() } : undefined
+  const remove = canRemove ? async () => {
+    if (!await confirm({ ...removePrompt(view, candidate), destructive: true })) return
+    setVotesOpen(false)
+    onRemove!()
+  } : undefined
+  // "Not this time" on a place waiting for a match also removes it from the trip (it moves to Excluded), so it asks too.
+  const skip = async () => {
+    if (await confirm({ ...removePrompt(view, candidate), title: `Skip ${candidate.label}?`, confirmLabel: 'Skip it', destructive: true })) onEdit({ kind: 'exclude', candidateId: candidate.id })
+  }
+  // The next free slot on the chosen day, so the preview does not start on top of an existing stop.
+  function chooseDay(value: string) {
+    const picked = date === value
+    setDate(picked ? '' : value)
+    const day = view.accepted?.itinerary.days.find((entry) => entry.date === value)
+    if (picked || !day) return
+    const slot = nextSlot(day, draftOf(day))
+    setStart(hhmm(slot.start))
+    setEnd(hhmm(slot.end))
+  }
 
   const photo = <PhotoGrid category={cat.key} uri={thumbnail} row={wide && !sheet ? 118 : 76} />
   const titleBlock = <View style={{ gap: 8 }}>
@@ -501,7 +571,7 @@ export function PlaceScreen({
   const matchBlock = <>
       {candidate.state === 'unresolved' && !resolveAvailable && <Panel>
         <Copy muted>Place lookup is not turned on for this server, so this place cannot be matched here.</Copy>
-        <Button label="Not this time" disabled={busy} onPress={() => onEdit({ kind: 'exclude', candidateId: candidate.id })} style={{ alignSelf: 'flex-start' }} />
+        <Button label="Not this time" disabled={busy} onPress={() => void skip()} style={{ alignSelf: 'flex-start' }} />
       </Panel>}
       {candidate.state === 'unresolved' && resolveAvailable && <Panel>
         <Heading>Match this place</Heading>
@@ -513,7 +583,7 @@ export function PlaceScreen({
         {results?.length === 0 && <Copy muted>No matches. Try another address or name.</Copy>}
         {(results ?? candidate.choices).map((place) => <Button key={place.id} label={[place.name, place.address].filter(Boolean).join(' · ')} selected={choice === place.id} onPress={() => setChoice(place.id)} />)}
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Button grow label="Not this time" disabled={busy} onPress={() => onEdit({ kind: 'exclude', candidateId: candidate.id })} />
+          <Button grow label="Not this time" disabled={busy} onPress={() => void skip()} />
           <Button grow label="Save match" kind="primary" disabled={busy || !choice} onPress={() => onEdit({ kind: 'resolve', candidateId: candidate.id, placeId: choice })} />
         </View>
       </Panel>}
@@ -560,7 +630,7 @@ export function PlaceScreen({
       </View>)}
     </>
   const scheduleBlock = (candidate.state === 'resolved' || visits.length > 0) && <View style={{ gap: 8 }}>
-      <View style={{ flexDirection: 'row', gap: 6 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {days.map((value, index) => {
           const scheduled = booked.has(value)
           const picked = !scheduled && date === value
@@ -569,8 +639,8 @@ export function PlaceScreen({
             accessibilityHint={scheduled ? (onOpenDay ? 'Opens this day in Trip' : undefined) : 'Choose a time to add this place'}
             accessibilityState={{ selected: scheduled || picked, disabled: busy || (!scheduled && candidate.state !== 'resolved') }}
             disabled={busy || (scheduled ? !onOpenDay : candidate.state !== 'resolved')}
-            onPress={() => scheduled ? onOpenDay?.(value) : setDate(picked ? '' : value)}
-            style={({ pressed }) => ({ flex: 1, minHeight: 44, borderRadius: 22, borderWidth: picked ? 2 : stroke, borderColor: p.ink,
+            onPress={() => scheduled ? onOpenDay?.(value) : chooseDay(value)}
+            style={({ pressed }) => ({ flexGrow: 1, flexBasis: 72, minWidth: 64, minHeight: 44, borderRadius: 22, borderWidth: picked ? 2 : stroke, borderColor: p.ink,
               backgroundColor: scheduled ? p.accent : picked ? p.hl : p.card, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.75 : 1 })}>
             <Text style={[font('body', 700), { fontSize: 14, color: scheduled ? p.onaccent : p.ink }]}>Day {index + 1}</Text>
           </Pressable>
@@ -590,7 +660,7 @@ export function PlaceScreen({
         })} />
       </View>}
     </View>
-  const removeBlock = !sheet && remove && <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${candidate.label} from the trip`} onPress={remove} disabled={busy}
+  const removeBlock = !sheet && remove && <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${candidate.label} from the trip`} onPress={() => void remove()} disabled={busy}
       style={({ pressed }) => ({ minHeight: 48, borderRadius: 24, borderWidth: stroke, borderColor: p.warn, backgroundColor: p.card,
         alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.45 : pressed ? 0.7 : 1 })}>
       <Icon name="trash" size={20} color={p.warn} />
@@ -604,7 +674,7 @@ export function PlaceScreen({
     {sheet && <View style={{ height: 48, paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
       {onCollapse ? <IconButton icon={wide ? 'chevronRight' : 'chevronDown'} variant="ghost" iconSize={24} strokeWidth={2.2} accessibilityLabel="Collapse" onPress={onCollapse} /> : <View />}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-        {remove && <IconButton icon="trash" variant="danger" size={40} iconSize={18} accessibilityLabel={`Remove ${candidate.label} from the trip`} onPress={remove} disabled={busy} />}
+        {remove && <IconButton icon="trash" variant="danger" size={40} iconSize={18} accessibilityLabel={`Remove ${candidate.label} from the trip`} onPress={() => void remove()} disabled={busy} />}
         {onClose && <IconButton icon="close" variant="ghost" iconSize={20} strokeWidth={2.2} accessibilityLabel="Close" onPress={onClose} />}
       </View>
     </View>}

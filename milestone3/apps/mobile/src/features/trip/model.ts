@@ -82,10 +82,10 @@ export function legChips(leg: Leg): { mode: Mode | 'transit'; minutes: number | 
 // ---------------------------------------------------------------------------------------------------------------
 // Timeline items (list view and rail)
 
-/** Free windows shorter than this are not offered to fill. */
-export const minimumGap = 90
-/** Afternoon free time runs until this wall-clock minute when nothing follows the last stop. */
-export const freeUntil = 17 * 60 + 30
+/** Free windows shorter than this (minutes) are not offered to fill. */
+export const minimumGap = 60
+/** Free time after the last stop runs until this wall-clock minute. */
+export const freeUntil = 21 * 60
 
 export type StopStatus = 'same' | 'added' | 'removed' | 'changed'
 export type LaneStop = { stop: Stop; label: string; tags?: string[] }
@@ -114,6 +114,11 @@ export function buildItems(view: TripView, day: Day, baseline?: Day | null): Ite
     .sort((a, b) => clock(a.stop.start) - clock(b.stop.start))
   const before = new Map((baseline ? allStops(baseline) : []).map((stop) => [stop.id, stop]))
   let previous: Stop | null = null
+  // Time between the departure and the first stop is free too.
+  const firstStop = merged.find((entry) => !entry.gone)?.stop
+  if (firstStop && clock(firstStop.start) - clock(day.departAt) >= minimumGap) {
+    items.push({ kind: 'gap', key: 'gap-start', start: day.departAt, end: firstStop.start })
+  }
   for (const { stop, gone } of merged) {
     const label = stopName(view, stop)
     if (gone) {
@@ -294,10 +299,29 @@ export function draftChanges(day: Day, draft: DayDraft): ManualChange[] {
   return [...departure, ...removals, ...retimes, ...additions]
 }
 
-/** A free 60-minute slot after the last stop, on the quarter hour, for a newly added stop. */
-export function nextSlot(day: Day, draft: DayDraft) {
-  const last = [...draft.stops.map((stop) => stop.end), ...(day.split ? allStops(day).map((stop) => stop.end) : []), draft.departAt]
-    .reduce((a, b) => (clock(b) > clock(a) ? b : a))
-  const start = Math.min(Math.ceil((clock(last) + 15) / 15) * 15, 22 * 60 + 45)
-  return { start: atClock(last, start), end: atClock(last, Math.min(start + 60, 23 * 60 + 45)) }
+const quarter = (minutes: number) => Math.ceil(minutes / 15) * 15
+/** Latest start for a new stop, so that it can still end the same day. */
+const latestEnd = 23 * 60 + 45
+
+/**
+ * The next free slot of `minutes` (default 60) on the day, on the quarter hour: after the departure or the end of a stop, with a
+ * 15-minute margin for getting there, in the first gap that is long enough, else after the last stop. Branch stops of a split day count as busy.
+ */
+export function nextSlot(day: Day, draft: DayDraft, minutes = 60) {
+  const busy = [...draft.stops, ...(day.split ? allStops(day) : [])]
+    .map((stop) => ({ start: clock(stop.start), end: clock(stop.end) })).sort((a, b) => a.start - b.start)
+  let cursor = quarter(clock(draft.departAt) + 15)
+  for (const entry of busy) {
+    if (cursor + minutes + 15 <= entry.start) break
+    cursor = Math.max(cursor, quarter(entry.end + 15))
+  }
+  const start = Math.min(cursor, latestEnd - minutes)
+  return { start: atClock(draft.departAt, start), end: atClock(draft.departAt, Math.min(start + minutes, latestEnd)) }
+}
+
+/** A day with no stops, for a trip date the accepted itinerary does not list. `offsetMinutes` is the trip zone's UTC offset that day. */
+export function emptyDay(date: string, offsetMinutes: number): Day {
+  const sign = offsetMinutes < 0 ? '-' : '+'
+  const abs = Math.abs(offsetMinutes)
+  return { date, departAt: `${date}T09:00:00${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`, stops: [], legs: [], split: null }
 }

@@ -1,6 +1,6 @@
 import type {
   AcceptedPlan, AsyncCommand, Candidate, Command, Day, Itinerary, Job, JobRef, ManualChange,
-  Member, Outcome, Place, Proposal, Reaction, RouteOption, Source, Stop, SyncCommand, TripView,
+  Member, Outcome, Place, PlanContext, Proposal, Reaction, RouteOption, Source, Stop, SyncCommand, TripView,
 } from '@waymark/contracts'
 import data from '../../../../fixtures/trip-view.json'
 import day3Patch from '../../../../fixtures/day3-patch.json'
@@ -171,15 +171,25 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
     { id: 'rest', label: 'Keep time free', sourceIds: ['ky2'] },
   ]
 
-  function afternoon(preview: Itinerary, option: string) {
-    const day = preview.days.find((day) => day.date === '2026-11-21')
+  // The scripted afternoon flow plans the day the request names (its context), Day 2 when it names none. The stops sit at 14:00-16:30,
+  // inside the free windows of Day 1 and Day 2 in the sample trip.
+  const scriptedDate = '2026-11-21'
+  const dayName = (date: string) => `Day ${Math.max(0, state.trip.firstDate <= date ? Math.round((Date.parse(date) - Date.parse(state.trip.firstDate)) / 86_400_000) : 0) + 1}`
+  const hours = (window: { start: string; end: string }) => `${window.start.slice(11, 16)} to ${window.end.slice(11, 16)}`
+  /** The day and window each open question was about, so the answer plans the same day. */
+  const asked = new Map<string, PlanContext | undefined>()
+
+  function afternoon(preview: Itinerary, option: string, context?: PlanContext) {
+    const date = context?.date ?? scriptedDate
+    const name = dayName(date)
+    const day = preview.days.find((day) => day.date === date)
     if (!day) return ['Preview the trip draft']
-    if (option === 'rest') return ['Keep Day 2 from 13:15 to 17:30 free']
+    if (option === 'rest') return [`Keep ${name}${context?.window ? ` from ${hours(context.window)}` : ''} free`]
     if (option === 'wharf') {
       day.stops.push(stop(day, `s-demo-${++sequence}`, candidate('wharf'), '14:30', '16:30'))
       const from = day.stops.at(-2)
       if (from) day.legs.push({ fromStopId: from.id, toStopId: day.stops.at(-1)!.id, mode: 'transit', minutes: null })
-      return ['Day 2 · Add Fisherman\'s Wharf from 14:30 to 16:30']
+      return [`${name} · Add Fisherman\'s Wharf from 14:30 to 16:30`]
     }
     if (option !== 'dadaocheng') fail(422, 'INVALID_INPUT', 'Choose one of the afternoon options.')
     const previous = day.stops.at(-1)
@@ -188,7 +198,7 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
     if (previous) day.legs.push({ fromStopId: previous.id, toStopId: bopiliao.id, mode: 'transit', minutes: null })
     day.legs.push({ fromStopId: bopiliao.id, toStopId: dihua.id, mode: 'walk', minutes: 10 })
     day.stops.push(bopiliao, dihua)
-    return ['Day 2 · Add Bopiliao Historic Block from 14:00 to 14:45', 'Day 2 · Add Dihua Street from 15:00 to 16:30']
+    return [`${name} · Add Bopiliao Historic Block from 14:00 to 14:45`, `${name} · Add Dihua Street from 15:00 to 16:30`]
   }
 
   function run(command: Command): TripView | JobRef {
@@ -209,19 +219,25 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
         // from the proposal it replaces. Nothing here touches the accepted itinerary until Apply.
         const fresh = (data as TripView).accepted!.itinerary
         const preview = copy(request?.kind === 'draft' ? fresh : selected ? state.accepted?.itinerary ?? fresh : replacing?.preview ?? state.accepted?.itinerary ?? fresh)
+        // The context a question was asked with, carried to its answer.
+        const context = request && request.kind !== 'manual' ? request.context : command.kind === 'answer' ? asked.get(command.jobId) : undefined
         const day3 = /day 3|third day|memorial|中正紀念堂|第三天/i.test(instruction) || (request?.kind === 'revise' && request.context?.date === '2026-11-22')
         if (command.kind === 'answer') {
           const previous = job(command.jobId)
           if (previous.status !== 'succeeded' || previous.result.kind !== 'clarify') fail(422, 'INVALID_INPUT', 'That prompt is no longer available.')
         }
         if (request?.kind === 'revise' && !selected && !day3 && !replacing) {
-          return finish({ kind: 'clarify', question: 'How should we spend Day 2 from 13:15 to 17:30?', options: directions })
+          const date = context?.date ?? scriptedDate
+          const free = context?.window ?? { start: `${scriptedDate}T13:15:00+08:00`, end: `${scriptedDate}T17:30:00+08:00` }
+          const asking = finish({ kind: 'clarify', question: `How should we spend ${dayName(date)} from ${free.start.slice(11, 16)} to ${free.end.slice(11, 16)}?`, options: directions })
+          asked.set(asking.jobId, context)
+          return asking
         }
-        if (selected && preview.days.find((day) => day.date === '2026-11-21')?.stops.some((s) => ['bopiliao', 'dihua', 'wharf'].includes(s.candidateId))) {
+        if (selected && preview.days.find((day) => day.date === (context?.date ?? scriptedDate))?.stops.some((s) => ['bopiliao', 'dihua', 'wharf'].includes(s.candidateId))) {
           fail(422, 'INVALID_INPUT', 'There is already a plan for this afternoon.')
         }
         const differences = request?.kind === 'manual' ? manual(preview, request.changes)
-          : selected ? afternoon(preview, selected) : day3 && request?.kind !== 'draft' ? seedDay3(preview) : [`Draft ${preview.days.length} days in Taipei and New Taipei`]
+          : selected ? afternoon(preview, selected, context) : day3 && request?.kind !== 'draft' ? seedDay3(preview) : [`Draft ${preview.days.length} days in Taipei and New Taipei`]
         const id = makeProposal(preview, differences, selected ? directions.find((option) => option.id === selected)?.sourceIds ?? [] : day3 ? ['m3'] : ['m1', 'm2'])
         if (replacing) replacing.status = 'stale'
         return finish({ kind: 'proposal', proposalId: id })
@@ -343,12 +359,13 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
   return {
     capabilities: async () => ({ ...allCapabilities }),
     me: async (): Promise<Member> => copy(actor),
-    trips: async () => [copy(state.trip)],
+    trips: async () => [{ ...copy(state.trip), memberCount: state.members.length }],
     create: async () => fail(422, 'INVALID_INPUT', 'The preview has one trip.'),
     join: async (id) => { checkTrip(id); return snapshot() },
     view: async (id) => { checkTrip(id); return snapshot() },
     proposal: async (id, p) => { checkTrip(id); return copy(proposal(p)) },
     job: async (id, j) => { checkTrip(id); return copy(job(j)) },
+    channel: async (id) => ({ channelId: id, name: null, guildName: null, canRead: null, resolved: false, hasTrip: false, note: 'The offline demo cannot look up Discord channels.' }),
     search: async (id, query) => {
       checkTrip(id)
       return copy([café, ...state.memory.candidates.flatMap((entry) => entry.place ? [entry.place] : [])]

@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
   type AccessibilityState, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle,
 } from 'react-native'
 import { File, Paths } from 'expo-file-system'
@@ -299,6 +299,27 @@ export function Panel({ children, style }: { children: ReactNode; style?: StyleP
 export function Page({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return <ScrollView contentContainerStyle={[{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 22, gap: 14 }, style]}
     keyboardShouldPersistTaps="handled" style={common.screen}>{children}</ScrollView>
+}
+
+/**
+ * Pull-to-refresh for a ScrollView of server data: `<ScrollView refreshControl={control}>`. `control` is undefined without `onRefresh`
+ * (and does nothing on web, where the app also re-reads the trip every few seconds). A failure lands in `error` for the screen to show.
+ */
+export function useRefresh(onRefresh?: () => Promise<unknown>) {
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState('')
+  const alive = useRef(true)
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  const run = useCallback(async () => {
+    if (!onRefresh) return
+    setRefreshing(true)
+    setError('')
+    try { await onRefresh() }
+    catch (err) { if (alive.current) setError(err instanceof Error ? err.message : 'Could not refresh. Try again.') }
+    finally { if (alive.current) setRefreshing(false) }
+  }, [onRefresh])
+  const control = onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={() => void run()} tintColor={p.accent} colors={[p.accent]} /> : undefined
+  return { control, error }
 }
 
 export function ErrorText({ message }: { message: string }) {
