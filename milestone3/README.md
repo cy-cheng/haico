@@ -119,7 +119,7 @@ The command prints the new database path. Stop the previous server and start it 
 WAYMARK_DB_PATH="/absolute/path/printed/by/the/seed" npm run dev:server
 ```
 
-To use a persistent location of your choice, set `WAYMARK_DB_PATH` before both seeding and starting the server. You can also copy `.env.example` to `.env` and set it there. The `seed:demo` and `dev:server` scripts load `.env` from the directory where you run them (`node --env-file-if-exists=.env`). `.env.example` lists every variable in the next section with a one-line comment (which feature it turns on, required or optional) and no value. Keep real keys in `.env`, which Git ignores, and never in `.env.example`.
+To use a persistent location of your choice, set `WAYMARK_DB_PATH` before both seeding and starting the server. You can also copy `.env.example` to `.env` and set it there. The `seed:demo` and `dev:server` scripts load `.env` from the directory where you run them (`node --env-file-if-exists=.env`). `.env.example` lists every server variable in the next section with a one-line comment (which feature it turns on, required or optional) and an empty value; an empty value counts as unset, so fill in only what you need. The app's `EXPO_PUBLIC_*` variables are in `apps/mobile/.env.example`, because Expo reads `.env` from `apps/mobile`. Keep real keys in `.env`, which Git ignores, and never in `.env.example`.
 
 ## Configuration
 

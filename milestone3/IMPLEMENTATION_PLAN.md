@@ -224,7 +224,7 @@ A 只處理對應本次登入的 callback 和 state。成功後把 verifier 換�
 
 **轉錄。** 維持獨立、可設定的 Whisper 相容端點，介面為 `TranscriptionPort`，與聊天模型分開設定。`createWhisperTranscription` 現在接受 `url` 與 `model`，網址預設為 OpenRouter 的 `https://openrouter.ai/api/v1/audio/transcriptions`（`OPENROUTER_TRANSCRIPTIONS_URL`），也可傳 `OPENAI_TRANSCRIPTIONS_URL`。伺服器以 `WAYMARK_TRANSCRIPTION_MODEL` 啟用，網址 `WAYMARK_TRANSCRIPTION_URL`，金鑰 `WAYMARK_TRANSCRIPTION_KEY`（網址為 OpenRouter 時可沿用 `OPENROUTER_API_KEY`）。OpenRouter 的官方 OpenAPI 文件（`openrouter.ai/openapi.yaml`）列有 `POST /api/v1/audio/transcriptions`，可用 OpenAI 風格的 multipart 上傳（單檔上限 25 MB），回 `{text, usage}`，型號如 `openai/whisper-large-v3`。這些只從規格文件確認，尚未實際呼叫。要用 OpenRouter 還是 OpenAI 直接提供，由擁有者決定。
 
-**設定與環境變數。** 伺服器在 `apps/server/src/config.ts`（主機、連接埠、公開網址、Discord、App 連結）、`index.ts`、`memory/adapters.ts`、`planner/wiring.ts`、`routes/env.ts` 與 `db/` 讀環境變數，手機 App 讀 `EXPO_PUBLIC_*`。完整清單與註解在 `.env.example`（只有變數名稱與註解，不放值）。模型 ID 只來自環境變數；`WAYMARK_MODEL_PLANNING` 單獨設定即可啟用規劃（抽取模型預設同規劃模型），匯入與摘要則需要 `WAYMARK_MODEL_EXTRACTION`。
+**設定與環境變數。** 伺服器在 `apps/server/src/config.ts`（主機、連接埠、公開網址、Discord、App 連結）、`index.ts`、`memory/adapters.ts`、`planner/wiring.ts`、`routes/env.ts` 與 `db/` 讀環境變數，手機 App 讀 `EXPO_PUBLIC_*`。伺服器變數的完整清單與註解在 `.env.example`，手機 App 的 `EXPO_PUBLIC_*` 在 `apps/mobile/.env.example`（Expo 從 `apps/mobile` 讀 `.env`）；兩份都只有變數名稱、註解與空值，空值視為未設定。模型 ID 只來自環境變數；`WAYMARK_MODEL_PLANNING` 單獨設定即可啟用規劃（抽取模型預設同規劃模型），匯入與摘要則需要 `WAYMARK_MODEL_EXTRACTION`。
 
 | 變數 | 使用者 | 狀態 | 用途 |
 |---|---|---|---|
