@@ -66,7 +66,7 @@ The server reads these and passes them in. The adapters do not.
 | `WAYMARK_TRANSCRIPTION_MODEL` | `model`. Its presence turns transcription on |
 | `WAYMARK_TRANSCRIPTION_URL` | `url`. Default: OpenRouter's transcription endpoint |
 | `WAYMARK_TRANSCRIPTION_KEY` | Bearer header added by the injected transcription fetch. Falls back to `OPENROUTER_API_KEY` only when the URL is OpenRouter's. Separate from the chat settings because the key and provider may differ |
-| `GOOGLE_MAPS_API_KEY` | `X-Goog-Api-Key` added by the injected Places and Routes fetches |
+| `GOOGLE_PLACES_API_KEY` / `GOOGLE_ROUTES_API_KEY` (fallback `GOOGLE_MAPS_API_KEY`) | `X-Goog-Api-Key` added by the injected Places and Routes fetches |
 
 No model name is written in code or docs. `fixtureModels` and `openRouterFixtureModels` in `fixtures.ts` are replay-only placeholders.
 

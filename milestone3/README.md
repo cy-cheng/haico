@@ -76,8 +76,10 @@ curl http://127.0.0.1:3000/api/v1/capabilities
 | `DISCORD_BOT_TOKEN` and an https `WAYMARK_PUBLIC_URL` | The Discord bot: cards, collecting messages. The token also lets the server check channel access when a trip is created or joined | `discordBot` |
 | `OPENROUTER_API_KEY`, `WAYMARK_MODEL_PLANNING` | AI Chat, Ask AI, Change it with AI | `planner` |
 | `OPENROUTER_API_KEY`, `WAYMARK_MODEL_EXTRACTION` | Summaries | `summaries` |
-| those two and `GOOGLE_MAPS_API_KEY` | Importing shared places, Re-analyze | `imports` |
-| `GOOGLE_MAPS_API_KEY` | Place search, Transport routes, opening hours and travel times in plans | `placeSearch`, `routes` |
+| those two and `GOOGLE_PLACES_API_KEY` | Importing shared places, Re-analyze | `imports` |
+| `GOOGLE_PLACES_API_KEY` | Place search, opening hours in plans | `placeSearch` |
+| `GOOGLE_ROUTES_API_KEY` | Transport routes, travel times in plans | `routes` |
+| `GOOGLE_MAPS_API_KEY` | One shared key for both, used when the matching key above is empty | either |
 | `WAYMARK_TRANSCRIPTION_MODEL` and a key | Voice notes and audio attachments | `transcription` |
 
 **HTTPS for the Discord bot.** Discord accepts only https links on card buttons, so the bot does not connect when `WAYMARK_PUBLIC_URL` is an `http://` address: the server logs why, keeps retrying and keeps serving the API. For local use, start a tunnel and use its address, for example `cloudflared tunnel --url http://localhost:3000`, then set `WAYMARK_PUBLIC_URL=https://<the address it prints>`. Register `<WAYMARK_PUBLIC_URL>/api/v1/auth/discord/callback` as a redirect in the Discord developer portal. A public URL turns the demo tokens off, so there is nothing to seed. The bot also needs the Message Content intent. The portal steps and a local test run against a test guild are in [apps/server/src/discord/README.md](apps/server/src/discord/README.md).
@@ -140,7 +142,9 @@ To use a persistent location of your choice, set `WAYMARK_DB_PATH` before both s
 | `WAYMARK_MODEL_EXTRACTION` | server | imports, summaries | OpenRouter model ID for extract, ground and summarize. The planner falls back to the planning model when this is unset |
 | `WAYMARK_MODEL_PLANNING` | server | planner | OpenRouter model ID for draft, revise and answering a question |
 | `WAYMARK_TRANSCRIPTION_MODEL`, `WAYMARK_TRANSCRIPTION_URL`, `WAYMARK_TRANSCRIPTION_KEY` | server | audio | A Whisper-compatible endpoint. The model turns it on. The URL defaults to OpenRouter's; the key defaults to `OPENROUTER_API_KEY` only for that URL |
-| `GOOGLE_MAPS_API_KEY` | server | place search, imports, routes | Google Places and Routes |
+| `GOOGLE_PLACES_API_KEY` | server | place search, imports, opening hours | Google Places API (New) |
+| `GOOGLE_ROUTES_API_KEY` | server | routes, travel times | Google Routes API |
+| `GOOGLE_MAPS_API_KEY` | server | fallback for either key above | Google Places and Routes |
 | `EXPO_PUBLIC_API_URL` | mobile app | Discord sign-in | The server the app signs in to and the trusted origin for HTTPS trip links. Falls back to `EXPO_PUBLIC_WAYMARK_URL`. Empty by default, which opens the offline demo |
 | `EXPO_PUBLIC_WAYMARK_URL` | mobile app, `app.config.ts` | https links opening the app | The server's public HTTPS origin, for example `https://waymark.example.com`. At build time it adds `associatedDomains` (iOS) and the Android `intentFilters`; at run time it is the default server address |
 | `EXPO_PUBLIC_ALLOW_TEST_SESSION` | mobile app | optional | `1` shows **Connect to test server**. Always on in development. The `preview` build profile sets it |

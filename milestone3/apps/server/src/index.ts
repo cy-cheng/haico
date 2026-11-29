@@ -37,7 +37,7 @@ const memoryAdapters = adaptersFromEnv(process.env)
 const memory = createMemoryService({ db, queue, adapters: memoryAdapters })
 memory.register()
 // Planner and routes follow the same rule. plan draft/revise and answer need OPENROUTER_API_KEY and WAYMARK_MODEL_PLANNING.
-// GET /trips/{t}/routes and the choose_route change need GOOGLE_MAPS_API_KEY. Each also adds opening hours and travel
+// GET /trips/{t}/routes and the choose_route change need GOOGLE_ROUTES_API_KEY (or the shared GOOGLE_MAPS_API_KEY). Each also adds opening hours and travel
 // estimates to the planner when its key is there. Without them these keep answering 422 UNSUPPORTED_COMMAND or 404.
 const routesFactory = routesFromEnv(process.env)
 const planner = plannerFromEnv({ db, env: process.env, places: memoryAdapters.places, routes: routesFactory ?? undefined })
@@ -79,11 +79,11 @@ try {
     }
   }
   console.log('Trip memory: imports %s, summaries %s, place search %s, audio transcription %s.',
-    queue.has('ingest') ? 'on' : 'off (set OPENROUTER_API_KEY, WAYMARK_MODEL_EXTRACTION, GOOGLE_MAPS_API_KEY)', queue.has('summarize') ? 'on' : 'off',
-    memory.canSearch ? 'on' : 'off', memoryAdapters.transcription ? 'on' : 'off')
+    queue.has('ingest') ? 'on' : 'off (set OPENROUTER_API_KEY, WAYMARK_MODEL_EXTRACTION, GOOGLE_PLACES_API_KEY)', queue.has('summarize') ? 'on' : 'off',
+    memory.canSearch ? 'on' : 'off (set GOOGLE_PLACES_API_KEY)', memoryAdapters.transcription ? 'on' : 'off')
   console.log('Planner: draft, revise and answer %s. Routes: %s.',
     queue.has('plan.revise') ? 'on' : 'off (set OPENROUTER_API_KEY, WAYMARK_MODEL_PLANNING)',
-    routes ? 'on' : 'off (set GOOGLE_MAPS_API_KEY)')
+    routes ? 'on' : 'off (set GOOGLE_ROUTES_API_KEY)')
   if (!config.discord.clientId || !config.discord.clientSecret) console.log('Discord sign-in is off: set DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET.')
   if (!config.discord.botToken) {
     console.log('Discord bot is off: set DISCORD_BOT_TOKEN to post cards and collect messages.%s',

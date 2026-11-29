@@ -59,7 +59,7 @@ export function downloadMedia(fetcher: typeof fetch): NonNullable<MemoryAdapters
 
 /**
  * Builds the real adapters from the environment, but only the ones whose variables are all present:
- * chat needs OPENROUTER_API_KEY and WAYMARK_MODEL_EXTRACTION, Places needs GOOGLE_MAPS_API_KEY, and transcription needs
+ * chat needs OPENROUTER_API_KEY and WAYMARK_MODEL_EXTRACTION, Places needs GOOGLE_PLACES_API_KEY (or the shared GOOGLE_MAPS_API_KEY), and transcription needs
  * WAYMARK_TRANSCRIPTION_MODEL plus a key (WAYMARK_TRANSCRIPTION_KEY, else OPENROUTER_API_KEY when the URL is OpenRouter's).
  * Returns an empty object when nothing is configured. Keys stay in these closures and never reach a response.
  */
@@ -74,9 +74,9 @@ export function adaptersFromEnv(env: Env, fetcher: typeof fetch = fetch): Memory
     const models = { extraction, planning: value('WAYMARK_MODEL_PLANNING') ?? extraction }
     adapters.model = observe => createOpenRouterModel({ fetch: chatFetch, models, observe })
   }
-  const mapsKey = value('GOOGLE_MAPS_API_KEY')
-  if (mapsKey) {
-    const placesFetch = withHeader(fetcher, 'x-goog-api-key', mapsKey)
+  const placesKey = value('GOOGLE_PLACES_API_KEY') ?? value('GOOGLE_MAPS_API_KEY')
+  if (placesKey) {
+    const placesFetch = withHeader(fetcher, 'x-goog-api-key', placesKey)
     adapters.places = observe => createGooglePlaces({ fetch: placesFetch, observe })
   }
   const transcriptionModel = value('WAYMARK_TRANSCRIPTION_MODEL')

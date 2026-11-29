@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createGooglePlaces } from '../places/index.js'
 import { createGoogleRoutes } from '../routes/index.js'
-import { downloadMedia, isDiscordMediaUrl } from './adapters.js'
+import { routesFromEnv } from '../routes/env.js'
+import { adaptersFromEnv, downloadMedia, isDiscordMediaUrl } from './adapters.js'
 
 test('only Discord attachment hosts can be downloaded, whatever the hostname looks like', async () => {
   for (const url of [
@@ -29,4 +30,25 @@ test('Places and Routes calls carry a timeout signal', async () => {
   await createGoogleRoutes({ fetch: reply({}) }).options('a', 'b', new Date().toISOString(), ['walk'] as never).catch(() => {})
   assert.ok(signals.length >= 3, 'search, facts and a route request were all made')
   for (const signal of signals) assert.ok(signal instanceof AbortSignal, 'every provider call has a deadline')
+})
+
+test('Places and Routes can use separate Google keys, each falling back to the shared one', async () => {
+  const keys: Record<string, string | null> = {}
+  const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
+    const host = new URL(String(url)).host
+    keys[host] = new Headers(init?.headers).get('x-goog-api-key')
+    return Response.json(host.startsWith('places') ? { places: [] } : {})
+  }) as typeof fetch
+  const observe = () => {}
+  const call = async (env: Record<string, string>) => {
+    for (const key of Object.keys(keys)) delete keys[key]
+    await adaptersFromEnv(env, fetcher).places?.(observe).searchPlaces('t', 'ramen')
+    await routesFromEnv(env, fetcher)?.(observe).options('a', 'b', new Date().toISOString(), ['walk'] as never).catch(() => {})
+    return { places: keys['places.googleapis.com'] ?? null, routes: keys['routes.googleapis.com'] ?? null }
+  }
+  assert.deepEqual(await call({ GOOGLE_PLACES_API_KEY: 'places-key', GOOGLE_ROUTES_API_KEY: 'routes-key' }), { places: 'places-key', routes: 'routes-key' })
+  assert.deepEqual(await call({ GOOGLE_MAPS_API_KEY: 'shared' }), { places: 'shared', routes: 'shared' })
+  assert.deepEqual(await call({ GOOGLE_MAPS_API_KEY: 'shared', GOOGLE_ROUTES_API_KEY: ' ' }), { places: 'shared', routes: 'shared' })
+  assert.deepEqual(await call({ GOOGLE_PLACES_API_KEY: 'places-key' }), { places: 'places-key', routes: null })
+  assert.equal(routesFromEnv({ GOOGLE_PLACES_API_KEY: 'places-key' }, fetcher), null, 'a Places-only key leaves routes off')
 })

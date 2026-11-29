@@ -52,7 +52,7 @@ The server also uses the bot token for REST calls that decide whether a person m
 | `WAYMARK_SIGNING_SECRET` | Optional. Signs calendar links. Otherwise a random key is kept in SQLite. |
 | `OPENROUTER_API_KEY`, `WAYMARK_MODEL_EXTRACTION` | Importing shares and summaries. |
 | `WAYMARK_MODEL_PLANNING` | Generate plan and Edit. |
-| `GOOGLE_MAPS_API_KEY` | Finding places (imports and Add place) and routes. |
+| `GOOGLE_PLACES_API_KEY`, `GOOGLE_ROUTES_API_KEY` (or one shared `GOOGLE_MAPS_API_KEY`) | Finding places (imports and Add place), and routes. |
 | `WAYMARK_TRANSCRIPTION_MODEL` (and `WAYMARK_TRANSCRIPTION_URL`, `WAYMARK_TRANSCRIPTION_KEY`) | Voice notes and audio attachments. |
 | `WAYMARK_DB_PATH`, `WAYMARK_HOST`, `WAYMARK_PORT` | Where it stores data and listens. |
 | `WAYMARK_DEV_SESSIONS=0` | Set on a public server. |
@@ -71,7 +71,8 @@ The server also uses the bot token for REST calls that decide whether a person m
    OPENROUTER_API_KEY=...
    WAYMARK_MODEL_EXTRACTION=<an OpenRouter model ID>
    WAYMARK_MODEL_PLANNING=<an OpenRouter model ID>
-   GOOGLE_MAPS_API_KEY=...
+   GOOGLE_PLACES_API_KEY=...
+   GOOGLE_ROUTES_API_KEY=...
    ```
 4. `npm run dev:server`. The log should say `Discord bot is on as <name>`, and `curl <WAYMARK_PUBLIC_URL>/api/v1/capabilities` should show `discordBot` and `discordLogin` as true (the other flags follow the model and Maps keys you set).
 5. Create the trip for the channel. Trips cannot be made from Discord, because a Discord event has no time zone, dates or name. In the channel, mention the bot: with no trip it replies with **Open in app**. Tap it on a phone that has the app built for this server (the page `<WAYMARK_PUBLIC_URL>/trips/new?...` opens `waymark://trips/new?...`), sign in with Discord, fill in the name, dates and time zone, and press **Create trip**. The server checks through the bot that you can read the channel (so `DISCORD_BOT_TOKEN` must be set). From the command line, `POST /api/v1/trips` does the same (header `Idempotency-Key`; body `name`, `channelId`, `timezone`, `firstDate`, `lastDate` and optional `details`). The other testers join from the invite link `<WAYMARK_PUBLIC_URL>/trips/<id>?join=1`, which opens the same app.

@@ -19,7 +19,7 @@ function bearer(fetcher: typeof fetch, key: string): ProviderFetch {
 /**
  * The planner's real services, or null when OPENROUTER_API_KEY and WAYMARK_MODEL_PLANNING are not both set. The model ID
  * comes only from the environment. Opening hours come from the memory module's Places adapter, and travel estimates from
- * Routes, when GOOGLE_MAPS_API_KEY is set. Each job builds its own adapters so their usage is recorded against it.
+ * Routes, when their Google keys are set (GOOGLE_PLACES_API_KEY / GOOGLE_ROUTES_API_KEY, or the shared GOOGLE_MAPS_API_KEY). Each job builds its own adapters so their usage is recorded against it.
  */
 export function plannerFromEnv({ db, env, places, routes, fetcher = fetch }: {
   db: DatabaseSync
