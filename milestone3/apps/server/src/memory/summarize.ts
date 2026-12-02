@@ -44,15 +44,31 @@ export function selectSources(db: DatabaseSync, view: TripView, range: SummaryRa
 
 const reactionLabels = { heart: 'must go', check: 'want to', minus: 'no opinion', cross: 'skip' } as const
 
-// The places collected so far with who reacted how on each card, so the summary can use the votes. Bounded in size.
-export function placeReactions(view: TripView): string[] {
-  const name = (id: string) => view.members.find(member => member.id === id)?.name ?? id
+// Added to the summary instruction. Members vote on a place card with Must go, Want to, No opinion or Skip; those votes say what the
+// group wants even when the chat messages only say "here is a reel".
+export const voteInstruction = [
+  'Each collected place is listed as "- Place (from [message IDs]; must go: names; want to: names; no opinion: names; skip: names)".',
+  'The "from" IDs are the messages that shared that place (a link or a reel is often the whole message): a note about such a message is a note about that place, so use the place name and its votes in it.',
+  'Votes are signals from the group. Must go and want to are support, skip is opposition, no opinion is neutral. Report them by name, for example "Ben and Yuki voted for it (Must go, Want to)", and never write "not confirmed" or "nobody responded" for a place without checking its votes.',
+  'When at least two members support a place, nobody skips it and the messages do not object, the group has clearly chosen it: put it in a decided note.',
+  'One supporter, or support next to a skip, is not agreement: keep it undecided and say who voted what.',
+  'A vote is about the place only. When the chat has not settled the day or time, keep that part undecided and say so, but still mention the votes.',
+  'Cite the sharing message for a note about a voted place. Never invent a vote.',
+].join(' ')
+
+export const summaryInstruction = summarizeInstruction + ' ' + voteInstruction
+
+// The places collected so far with who reacted how on each card, so the summary can use the votes. Bounded in size. `sourceIds`, when
+// given, limits the "from" list to the messages the summary reads, the only IDs a note may cite.
+export function placeReactions(view: TripView, sourceIds?: ReadonlySet<string>): string[] {
+  const name = (id: string) => [...view.members, ...(view.formerMembers ?? [])].find(member => member.id === id)?.name ?? id
   return view.memory.candidates.filter(candidate => candidate.state !== 'excluded').slice(0, 60).map(candidate => {
     const reactions = (Object.keys(reactionLabels) as (keyof typeof reactionLabels)[]).flatMap(value => {
       const who = candidate.votes.filter(vote => vote.value === value).map(vote => name(vote.memberId))
       return who.length ? [`${reactionLabels[value]}: ${who.join(', ')}`] : []
     })
-    return `- ${candidate.label} (${reactions.length ? reactions.join('; ') : 'no reactions yet'})`
+    const from = candidate.sourceIds.filter(id => !sourceIds || sourceIds.has(id)).slice(0, 4).map(id => `[${id}]`)
+    return `- ${candidate.label} (${[...(from.length ? [`from ${from.join(', ')}`] : []), ...(reactions.length ? reactions : ['no reactions yet'])].join('; ')})`
   })
 }
 
@@ -80,7 +96,7 @@ export function summarizeHandler(deps: { db: DatabaseSync; adapters: MemoryAdapt
         ...sources.map(source => `[${source.id}] ${name(source.authorId)} (${source.at}): ${source.text.slice(0, 800)}${transcripts.has(source.id) ? ' / audio: ' + transcripts.get(source.id)!.slice(0, 800) : ''}`),
         '',
         'Places already collected, with how members reacted on their cards (for context only; cite message IDs, not these):',
-        ...placeReactions(view),
+        ...placeReactions(view, new Set(sources.map(source => source.id))),
       ].join('\n')
       if (!adapters.model) throw new JobFailure('UNSUPPORTED_COMMAND', 'Summaries are not available on this server.')
       if (!ctx.isCurrent()) throw new JobCancelled()
@@ -89,7 +105,7 @@ export function summarizeHandler(deps: { db: DatabaseSync; adapters: MemoryAdapt
         draft = (await generateValidated({
           model: adapters.model(recordProviderAttempts(db)(tripId, ctx.job.id)),
           validate: summarizeValidator(sources.map(source => source.id)),
-          input: { task: 'summarize', instruction: summarizeInstruction, text, jsonSchema: summarizeSchema },
+          input: { task: 'summarize', instruction: summaryInstruction, text, jsonSchema: summarizeSchema },
         })).value
       } catch (error) {
         if (error instanceof ProviderError) throw new JobFailure(error.code, 'The AI service could not finish the summary (' + error.reason + '). Try again.')

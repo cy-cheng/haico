@@ -335,6 +335,28 @@ test('a link-only share that names no place leaves a needs-details candidate; ch
   assert.equal(ctx.calls.chat.length, 1, 'a bare link does not cost a model call')
 })
 
+test('the summary input carries the votes on a place that was made from a shared link, tied to the message that shared it', async t => {
+  const share = message('mia', 'Day 2 lunch idea? ' + reel.url, { sharedPost: reel, at: new Date(Date.now() - 120_000).toISOString() }, [{ kind: 'link', url: reel.url }])
+  const ctx = setup(t, {
+    chat: [extraction(share.source.id, 'Tamsui Old Street', 'New Taipei'), groundPick('ChIJkf3MYFilQjQRxSE-z1AbDKQ'),
+      summaryReply({ notes: [{ state: 'decided', text: 'Ben and Alex voted for Tamsui Old Street (Must go, Want to).', sourceIds: [share.source.id] }], poll: null })],
+    places: [tamsuiSearch],
+  })
+  await ctx.run('mia', { kind: 'collect', scope: { mode: 'history' } }, 'c1')
+  await importOne(ctx, share)
+  const candidate = ctx.view().memory.candidates[0]
+  assert.equal(candidate.state, 'resolved')
+  await ctx.run('ben', { kind: 'edit_memory', memoryRevision: 1, edit: { kind: 'vote', candidateId: candidate.id, value: 'heart' } }, 'v1')
+  await ctx.run('alex', { kind: 'edit_memory', memoryRevision: 1, edit: { kind: 'vote', candidateId: candidate.id, value: 'check' } }, 'v2')
+  const { jobId } = await ctx.run('mia', { kind: 'summarize', range: { mode: 'all_earlier' } }, 's1')
+  await ctx.queue.drain()
+  assert.equal((await ctx.server.trips.job({ memberId: 'mia' }, tripId, jobId)).status, 'succeeded')
+  const body = ctx.calls.chat.at(-1)!
+  const sent = JSON.stringify(body.messages)
+  assert.match(sent, new RegExp(`- Tamsui Old Street \\(from \\[${share.source.id}\\]; must go: Ben; want to: Alex\\)`))
+  assert.match(sent, /Votes are signals from the group/)
+})
+
 test('a summary lists decided and undecided notes with sources and a direction poll, and repairs unknown source IDs', async t => {
   const past = { at: new Date(Date.now() - 60_000).toISOString() }
   const a = message('alex', 'After lunch we have 13:15-17:30 free. Bopiliao Historic Block and Dadaocheng?', past)
