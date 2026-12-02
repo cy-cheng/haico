@@ -13,7 +13,7 @@ import { tamsuiSearch, riversideSearch, raoheId, raoheSearch, mainStationId, sta
 import { applyMemoryEdit } from './edit.js'
 import { createMemoryService, type MemoryAdapters } from './index.js'
 import { extraction, groundPick, noMentions, summaryReply } from './fixtures.js'
-import { recordEpoch } from './scope.js'
+import { recordEpoch, rememberPlaces } from './scope.js'
 import { readAttempts, recordProviderAttempts, tripUsage, usageMigration } from '../usage/index.js'
 
 const tripId = 'taipei'
@@ -493,7 +493,8 @@ test('adding, matching and resolving a place set its category tag, and tags that
   const tagged = ctx.view()
   tagged.memory.candidates[2].tags = ['Sights', 'Evening']
   saveTrip(ctx.db, tagged)
-  view = await edit(4, { kind: 'resolve', candidateId: tagged.memory.candidates[2].id, placeId: raoheId }, 'resolve-raohe')
+  rememberPlaces(ctx.db, tripId, [{ id: 'place-somewhere', name: 'Somewhere to eat', coordinates: { lat: 25.05, lng: 121.58 } }])
+  view = await edit(4, { kind: 'resolve', candidateId: tagged.memory.candidates[2].id, placeId: 'place-somewhere' }, 'resolve-somewhere')
   assert.deepEqual(view.memory.candidates[2].tags, ['Sights', 'Evening'])
   assert.equal(view.memory.candidates[2].state, 'resolved')
 

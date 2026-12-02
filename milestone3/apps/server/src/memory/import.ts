@@ -15,6 +15,7 @@ import {
 } from './extract.js'
 import { placeholderTag, tagFromPlace } from '../places/categories.js'
 import { currentWindow, inScope, rememberPlaces } from './scope.js'
+import { findByPlace, mergeCandidates, normalizeName } from './same.js'
 import { LinkFetchError, type LinkFetcher } from '../links/fetch.js'
 import { distanceMeters, hasPlaceInfo, isMapsLink, pickPlace, resolveMapsLink } from '../links/maps.js'
 import type { PagePlace } from '../links/html.js'
@@ -41,9 +42,7 @@ class StaleEpoch extends Error {}
 
 const urlPattern = /https?:\/\/\S+/g
 
-export function normalizeName(value: string | undefined | null): string {
-  return (value ?? '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
-}
+export { normalizeName }
 
 const sameName = (candidate: Candidate, label: string) => {
   const wanted = normalizeName(label)
@@ -360,7 +359,9 @@ async function readLinks(deps: ImportDeps, ctx: Job, claimed: Claimed, links: st
 }
 
 // Merges the grounded mentions into the snapshot. Returns whether anything a plan could use changed.
-type Extras = { photos: Map<string, string>; targetCandidateId: string | null }
+// `explicit`: the member asked Waymark for this place in so many words (an @mention), so a place they had removed comes back. Chat that merely
+// mentions a removed place only attaches its message to it and leaves it removed.
+type Extras = { photos: Map<string, string>; targetCandidateId: string | null; explicit?: boolean }
 
 function merge(view: TripView, source: Source, grounded: Grounded[], extras: Extras = { photos: new Map(), targetCandidateId: null }):
   { planning: boolean; linked: Candidate[] } {
@@ -377,11 +378,17 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
     const photo = candidate.place && extras.photos.get(candidate.place.id)
     if (photo && !candidate.photoUrl) candidate.photoUrl = photo
   }
+  // Asking for a removed place again puts it back on the list.
+  const revive = (candidate: Candidate) => {
+    if (!extras.explicit || candidate.state !== 'excluded') return
+    candidate.state = candidate.place ? 'resolved' : 'unresolved'
+    planning = true
+  }
   // A request that changes a saved place: the first place found replaces that candidate's place (another branch, the exact address).
   const target = extras.targetCandidateId ? candidates.find(candidate => candidate.id === extras.targetCandidateId) : undefined
   const replacement = target && grounded.find((item): item is Extract<Grounded, { kind: 'place' }> => item.kind === 'place')
   if (target && replacement) {
-    const duplicate = candidates.find(candidate => candidate !== target && candidate.place?.id === replacement.place.id)
+    const duplicate = findByPlace(candidates, replacement.place, target)
     if (target.place?.id !== replacement.place.id) {
       target.place = replacement.place
       target.label = replacement.place.name
@@ -391,13 +398,13 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
       tagFromPlace(target, replacement.place)
       planning = true
     }
-    // The other candidate that already held this place would now be a second copy of it.
-    if (duplicate && duplicate.state !== 'excluded' && !duplicate.votes.length && !duplicate.notes?.length) {
-      duplicate.state = 'excluded'
-      planning = true
-    }
-    enrich(target, replacement.note)
-    attach(target)
+    // The other candidate that already held this place would now be a second copy of it: the two become one.
+    const merged = duplicate ? mergeCandidates(view, target, duplicate) : null
+    const kept = merged ?? target
+    if (merged) planning = true
+    enrich(kept, replacement.note)
+    revive(kept)
+    attach(kept)
     grounded = grounded.filter(item => item !== replacement)
   }
   const create = (label: string, place: Place | null, choices: Place[], tags?: string[]): Candidate => {
@@ -420,6 +427,7 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
       const known = candidates.find(candidate => candidate.id === item.candidateId)
       if (known) {
         enrich(known, item.note)
+        revive(known)
         attach(known)
         continue
       }
@@ -431,7 +439,7 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
     }
     if (item.kind === 'place') {
       // A candidate a member already fixed by hand wins over a different automatic pick for the same name.
-      const same = candidates.find(candidate => candidate.place?.id === item.place.id)
+      const same = findByPlace(candidates, item.place)
         ?? candidates.find(candidate => sameName(candidate, item.label) && !candidate.tags?.includes(placeholderTag))
       if (!same) {
         const created = create(item.place.name, item.place, [])
@@ -446,6 +454,7 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
           planning = true
         }
         enrich(same, item.note)
+        revive(same)
         attach(same)
       }
       continue
@@ -465,6 +474,7 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
         planning = true
       }
     }
+    revive(same)
     attach(same)
   }
   // A placeholder only stands in for a place that was not found. Once nothing points at it (the message was read again and a real place
@@ -547,8 +557,9 @@ export async function runImport(deps: ImportDeps, ctx: Job, sourceId: string, ex
     let grounded: Grounded[] = direct
     const targeted = Boolean(request?.targetCandidateId)
     // A request arrives with its places already read from it; only a request that named none (a bare link, "save this") is read again.
-    if (request?.places.length) {
-      grounded = [...direct, ...await ground(deps, ctx, claimed, request.places, observe, targeted)]
+    let specs = request?.places ?? []
+    if (specs.length) {
+      grounded = [...direct, ...await ground(deps, ctx, claimed, specs, observe, targeted)]
     } else if (words.length >= 3 || audio.text || images.length || seen.forModel.length) {
       // A message too short to name anything is not worth a model call, and neither is a link that already gave its place. Any text
       // from a linked page is worth one: it may name the place.
@@ -569,7 +580,7 @@ export async function runImport(deps: ImportDeps, ctx: Job, sourceId: string, ex
     }
     const photos = await photosFor(deps, claimed.view, grounded, request?.targetCandidateId ?? null, observe)
     if (!ctx.isCurrent()) throw new JobCancelled()
-    return ctx.commit(() => finish(db, ctx, claimed, grounded, { photos, targetCandidateId: request?.targetCandidateId ?? null }, explicit))
+    return ctx.commit(() => finish(db, ctx, claimed, grounded, { photos, targetCandidateId: request?.targetCandidateId ?? null, explicit }, explicit))
   } catch (error) {
     if (error instanceof JobCancelled) throw error
     if (error instanceof StaleEpoch) return discard(deps, ctx, sourceId)

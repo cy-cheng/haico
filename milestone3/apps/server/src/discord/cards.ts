@@ -371,6 +371,14 @@ export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: 
   ))
 }
 
+// What a place card or a Needs details card turns into when its place was merged into another card (two cards for one place become one).
+export function buildMergedCard(view: TripView, appOrigin: string): ReviewMessage {
+  return card({
+    title: 'Merged with another card', color: colors.closed,
+    description: 'This place is on the list once. Its votes and sources are on the other card.',
+  }, rows([appButton(appOrigin, 'Open in app', view.trip.id)]))
+}
+
 // A place a member found for a share that Waymark could not place. It becomes the candidate's place once Add to shortlist is pressed.
 export type ClarifyPending = { placeId: Id; name: string; area: string | null; by: Id }
 

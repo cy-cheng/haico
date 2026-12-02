@@ -769,6 +769,9 @@ test('a mention that asks for something is read: a place is saved even before co
 
 const xiangshan: Place = { id: 'place-xiangshan', name: '象山', coordinates: { lat: 25.027223, lng: 121.576499 }, city: 'Taipei', address: 'Xinyi District, Taipei' }
 const xiangshanCafe: Place = { id: 'place-xiangshan-cafe', name: 'Hilltop Cafe', coordinates: { lat: 25.0273, lng: 121.5767 }, city: 'Taipei' }
+const landmark101: Place = { id: 'place-101-landmark', name: 'Taipei 101', coordinates: { lat: 25.0339639, lng: 121.5644722 }, city: 'Taipei', address: 'Taipei 101, No. 7, Section 5, Xinyi Rd' }
+// The same building under a second place ID, a few steps away.
+const entrance101: Place = { id: 'place-101-entrance', name: 'Taipei 101', coordinates: { lat: 25.0336, lng: 121.5646 }, city: 'Taipei', address: '110, Taiwan, Taipei City, Xinyi District, No. 7' }
 
 // What the scripted model and Places say for one test, on top of the shared world. Anything not scripted falls through to it.
 type Script = {
@@ -818,6 +821,104 @@ function script(rules: Script) {
   }
 }
 const searchedBy = (trip: { outside: unknown }) => (trip.outside as { searched: string[] }).searched
+
+test('a place the chat already has is not stored twice: a second Google ID for it, or the same place picked in Add place, joins the first card', async t => {
+  const trip = await startTrip(t, script({
+    extract: text => /Taipei 101 maybe/.test(text) ? [{ label: 'Taipei 101' }] : /101 我跳過/.test(text) ? [{ label: '101' }] : undefined,
+    search: query => query === 'Taipei 101' ? [landmark101] : query === '101' ? [entrance101] : undefined,
+  }))
+  const { bot, http } = trip
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+
+  await bot.say(alex, 'Taipei 101 maybe?')
+  await bot.settle()
+  let view = await http()
+  const first = view.memory.candidates[0]
+  assert.equal(first.place?.id, landmark101.id)
+  const card = bot.latest('Taipei 101')
+  await bot.press(ben, card, /heart/)
+  const postedBefore = trip.discord.order.length
+
+  // "101 我跳過欸": Google answers with the same building under another place ID. It is the same candidate, with the vote still on it.
+  const comment = await bot.say(mia, '101 我跳過欸 上去又貴又人多 外面看就好')
+  await bot.settle()
+  view = await http()
+  assert.equal(view.memory.candidates.length, 1, 'no second Taipei 101')
+  assert.deepEqual(view.memory.candidates[0].sourceIds.length, 2)
+  assert.ok(view.memory.candidates[0].sourceIds.includes(comment))
+  assert.deepEqual(view.memory.candidates[0].votes, [{ memberId: ben, value: 'heart' }])
+  assert.equal(trip.discord.order.length, postedBefore, 'the card is redrawn, not posted again')
+
+  // Add place: a share Waymark could not place (Riverside café, two cafés of that name) is matched to Taipei 101, which already has a card.
+  // The two cards become one.
+  await bot.say(ben, 'Riverside café on the way?')
+  await bot.settle()
+  view = await http()
+  const riverside = view.memory.candidates.find(candidate => candidate.label === 'Riverside café')!
+  assert.equal(riverside.state, 'unresolved')
+  const needs = bot.latest('Needs details')
+  await bot.press(ben, needs, 'Add place')
+  const submit = interaction('modal', `wm:clarify:find:${trip.tripId}:${riverside.id}`, { channelId, messageId: needs.id }, ben, { [venueField]: 'Taipei 101' })
+  trip.current().fake.emitter.emit('interactionCreate', submit.raw)
+  await trip.current().connection.idle()
+  assert.equal(title(needs), '✓ Clarified')
+  await bot.press(ben, needs, 'Add to shortlist')
+  await bot.settle()
+  view = await http()
+  assert.equal(view.memory.candidates.length, 1, 'the unresolved share joined the candidate that holds the place')
+  const kept = view.memory.candidates[0]
+  assert.equal(kept.id, first.id)
+  assert.equal(kept.sourceIds.length, 3)
+  assert.deepEqual(kept.votes, [{ memberId: ben, value: 'heart' }])
+  assert.equal(view.memory.sources.find(source => source.id === kept.sourceIds[2])?.importState?.status, 'imported', 'the share no longer needs details')
+  // The card that asked for details is the place card of the surviving candidate now; the old place card shows the same votes.
+  assert.equal(title(needs), 'Taipei 101')
+  assert.ok(buttonOf(needs, /heart/).custom_id.endsWith(kept.id))
+  assert.equal(buttonOf(card, /heart/).label, '1')
+})
+
+test('asking for a removed place again puts it back and shows its card, while chat that only mentions it leaves it removed', async t => {
+  const trip = await startTrip(t, script({
+    interpret: request => /^Tamsui/i.test(request) ? { action: 'save_places', places: [{ label: 'Tamsui Old Street', city: null, near: null, note: null }] }
+      : /google\.com\/maps/.test(request) ? { action: 'save_places' } : undefined,
+  }))
+  const { bot, http } = trip
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  const shared = await bot.say(ben, 'Tamsui Old Street is a must')
+  await bot.settle()
+  let view = await http()
+  const tamsuiId = view.memory.candidates[0].id
+  const exclude = await trip.command({ kind: 'edit_memory', memoryRevision: view.memory.revision, edit: { kind: 'exclude', candidateId: tamsuiId } }, 'x1')
+  assert.equal(exclude.statusCode, 200, exclude.body)
+
+  // Chat that mentions the removed place: the message is attached to it, the place stays removed, and no card comes back.
+  const posted = trip.discord.order.length
+  const chat = await bot.say(alex, 'Tamsui Old Street was fun last time')
+  await bot.settle()
+  view = await http()
+  assert.equal(view.memory.candidates.length, 1)
+  assert.equal(view.memory.candidates[0].state, 'excluded')
+  assert.deepEqual(view.memory.candidates[0].sourceIds, [shared, chat])
+  assert.equal(trip.discord.order.length, posted, 'nothing is posted for a removed place')
+
+  // Asking for it in so many words restores it, and Waymark answers with its card even though the place had one before.
+  const asked = await bot.say(mia, `<@${botId}> Tamsui please, add it back`)
+  await bot.settle()
+  view = await http()
+  assert.equal(view.memory.candidates.length, 1)
+  assert.equal(view.memory.candidates[0].state, 'resolved')
+  assert.deepEqual(view.memory.candidates[0].sourceIds, [shared, chat, asked])
+  assert.equal(view.memory.candidates[0].place?.id, 'ChIJkf3MYFilQjQRxSE-z1AbDKQ')
+  assert.equal(trip.discord.order.length, posted + 1, 'a card for the restored place is posted')
+  assert.equal(title(trip.current().fake.posted().at(-1)!), 'Tamsui Old Street')
+  assert.ok(view.memory.revision > 0)
+
+  // Sharing a Google Maps link to a removed place directly to the bot restores it too.
+  await trip.command({ kind: 'edit_memory', memoryRevision: view.memory.revision, edit: { kind: 'exclude', candidateId: tamsuiId } }, 'x2')
+  await bot.say(alex, `<@${botId}> https://www.google.com/maps/place/Tamsui+Old+Street/@25.1689,121.4441,17z/data=!4m5!3m4!1s0x0:0x0!8m2!3d25.1689!4d121.4441`)
+  await bot.settle()
+  assert.equal((await http()).memory.candidates[0].state, 'resolved')
+})
 
 test('the original post on a card shows no mention markup: the bot is dropped and a member becomes @name', async t => {
   const trip = await startTrip(t)

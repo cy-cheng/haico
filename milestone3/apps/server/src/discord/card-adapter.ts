@@ -2,7 +2,7 @@ import type { Actor, AsyncCommand, Candidate, Id, JobRef, MemoryEdit, Place, Pro
 import { TripError } from '../review/service.js'
 import { explainGone } from './gone.js'
 import {
-  buildClarifyCard, buildEditModal, buildErrorNote, buildReplyCard, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
+  buildClarifyCard, buildEditModal, buildMergedCard, buildErrorNote, buildReplyCard, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
   buildSummaryCard, buildVenueModal, instructionField, isBefore, parseCardComponent, pollOf, sinceLastSummary, summaryRange, venueField, type CardComponent,
   type EarlierInfo, type GenerateState, type Reaction, type ScopeCardState, type SummaryChoice,
 } from './cards.js'
@@ -235,9 +235,12 @@ export function createCardAdapter(options: CardAdapterOptions) {
     const view = await readView(actor, binding)
     switch (binding.kind) {
       case 'scope': return renderScope(actor, binding, view)
-      case 'place': return { message: buildPlaceCard(view, candidateOf(view, binding.candidateId), origin), binding, waiting: false }
-      case 'clarify':
-        return { message: buildClarifyCard(view, candidateOf(view, binding.candidateId), origin, binding.pending), binding, waiting: false }
+      case 'place': case 'clarify': {
+        const candidate = view.memory.candidates.find(item => item.id === binding.candidateId)
+        // Merged into another card of the same place.
+        if (!candidate) return { message: buildMergedCard(view, origin), binding, waiting: false }
+        return { message: binding.kind === 'place' ? buildPlaceCard(view, candidate, origin) : buildClarifyCard(view, candidate, origin, binding.pending), binding, waiting: false }
+      }
       case 'summary':
         return { message: buildSummaryCard(view, summaryOf(view, binding.summaryId), origin, binding.decision ?? null), binding, waiting: false }
       case 'poll': {
@@ -533,7 +536,22 @@ export function createCardAdapter(options: CardAdapterOptions) {
         await repaint(actor, binding)
         return note(event, 'Nothing to add yet', 'Press Add place and search for the venue first.')
       }
-      await editMemory(actor, view, { kind: 'resolve', candidateId: candidate.id, placeId: binding.pending.placeId }, event.id)
+      const placeId = binding.pending.placeId
+      const after = await editMemory(actor, view, { kind: 'resolve', candidateId: candidate.id, placeId }, event.id)
+      // That place was already on the list: the two candidates became one. This card now shows the one that is left, and the other cards
+      // of that place are redrawn with the sources and votes that came over.
+      if (!after.memory.candidates.some(item => item.id === candidate.id)) {
+        const kept = after.memory.candidates.find(item => candidate.sourceIds.length && candidate.sourceIds.every(id => item.sourceIds.includes(id)))
+          ?? after.memory.candidates.find(item => item.place?.id === placeId)
+        if (kept) {
+          const next = await save({ kind: 'place', channelId: binding.channelId, messageId: binding.messageId, tripId: binding.tripId,
+            guildId: binding.guildId, actorId: binding.actorId, candidateId: kept.id })
+          for (const other of await store.byCandidate(binding.tripId, kept.id)) {
+            if (other.messageId !== binding.messageId) await refresh(actor, other).catch(() => undefined)
+          }
+          return repaint(actor, next).then(() => undefined)
+        }
+      }
       return repaint(actor, binding).then(() => undefined)
     }
     // The dialog submit: search, then show the result on the card, or let the member pick when several match.
