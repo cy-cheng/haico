@@ -42,6 +42,20 @@ export function selectSources(db: DatabaseSync, view: TripView, range: SummaryRa
   return chosen.slice(-maxMessages)
 }
 
+const reactionLabels = { heart: 'must go', check: 'want to', minus: 'no opinion', cross: 'skip' } as const
+
+// The places collected so far with who reacted how on each card, so the summary can use the votes. Bounded in size.
+export function placeReactions(view: TripView): string[] {
+  const name = (id: string) => view.members.find(member => member.id === id)?.name ?? id
+  return view.memory.candidates.filter(candidate => candidate.state !== 'excluded').slice(0, 60).map(candidate => {
+    const reactions = (Object.keys(reactionLabels) as (keyof typeof reactionLabels)[]).flatMap(value => {
+      const who = candidate.votes.filter(vote => vote.value === value).map(vote => name(vote.memberId))
+      return who.length ? [`${reactionLabels[value]}: ${who.join(', ')}`] : []
+    })
+    return `- ${candidate.label} (${reactions.length ? reactions.join('; ') : 'no reactions yet'})`
+  })
+}
+
 export function summarizeHandler(deps: { db: DatabaseSync; adapters: MemoryAdapters }): JobHandler<SummarizePayload> {
   const { db, adapters } = deps
   return {
@@ -65,8 +79,8 @@ export function summarizeHandler(deps: { db: DatabaseSync; adapters: MemoryAdapt
         'Messages, oldest first:',
         ...sources.map(source => `[${source.id}] ${name(source.authorId)} (${source.at}): ${source.text.slice(0, 800)}${transcripts.has(source.id) ? ' / audio: ' + transcripts.get(source.id)!.slice(0, 800) : ''}`),
         '',
-        'Places already collected (for context only; cite message IDs, not these): ' +
-          view.memory.candidates.filter(candidate => candidate.state !== 'excluded').map(candidate => candidate.label).join(', '),
+        'Places already collected, with how members reacted on their cards (for context only; cite message IDs, not these):',
+        ...placeReactions(view),
       ].join('\n')
       if (!adapters.model) throw new JobFailure('UNSUPPORTED_COMMAND', 'Summaries are not available on this server.')
       if (!ctx.isCurrent()) throw new JobCancelled()
