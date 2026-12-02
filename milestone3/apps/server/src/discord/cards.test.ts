@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { TripView } from '@waymark/contracts'
+import type { Source, TripView } from '@waymark/contracts'
 import { TripError } from '../review/service.js'
 import {
   buildClarifyCard, buildGenerateCard, buildNoTripCard, buildPlaceCard, buildPollCard, buildScopeCard, buildSummaryCard, buildVenueModal,
@@ -459,7 +459,7 @@ test('#12 lists Decided and Undecided with the covered range and time; the direc
     title: 'Discussion summary', color: orange,
     description: 'From Mia’s message · 23 msgs · 19:02–19:40\nSaved to trip memory · 2 new',
     fields: [
-      { name: 'Decided', value: '• Day 2 lunch at Tamsui Old Street' },
+      { name: 'Decided', value: `• Day 2 lunch at Tamsui Old Street ([Mia](https://discord.com/channels/${guildId}/${channelId}/600000000000000001))` },
       { name: 'Undecided', value: '• Afternoon: Dadaocheng or Fisherman\'s Wharf?' },
     ],
   }])
@@ -523,6 +523,45 @@ test('#12 Memory only keeps the summary, and shows the range across days and wit
   assert.equal(description(plain), 'All earlier messages · 23 msgs · 11-18 22:50–11-19 09:10\nSaved to trip memory · 0 new')
   assert.deepEqual(plain.embeds[0].fields, [{ name: 'Decided', value: 'Nothing decided yet.' }, { name: 'Undecided', value: 'Nothing left open.' }])
   assert.deepEqual(plain.components.map(row => row.components.length), [3])
+})
+
+test('the summary card shows each point with its sources, linked to the Discord messages', () => {
+  const view = demoView()
+  const link = (id: string) => `https://discord.com/channels/${guildId}/${channelId}/${id}`
+  view.memory.sources.push(
+    { id: '600000000000000002', authorId: 'ben', text: 'Meet at Ximen at 16:00 on Day 3?', at: '2026-11-18T11:20:00Z', url: link('600000000000000002'), origin: 'discord' },
+    { id: '600000000000000003', authorId: 'mia', text: 'Sounds good', at: '2026-11-18T11:21:00Z', url: link('600000000000000003'), origin: 'discord' },
+    { id: '600000000000000004', authorId: 'mia', text: 'Yes', at: '2026-11-18T11:22:00Z', url: link('600000000000000004'), origin: 'discord' },
+    { id: 'app1', authorId: 'alex', text: 'From the app', at: '2026-11-18T11:23:00Z', url: null, origin: 'app' },
+    { id: 'gone', authorId: 'alex', text: '', at: '2026-11-18T11:24:00Z', url: link('600000000000000009'), origin: 'discord', deleted: true },
+  )
+  view.memory.sources[0].url = link('600000000000000001')
+  const summary = { ...view.memory.summaries[0], notes: [
+    { id: 'a', state: 'undecided' as const, text: 'Ben suggested meeting at Ximen Station at 16:00 on Day 3. This is not confirmed yet.', sourceIds: ['600000000000000002'] },
+    { id: 'b', state: 'decided' as const, text: 'Day 2 lunch at Tamsui', sourceIds: ['m1', '600000000000000003', '600000000000000004', 'app1'] },
+    { id: 'c', state: 'decided' as const, text: 'Only a deleted source', sourceIds: ['gone'] },
+  ] }
+  const card = buildSummaryCard(view, summary, appOrigin)
+  const [decided, undecided] = card.embeds[0].fields!
+  assert.equal(undecided.value, `• Ben suggested meeting at Ximen Station at 16:00 on Day 3. This is not confirmed yet. ([Ben](${link('600000000000000002')}))`)
+  assert.deepEqual(decided.value.split('\n'), [
+    `• Day 2 lunch at Tamsui ([Mia](${link('600000000000000001')}), [Mia 2](${link('600000000000000003')}), [Mia 3](${link('600000000000000004')}) +1)`,
+    '• Only a deleted source',
+  ])
+  limits(card)
+})
+
+test('the summary card keeps its fields within 1024 characters and says how many notes are left in the app', () => {
+  const view = demoView()
+  const link = (id: string) => `https://discord.com/channels/${guildId}/${channelId}/${id}`
+  const ids = ['700000000000000001', '700000000000000002', '700000000000000003']
+  view.memory.sources.push(...ids.map((id): Source => ({ id, authorId: 'ben', text: 'x', at: '2026-11-18T11:20:00Z', url: link(id), origin: 'discord' })))
+  const notes = Array.from({ length: 8 }, (_, index) => ({ id: 'n' + index, state: 'decided' as const, text: '[*_~|]'.repeat(40) + index, sourceIds: ids }))
+  const card = buildSummaryCard(view, { ...view.memory.summaries[0], notes }, appOrigin)
+  const decided = card.embeds[0].fields![0].value
+  assert.ok(decided.length <= 1024, String(decided.length))
+  assert.match(decided, /\n\+\d+ more in the app$/)
+  limits(card)
 })
 
 test('#12 Generate plan requests one draft from the summary and posts #19 below it', async () => {

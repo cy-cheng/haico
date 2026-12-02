@@ -521,14 +521,36 @@ function covered(view: TripView, summary: SavedSummary): string {
 
 const maxNotes = 5
 
-function noteList(summary: SavedSummary, state: 'decided' | 'undecided'): string {
+const jumpLink = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/channels\/\d+\/\d+\/\d+$/
+const maxNoteSources = 3
+
+// Where a note came from, compactly: each source message as its author's name, linked to the message when Discord gave us its address.
+// A second message from one author is "Ben 2". `links` false gives plain names, the shorter form when the field is nearly full.
+function noteSources(view: TripView, sourceIds: Id[], links: boolean): string {
+  const known = sourceIds.flatMap(id => view.memory.sources.find(source => source.id === id && !source.deleted) ?? [])
+  if (!known.length) return ''
+  const seen = new Map<Id, number>()
+  const shown = known.slice(0, maxNoteSources).map(source => {
+    const count = (seen.get(source.authorId) ?? 0) + 1
+    seen.set(source.authorId, count)
+    const name = nameOf(view, source.authorId) + (count > 1 ? ` ${count}` : '')
+    return links && source.url && jumpLink.test(source.url) ? `[${name}](${source.url})` : name
+  })
+  return ` (${shown.join(', ')}${known.length > shown.length ? ` +${known.length - shown.length}` : ''})`
+}
+
+function noteList(view: TripView, summary: SavedSummary, state: 'decided' | 'undecided'): string {
   const notes = summary.notes.filter(note => note.state === state)
   if (!notes.length) return state === 'decided' ? 'Nothing decided yet.' : 'Nothing left open.'
   const shown: string[] = []
   let size = 0
+  const room = (index: number) => 1000 - (index + 1 < notes.length ? 30 : 0) // keep space for the "+N more in the app" line
   for (const note of notes.slice(0, maxNotes)) {
-    const line = `• ${withLinks(note.text, 160)}`
-    if (size + line.length + 1 > 900) break
+    // The longest form first: text and linked sources, then plain names, then shorter text.
+    const line = ([[160, true], [160, false], [80, false]] as const)
+      .map(([max, links]) => `• ${withLinks(note.text, max)}${noteSources(view, note.sourceIds, links)}`)
+      .find(form => size + form.length + 1 <= room(shown.length))
+    if (!line) break
     shown.push(line)
     size += line.length + 1
   }
@@ -553,7 +575,7 @@ export function buildSummaryCard(view: TripView, summary: SavedSummary, appOrigi
   return card({
     title: 'Discussion summary', color: decision === 'memory' ? colors.closed : decision === 'plan' ? colors.version : colors.pending,
     description: lines([`${rangeText(view, summary.range)} · ${covered(view, summary)}`, status]),
-    fields: [{ name: 'Decided', value: noteList(summary, 'decided') }, { name: 'Undecided', value: noteList(summary, 'undecided') }],
+    fields: [{ name: 'Decided', value: noteList(view, summary, 'decided') }, { name: 'Undecided', value: noteList(view, summary, 'undecided') }],
   }, rows([...actions, appButton(appOrigin, 'Open in app', tripId)]))
 }
 
