@@ -1,0 +1,15 @@
+// Scenario 1 steps 5-7 in the App: Manage -> Pause, Ben sends a message, Manage -> Resume (Alex's screen).
+import { launch, openApp, finish, control, sleep } from './lib.mjs'
+const browser = await launch()
+const { m, page } = await openApp(browser, 'alex', '01_app', 'Manage')
+await sleep(3000)
+await page.getByRole('button', { name: 'Pause' }).click(); m.mark('clicked Pause')
+await page.waitForSelector('text=Paused', { timeout: 10000 }); m.mark('shows Paused')
+await sleep(2500)
+m.mark('ben sends'); const r = await control('/say', { as: 'ben', text: 'This message should not be imported.' }); m.mark('ben sent ' + r.messageId)
+await sleep(3500)
+await page.getByRole('button', { name: /Resume/ }).click(); m.mark('clicked Resume')
+await page.waitForSelector('text=Collecting', { timeout: 10000 }); m.mark('shows Collecting')
+await sleep(3000)
+await finish(m, page, '01_app')
+await browser.close()

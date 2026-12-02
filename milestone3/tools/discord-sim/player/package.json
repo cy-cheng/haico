@@ -1,0 +1,15 @@
+{
+  "name": "waymark-discord-sim-player",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Headless player + recorder that turns a simulated chat transcript into an mp4",
+  "scripts": {
+    "sample": "cd ../../.. && node --import tsx tools/discord-sim/player/make-sample.ts",
+    "record": "node record.mjs",
+    "screenshots": "node record.mjs --screenshot"
+  },
+  "dependencies": {
+    "playwright": "^1.50.0"
+  }
+}

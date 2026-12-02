@@ -1,0 +1,16 @@
+// Scenario 1 step 8, App only: Map -> Chun Shui Tang (details, original message), Yong Kang (source), Trip memory (no step-6 message).
+import { launch, openApp, finish, sleep, settled } from './lib.mjs'
+const browser = await launch()
+const { m, page } = await openApp(browser, 'alex', '02_place', 'Map')
+await settled(page, 1500)
+await page.getByRole('button', { name: 'Open details for Chun Shui Tang Zhongzheng Branch' }).click(); m.mark('opened Chun Shui Tang (Correction block + start of original message)')
+await settled(page, 1800)
+await page.mouse.move(1060, 500); await page.mouse.wheel(0, 200); m.mark('scrolled to original message'); await sleep(2200)
+await page.getByRole('button', { name: 'Open details for Yongkang Beef Noodles' }).click(); m.mark('opened Yong Kang')
+await sleep(2000)
+await page.mouse.move(1060, 500); await page.mouse.wheel(0, 260); m.mark('scrolled to source'); await sleep(2500)
+await page.getByText('Manage', { exact: true }).first().click(); await sleep(1200)
+await page.getByText('Trip memory', { exact: true }).first().click(); m.mark('opened Trip memory'); await sleep(2500)
+await page.mouse.move(520, 500); await page.mouse.wheel(0, 500); m.mark('scrolled import log'); await settled(page, 3000)
+await finish(m, page, '02_place')
+await browser.close()

@@ -1,0 +1,1808 @@
+{
+  "meta": {
+    "trip": {
+      "id": "taipei",
+      "name": "New Taipei in November",
+      "timezone": "Asia/Taipei",
+      "firstDate": "2026-11-20",
+      "lastDate": "2026-11-22"
+    },
+    "channel": {
+      "id": "700000000000000001",
+      "name": "taipei-nov-trip"
+    },
+    "guild": {
+      "id": "800000000000000001",
+      "name": "Taipei Trip Crew"
+    },
+    "bot": {
+      "id": "900000000000000099",
+      "name": "Waymark"
+    },
+    "members": [
+      {
+        "id": "910000000000000002",
+        "key": "alex",
+        "name": "Alex",
+        "role": "organizer"
+      },
+      {
+        "id": "910000000000000001",
+        "key": "mia",
+        "name": "Mia",
+        "role": "member"
+      },
+      {
+        "id": "910000000000000003",
+        "key": "ben",
+        "name": "Ben",
+        "role": "member"
+      },
+      {
+        "id": "910000000000000004",
+        "key": "yuki",
+        "name": "Yuki",
+        "role": "member"
+      }
+    ],
+    "startedAt": "2026-11-18T11:00:00.000Z",
+    "providers": {
+      "model": "anthropic/claude-sonnet-4.5 (sample)",
+      "planning": "openrouter",
+      "places": "google-places",
+      "routes": "google-routes"
+    }
+  },
+  "events": [
+    {
+      "t": 1500,
+      "type": "message",
+      "id": "1572567049568256001",
+      "authorId": "910000000000000001",
+      "content": "<@900000000000000099> 幫我們排新北三天兩夜的行程好嗎？ We have a few ideas already.",
+      "replyTo": null,
+      "attachments": []
+    },
+    {
+      "t": 3200,
+      "type": "bot_post",
+      "id": "1572567056698572802",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Which messages should I read?",
+            "color": 5793266
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 1,
+                "label": "Include earlier messages · 23 messages",
+                "custom_id": "wm:scope:history:taipei:1572567049568256001"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "From now on · new only",
+                "custom_id": "wm:scope:now:taipei:1572567049568256001"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Maybe later",
+                "custom_id": "wm:scope:later:taipei:1572567049568256001"
+              }
+            ]
+          }
+        ]
+      },
+      "replyTo": "1572567049568256001"
+    },
+    {
+      "t": 9000,
+      "type": "click",
+      "userId": "910000000000000001",
+      "messageId": "1572567056698572802",
+      "customId": "wm:scope:now:taipei:1572567049568256001",
+      "label": "From now on · new only"
+    },
+    {
+      "t": 9600,
+      "type": "bot_edit",
+      "id": "1572567056698572802",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "✓ From now on",
+            "color": 2392134,
+            "fields": [
+              {
+                "name": "Read",
+                "value": "New messages only",
+                "inline": true
+              },
+              {
+                "name": "Scope",
+                "value": "from 19:00",
+                "inline": true
+              },
+              {
+                "name": "Other channels",
+                "value": "Don’t read",
+                "inline": true
+              }
+            ]
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Change scope",
+                "custom_id": "wm:scope:change:taipei:1572567049568256001"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 16000,
+      "type": "message",
+      "id": "1572567110385664003",
+      "authorId": "910000000000000001",
+      "content": "Day 2 午餐想吃這個！ https://www.instagram.com/reel/C9x2kQ 淡水老街的鐵蛋和魚丸湯",
+      "replyTo": null,
+      "attachments": []
+    },
+    {
+      "t": 21000,
+      "type": "bot_post",
+      "id": "1572567131357184004",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Tamsui Old Street",
+            "color": 14964541,
+            "description": "@taipei.eats · Instagram Reel · Shared by Mia\n`Food` `District` `New Taipei`\nA narrow lane packed with iron eggs and fish ball soup, steps from the river.\n**Address** Zhongzheng Rd, Tamsui District",
+            "fields": [
+              {
+                "name": "Original post",
+                "value": "Day 2 午餐想吃這個！ <https://www.instagram.com/reel/C9x2kQ> 淡水老街的鐵蛋和魚丸湯"
+              },
+              {
+                "name": "Reactions",
+                "value": "❤️ Must go · Mia\n✅ Want to · 0\n➖ No opinion · 0\n❌ Skip · 0"
+              }
+            ],
+            "thumbnail": {
+              "url": "assets/tamsui.svg"
+            },
+            "footer": {
+              "text": "Photo: Google Maps"
+            }
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Google Maps",
+                "url": "https://www.google.com/maps/search/?api=1&query=25.1689%2C121.4441"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Original post",
+                "url": "https://discord.com/channels/800000000000000001/700000000000000001/1572567110385664003"
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "1",
+                "custom_id": "wm:place:heart:taipei:tamsui",
+                "emoji": {
+                  "name": "❤️"
+                }
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "0",
+                "custom_id": "wm:place:check:taipei:tamsui",
+                "emoji": {
+                  "name": "✅"
+                }
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "0",
+                "custom_id": "wm:place:minus:taipei:tamsui",
+                "emoji": {
+                  "name": "➖"
+                }
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "0",
+                "custom_id": "wm:place:cross:taipei:tamsui",
+                "emoji": {
+                  "name": "❌"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "replyTo": "1572567110385664003"
+    },
+    {
+      "t": 27000,
+      "type": "message",
+      "id": "1572567156523008005",
+      "authorId": "910000000000000003",
+      "content": "這家河邊咖啡廳看起來很讚，先存起來 This riverside cafe looks lovely, saving it! https://maps.app.goo.gl/riverside",
+      "replyTo": null,
+      "attachments": []
+    },
+    {
+      "t": 31000,
+      "type": "bot_post",
+      "id": "1572567173300224006",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Danshui Riverside Café",
+            "color": 14964541,
+            "description": "Shared by Ben\n`Café` `Waterfront` `New Taipei`\nWindow seats over the Tamsui river mouth. Good at sunset.\n**Address** No. 12 Gongming St, Tamsui",
+            "fields": [
+              {
+                "name": "Original post",
+                "value": "This riverside cafe looks lovely, saving it\\! <https://maps.app.goo.gl/riverside>"
+              },
+              {
+                "name": "Reactions",
+                "value": "❤️ Must go · 0\n✅ Want to · Ben\n➖ No opinion · 0\n❌ Skip · 0"
+              }
+            ],
+            "thumbnail": {
+              "url": "https://lh3.googleusercontent.com/place-photos/riverside-cafe-unavailable=w640"
+            },
+            "footer": {
+              "text": "Photo: Google Maps"
+            }
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Google Maps",
+                "url": "https://www.google.com/maps/search/?api=1&query=25.167%2C121.4425"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Original post",
+                "url": "https://discord.com/channels/800000000000000001/700000000000000001/1572567156523008005"
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "0",
+                "custom_id": "wm:place:heart:taipei:riverside",
+                "emoji": {
+                  "name": "❤️"
+                }
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "1",
+                "custom_id": "wm:place:check:taipei:riverside",
+                "emoji": {
+                  "name": "✅"
+                }
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "0",
+                "custom_id": "wm:place:minus:taipei:riverside",
+                "emoji": {
+                  "name": "➖"
+                }
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "0",
+                "custom_id": "wm:place:cross:taipei:riverside",
+                "emoji": {
+                  "name": "❌"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "replyTo": "1572567156523008005"
+    },
+    {
+      "t": 38000,
+      "type": "click",
+      "userId": "910000000000000002",
+      "messageId": "1572567131357184004",
+      "customId": "wm:place:heart:taipei:tamsui",
+      "label": "1"
+    },
+    {
+      "t": 38600,
+      "type": "bot_edit",
+      "id": "1572567131357184004",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Tamsui Old Street",
+            "color": 14964541,
+            "description": "@taipei.eats · Instagram Reel · Shared by Mia\n`Food` `District` `New Taipei`\nA narrow lane packed with iron eggs and fish ball soup, steps from the river.\n**Address** Zhongzheng Rd, Tamsui District",
+            "fields": [
+              {
+                "name": "Original post",
+                "value": "Day 2 午餐想吃這個！ <https://www.instagram.com/reel/C9x2kQ> 淡水老街的鐵蛋和魚丸湯"
+              },
+              {
+                "name": "Reactions",
+                "value": "❤️ Must go · Mia, Alex\n✅ Want to · 0\n➖ No opinion · 0\n❌ Skip · 0"
+              }
+            ],
+            "thumbnail": {
+              "url": "assets/tamsui.svg"
+            },
+            "footer": {
+              "text": "Photo: Google Maps"
+            }
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Google Maps",
+                "url": "https://www.google.com/maps/search/?api=1&query=25.1689%2C121.4441"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Original post",
+                "url": "https://discord.com/channels/800000000000000001/700000000000000001/1572567110385664003"
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "2",
+                "custom_id": "wm:place:heart:taipei:tamsui",
+                "emoji": {
+                  "name": "❤️"
+                }
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "0",
+                "custom_id": "wm:place:check:taipei:tamsui",
+                "emoji": {
+                  "name": "✅"
+                }
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "0",
+                "custom_id": "wm:place:minus:taipei:tamsui",
+                "emoji": {
+                  "name": "➖"
+                }
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "0",
+                "custom_id": "wm:place:cross:taipei:tamsui",
+                "emoji": {
+                  "name": "❌"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 45000,
+      "type": "message",
+      "id": "1572567232020480007",
+      "authorId": "910000000000000004",
+      "content": "晚上想去上次那間河邊的咖啡廳，台北101附近的星巴克也行 😄 https://www.threads.net/@nightwalker/post/abc",
+      "replyTo": null,
+      "attachments": []
+    },
+    {
+      "t": 49000,
+      "type": "bot_post",
+      "id": "1572567248797696008",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Needs details",
+            "color": 15774258,
+            "description": "Yuki · Threads · <t:1794999645:R>\n\n**河邊的咖啡廳**\nCould be: Starbucks Taipei 101 · Starbucks Riverside",
+            "fields": [
+              {
+                "name": "Source",
+                "value": "晚上想去上次那間河邊的咖啡廳，台北101附近的星巴克也行 😄"
+              }
+            ]
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 1,
+                "label": "Add place",
+                "custom_id": "wm:clarify:add:taipei:vague"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Not this time",
+                "custom_id": "wm:clarify:skip:taipei:vague"
+              }
+            ]
+          }
+        ]
+      },
+      "replyTo": "1572567232020480007"
+    },
+    {
+      "t": 56000,
+      "type": "click",
+      "userId": "910000000000000004",
+      "messageId": "1572567248797696008",
+      "customId": "wm:clarify:add:taipei:vague",
+      "label": "Add place"
+    },
+    {
+      "t": 56400,
+      "type": "modal_open",
+      "userId": "910000000000000004",
+      "messageId": "1572567248797696008",
+      "modal": {
+        "custom_id": "wm:clarify:find:taipei:vague",
+        "title": "Add place",
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 4,
+                "custom_id": "query",
+                "label": "Place, or which one (e.g. near a landmark)",
+                "style": 1,
+                "required": true,
+                "min_length": 2,
+                "max_length": 100,
+                "placeholder": "台北101附近的星巴克 · Starbucks near Taipei 101",
+                "value": "Starbucks Taipei 101"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 63000,
+      "type": "modal_submit",
+      "userId": "910000000000000004",
+      "messageId": "1572567248797696008",
+      "customId": "wm:clarify:find:taipei:vague",
+      "fields": {
+        "query": "淡水河岸咖啡"
+      }
+    },
+    {
+      "t": 64000,
+      "type": "ephemeral",
+      "id": "1572567311712256009",
+      "userId": "910000000000000004",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Pick the place",
+            "description": "Results for “淡水河岸咖啡”\n1. **Danshui Riverside Café** · No. 12 Gongming St, Tamsui\n2. **Dadaocheng Riverside Park** · Dadaocheng Wharf"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "1. Danshui Riverside Café",
+                "custom_id": "wm:clarify:pick:taipei:0"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "2. Dadaocheng Riverside Park",
+                "custom_id": "wm:clarify:pick:taipei:1"
+              }
+            ]
+          }
+        ],
+        "flags": 64
+      },
+      "inReplyToClick": "1572567248797696008"
+    },
+    {
+      "t": 70000,
+      "type": "click",
+      "userId": "910000000000000004",
+      "messageId": "1572567311712256009",
+      "customId": "wm:clarify:pick:taipei:0",
+      "label": "1. Danshui Riverside Café"
+    },
+    {
+      "t": 70800,
+      "type": "bot_edit",
+      "id": "1572567248797696008",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "✓ Clarified",
+            "color": 2392134,
+            "description": "**河邊的咖啡廳**\nDanshui Riverside Café · Tamsui · added by Yuki",
+            "fields": [
+              {
+                "name": "Source",
+                "value": "晚上想去上次那間河邊的咖啡廳，台北101附近的星巴克也行 😄"
+              }
+            ]
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 1,
+                "label": "Add to shortlist",
+                "custom_id": "wm:clarify:accept:taipei:vague"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Not this time",
+                "custom_id": "wm:clarify:skip:taipei:vague"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 76000,
+      "type": "click",
+      "userId": "910000000000000004",
+      "messageId": "1572567248797696008",
+      "customId": "wm:clarify:accept:taipei:vague",
+      "label": "Add to shortlist"
+    },
+    {
+      "t": 76700,
+      "type": "bot_edit",
+      "id": "1572567248797696008",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "✓ 河邊的咖啡廳 · added to shortlist",
+            "color": 2392134,
+            "description": "@nightwalker · Threads · Shared by Yuki"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 84000,
+      "type": "message",
+      "id": "1572567395598336010",
+      "authorId": "910000000000000002",
+      "content": "<@900000000000000099> 可以整理一下我們剛剛討論的嗎？ Summarize what we've decided so far.",
+      "replyTo": "1572567110385664003",
+      "attachments": []
+    },
+    {
+      "t": 86000,
+      "type": "bot_post",
+      "id": "1572567403986944011",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Summarize messages",
+            "color": 5793266,
+            "description": "Which messages should Waymark sum up?\n\n**From reply** · Start at the message you replied to.\n**Since last summary** · No summary yet, so everything Waymark may read.\n**All earlier** · Everything before it that Waymark may read.\n\n*Only messages collected since Waymark started.*"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "From reply",
+                "custom_id": "wm:scope:reply:taipei:1572567110385664003"
+              },
+              {
+                "type": 2,
+                "style": 1,
+                "label": "Since last summary",
+                "custom_id": "wm:scope:here:taipei:1572567395598336010"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "All earlier",
+                "custom_id": "wm:scope:all:taipei:1572567395598336010"
+              }
+            ]
+          }
+        ]
+      },
+      "replyTo": "1572567395598336010"
+    },
+    {
+      "t": 93000,
+      "type": "click",
+      "userId": "910000000000000002",
+      "messageId": "1572567403986944011",
+      "customId": "wm:scope:here:taipei:1572567395598336010",
+      "label": "Since last summary"
+    },
+    {
+      "t": 93500,
+      "type": "bot_edit",
+      "id": "1572567403986944011",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Summarizing · Since last summary",
+            "color": 15704362,
+            "description": "Requested by Alex. The summary appears below when it is ready."
+          }
+        ],
+        "components": []
+      }
+    },
+    {
+      "t": 93600,
+      "type": "job",
+      "jobId": "job-sum",
+      "kind": "summarize",
+      "state": "queued"
+    },
+    {
+      "t": 94200,
+      "type": "job",
+      "jobId": "job-sum",
+      "kind": "summarize",
+      "state": "running"
+    },
+    {
+      "t": 112000,
+      "type": "job",
+      "jobId": "job-sum",
+      "kind": "summarize",
+      "state": "done"
+    },
+    {
+      "t": 112500,
+      "type": "bot_edit",
+      "id": "1572567403986944011",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "✓ Summarized · Since last summary",
+            "color": 5132376,
+            "description": "The summary is below. Mention Waymark again for another one."
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 114000,
+      "type": "bot_post",
+      "id": "1572567521427456012",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Discussion summary",
+            "color": 15704362,
+            "description": "All earlier messages · 14 msgs · 19:00–19:01\nSaved to trip memory · 4 new",
+            "fields": [
+              {
+                "name": "Decided",
+                "value": "• Day 2 lunch at Tamsui Old Street\n• Evening at the Tamsui riverside café, window seats if possible"
+              },
+              {
+                "name": "Undecided",
+                "value": "• Day 3 afternoon: Dadaocheng stroll or Fisherman's Wharf?\n• Who is bringing the portable charger for the long train rides? <https://example.com/charger>"
+              }
+            ]
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 1,
+                "label": "Generate plan",
+                "custom_id": "wm:summary:plan:taipei:s1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Memory only",
+                "custom_id": "wm:summary:memory:taipei:s1"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei"
+              }
+            ]
+          }
+        ]
+      },
+      "replyTo": "1572567395598336010"
+    },
+    {
+      "t": 114800,
+      "type": "bot_post",
+      "id": "1572567524782899213",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Day 3 afternoon",
+            "color": 3826390
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "A Stroll in Dadaocheng · 0 votes",
+                "custom_id": "wm:poll:vote:taipei:dadaocheng"
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "B Fisherman's Wharf at sunset · 0 votes",
+                "custom_id": "wm:poll:vote:taipei:wharf"
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "C Beitou hot springs · 0 votes",
+                "custom_id": "wm:poll:vote:taipei:beitou"
+              }
+            ]
+          }
+        ]
+      },
+      "replyTo": null
+    },
+    {
+      "t": 121000,
+      "type": "click",
+      "userId": "910000000000000003",
+      "messageId": "1572567524782899213",
+      "customId": "wm:poll:vote:taipei:dadaocheng",
+      "label": "A Stroll in Dadaocheng · 0 votes"
+    },
+    {
+      "t": 121700,
+      "type": "bot_edit",
+      "id": "1572567524782899213",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Day 3 afternoon",
+            "color": 3826390
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "A Stroll in Dadaocheng · 1 vote",
+                "custom_id": "wm:poll:vote:taipei:dadaocheng"
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "B Fisherman's Wharf at sunset · 0 votes",
+                "custom_id": "wm:poll:vote:taipei:wharf"
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "C Beitou hot springs · 0 votes",
+                "custom_id": "wm:poll:vote:taipei:beitou"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 125000,
+      "type": "click",
+      "userId": "910000000000000001",
+      "messageId": "1572567524782899213",
+      "customId": "wm:poll:vote:taipei:beitou",
+      "label": "C Beitou hot springs · 0 votes"
+    },
+    {
+      "t": 125700,
+      "type": "bot_edit",
+      "id": "1572567524782899213",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Day 3 afternoon",
+            "color": 3826390
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "A Stroll in Dadaocheng · 1 vote",
+                "custom_id": "wm:poll:vote:taipei:dadaocheng"
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "B Fisherman's Wharf at sunset · 0 votes",
+                "custom_id": "wm:poll:vote:taipei:wharf"
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "C Beitou hot springs · 1 vote",
+                "custom_id": "wm:poll:vote:taipei:beitou"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 131000,
+      "type": "message",
+      "id": "1572567592730624014",
+      "authorId": "910000000000000002",
+      "content": "好，那就先排一版出來看看！",
+      "replyTo": null,
+      "attachments": []
+    },
+    {
+      "t": 136000,
+      "type": "click",
+      "userId": "910000000000000002",
+      "messageId": "1572567521427456012",
+      "customId": "wm:summary:plan:taipei:s1",
+      "label": "Generate plan"
+    },
+    {
+      "t": 136600,
+      "type": "bot_edit",
+      "id": "1572567521427456012",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Discussion summary",
+            "color": 5793266,
+            "description": "All earlier messages · 14 msgs · 19:00–19:01\nSaved to trip memory · plan requested",
+            "fields": [
+              {
+                "name": "Decided",
+                "value": "• Day 2 lunch at Tamsui Old Street\n• Evening at the Tamsui riverside café, window seats if possible"
+              },
+              {
+                "name": "Undecided",
+                "value": "• Day 3 afternoon: Dadaocheng stroll or Fisherman's Wharf?\n• Who is bringing the portable charger for the long train rides? <https://example.com/charger>"
+              }
+            ]
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 137500,
+      "type": "bot_post",
+      "id": "1572567619993600015",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Working",
+            "color": 15704362,
+            "description": "Requested by Alex\n\n● Read 14 messages\n○ Match 3 places\n○ Build 3-day plan\n○ Check hours & travel time"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei"
+              }
+            ]
+          }
+        ]
+      },
+      "replyTo": "1572567521427456012"
+    },
+    {
+      "t": 137600,
+      "type": "job",
+      "jobId": "job-plan",
+      "kind": "plan",
+      "state": "queued"
+    },
+    {
+      "t": 138200,
+      "type": "job",
+      "jobId": "job-plan",
+      "kind": "plan",
+      "state": "running"
+    },
+    {
+      "t": 150000,
+      "type": "bot_edit",
+      "id": "1572567619993600015",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Working",
+            "color": 15704362,
+            "description": "Requested by Alex\n\n✓ Read 14 messages\n✓ Match 3 places\n● Build 3-day plan\n○ Check hours & travel time"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 171000,
+      "type": "job",
+      "jobId": "job-plan",
+      "kind": "plan",
+      "state": "done"
+    },
+    {
+      "t": 171400,
+      "type": "bot_edit",
+      "id": "1572567619993600015",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Draft itinerary",
+            "color": 15704362,
+            "description": "2 days · 11/20 – 11/21 · 3 places\n\n`DAY 1` New Taipei · Tamsui Old Street, Danshui Riverside Café · 2\n`DAY 2` New Taipei · 河邊的咖啡廳 · 1",
+            "footer": {
+              "text": "Review the proposal card, then Apply or Keep original."
+            }
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Review proposal",
+                "url": "https://discord.com/channels/800000000000000001/700000000000000001/1572567763858227216"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei/proposals/p1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Edit",
+                "custom_id": "wm:generate:edit:taipei:p1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 171800,
+      "type": "bot_post",
+      "id": "1572567763858227216",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Change proposal · Day 1 and Day 2",
+            "color": 15704362,
+            "fields": [
+              {
+                "name": "Source",
+                "value": "Mia · Day 2 午餐想吃這個！ <https://www.instagram.com/reel/C9x2kQ> 淡水老街的鐵蛋和魚丸湯\nBen · This riverside cafe looks lovely, saving it\\! <https://maps.app.goo.gl/riverside>"
+              }
+            ],
+            "footer": {
+              "text": "Based on v0 · memory revision 6"
+            },
+            "description": "`~` Day 1 · Start **09:00**\n`+` Day 1 · Tamsui Old Street **12:00–13:30**\n`+` Day 1 · Danshui Riverside Café **17:30–19:00**\n`~` Day 2 · Start **09:00**\n`+` Day 2 · 河邊的咖啡廳 **15:00–16:30**"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 3,
+                "label": "Apply",
+                "custom_id": "wm:review:apply:taipei:p1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Keep original",
+                "custom_id": "wm:review:reject:taipei:p1"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei/proposals/p1"
+              }
+            ]
+          }
+        ]
+      },
+      "replyTo": null
+    },
+    {
+      "t": 180000,
+      "type": "click",
+      "userId": "910000000000000001",
+      "messageId": "1572567619993600015",
+      "customId": "wm:generate:edit:taipei:p1",
+      "label": "Edit"
+    },
+    {
+      "t": 180400,
+      "type": "modal_open",
+      "userId": "910000000000000001",
+      "messageId": "1572567619993600015",
+      "modal": {
+        "custom_id": "wm:generate:revise:taipei:p1",
+        "title": "Edit plan",
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 4,
+                "custom_id": "instruction",
+                "label": "What should change?",
+                "style": 2,
+                "required": true,
+                "min_length": 3,
+                "max_length": 1000,
+                "placeholder": "Start Day 3 at 11:00 and skip Chiang Kai-shek Memorial Hall"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 190000,
+      "type": "modal_submit",
+      "userId": "910000000000000001",
+      "messageId": "1572567619993600015",
+      "customId": "wm:generate:revise:taipei:p1",
+      "fields": {
+        "instruction": "Start Day 2 at 11:00, move the riverside café to Day 2 sunset, and skip Dadaocheng."
+      }
+    },
+    {
+      "t": 190500,
+      "type": "job",
+      "jobId": "job-rev",
+      "kind": "plan",
+      "state": "queued"
+    },
+    {
+      "t": 191000,
+      "type": "job",
+      "jobId": "job-rev",
+      "kind": "plan",
+      "state": "running"
+    },
+    {
+      "t": 209000,
+      "type": "job",
+      "jobId": "job-rev",
+      "kind": "plan",
+      "state": "done"
+    },
+    {
+      "t": 209400,
+      "type": "bot_edit",
+      "id": "1572567763858227216",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Change proposal · Day 1 and Day 2",
+            "color": 5132376,
+            "fields": [
+              {
+                "name": "Source",
+                "value": "Mia · Day 2 午餐想吃這個！ <https://www.instagram.com/reel/C9x2kQ> 淡水老街的鐵蛋和魚丸湯\nBen · This riverside cafe looks lovely, saving it\\! <https://maps.app.goo.gl/riverside>"
+              }
+            ],
+            "footer": {
+              "text": "Based on v0 · memory revision 6"
+            },
+            "description": "**Out of date.** The trip changed after this proposal. Open the app for the current version.\n\n`~` Day 1 · Start **09:00**\n`+` Day 1 · Tamsui Old Street **12:00–13:30**\n`+` Day 1 · Danshui Riverside Café **17:30–19:00**\n`~` Day 2 · Start **09:00**\n`+` Day 2 · 河邊的咖啡廳 **15:00–16:30**"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei/proposals/p1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 209800,
+      "type": "bot_edit",
+      "id": "1572567619993600015",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Draft itinerary",
+            "color": 15704362,
+            "description": "2 days · 11/20 – 11/21 · 3 places\n\n`DAY 1` New Taipei · Tamsui Old Street · 1\n`DAY 2` New Taipei · Danshui Riverside Café, 河邊的咖啡廳 · 2",
+            "footer": {
+              "text": "Review the proposal card, then Apply or Keep original."
+            }
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Review proposal",
+                "url": "https://discord.com/channels/800000000000000001/700000000000000001/1572567925758361617"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei/proposals/p2"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Edit",
+                "custom_id": "wm:generate:edit:taipei:p2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 210400,
+      "type": "bot_post",
+      "id": "1572567925758361617",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Change proposal · Day 1 and Day 2",
+            "color": 15704362,
+            "fields": [
+              {
+                "name": "Source",
+                "value": "Mia · Day 2 午餐想吃這個！ <https://www.instagram.com/reel/C9x2kQ> 淡水老街的鐵蛋和魚丸湯\nBen · This riverside cafe looks lovely, saving it\\! <https://maps.app.goo.gl/riverside>"
+              }
+            ],
+            "footer": {
+              "text": "Based on v0 · memory revision 6"
+            },
+            "description": "`~` Day 1 · Start **09:00**\n`+` Day 1 · Tamsui Old Street **12:00–13:30**\n`~` Day 2 · Start **11:00**\n`+` Day 2 · Danshui Riverside Café **16:30–18:00**\n`+` Day 2 · 河邊的咖啡廳 **18:30–20:00**\n\n**Note** About 45 minutes between Tamsui and the café; leave early."
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 3,
+                "label": "Apply",
+                "custom_id": "wm:review:apply:taipei:p2"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Keep original",
+                "custom_id": "wm:review:reject:taipei:p2"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei/proposals/p2"
+              }
+            ]
+          }
+        ]
+      },
+      "replyTo": null
+    },
+    {
+      "t": 222000,
+      "type": "click",
+      "userId": "910000000000000002",
+      "messageId": "1572567925758361617",
+      "customId": "wm:review:apply:taipei:p2",
+      "label": "Apply"
+    },
+    {
+      "t": 222800,
+      "type": "bot_edit",
+      "id": "1572567925758361617",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "✓ Applied · Itinerary v1",
+            "color": 2392134,
+            "fields": [
+              {
+                "name": "Source",
+                "value": "Mia · Day 2 午餐想吃這個！ <https://www.instagram.com/reel/C9x2kQ> 淡水老街的鐵蛋和魚丸湯\nBen · This riverside cafe looks lovely, saving it\\! <https://maps.app.goo.gl/riverside>"
+              }
+            ],
+            "footer": {
+              "text": "Based on v0 · memory revision 6"
+            },
+            "description": "`~` Day 1 **09:00**\n`+` Day 1 · Tamsui Old Street **12:00–13:30**\n`~` Day 2 **11:00**\n`+` Day 2 · Danshui Riverside Café **16:30–18:00**\n`+` Day 2 · 河邊的咖啡廳 **18:30–20:00**"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 1,
+                "label": "Confirm version",
+                "custom_id": "wm:review:version:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 229000,
+      "type": "click",
+      "userId": "910000000000000002",
+      "messageId": "1572567925758361617",
+      "customId": "wm:review:version:taipei:1",
+      "label": "Confirm version"
+    },
+    {
+      "t": 229800,
+      "type": "bot_post",
+      "id": "1572568007127859218",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Itinerary v1",
+            "color": 5793266,
+            "description": "Day 1 starts 09:00 · Tamsui Old Street added to Day 1 · Day 2 starts 11:00 · +2 more\n\n○ Alex ○ Mia ○ Ben ○ Yuki\n`0 / 4`"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 3,
+                "label": "Confirm",
+                "custom_id": "wm:review:confirm:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Unconfirm",
+                "custom_id": "wm:review:unconfirm:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Save & finish",
+                "custom_id": "wm:review:finish:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei"
+              }
+            ]
+          }
+        ]
+      },
+      "replyTo": "1572567925758361617"
+    },
+    {
+      "t": 236000,
+      "type": "click",
+      "userId": "910000000000000001",
+      "messageId": "1572568007127859218",
+      "customId": "wm:review:confirm:taipei:1",
+      "label": "Confirm"
+    },
+    {
+      "t": 236700,
+      "type": "bot_edit",
+      "id": "1572568007127859218",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Itinerary v1",
+            "color": 5793266,
+            "description": "Day 1 starts 09:00 · Tamsui Old Street added to Day 1 · Day 2 starts 11:00 · +2 more\n\n○ Alex ✓ Mia ○ Ben ○ Yuki\n`1 / 4`"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 3,
+                "label": "Confirm",
+                "custom_id": "wm:review:confirm:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Unconfirm",
+                "custom_id": "wm:review:unconfirm:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Save & finish",
+                "custom_id": "wm:review:finish:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 241000,
+      "type": "click",
+      "userId": "910000000000000003",
+      "messageId": "1572568007127859218",
+      "customId": "wm:review:confirm:taipei:1",
+      "label": "Confirm"
+    },
+    {
+      "t": 241700,
+      "type": "bot_edit",
+      "id": "1572568007127859218",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Itinerary v1",
+            "color": 5793266,
+            "description": "Day 1 starts 09:00 · Tamsui Old Street added to Day 1 · Day 2 starts 11:00 · +2 more\n\n○ Alex ✓ Mia ✓ Ben ○ Yuki\n`2 / 4`"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 3,
+                "label": "Confirm",
+                "custom_id": "wm:review:confirm:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Unconfirm",
+                "custom_id": "wm:review:unconfirm:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Save & finish",
+                "custom_id": "wm:review:finish:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 248000,
+      "type": "click",
+      "userId": "910000000000000002",
+      "messageId": "1572568007127859218",
+      "customId": "wm:review:finish:taipei:1",
+      "label": "Save & finish"
+    },
+    {
+      "t": 248800,
+      "type": "ephemeral",
+      "id": "1572568086819635219",
+      "userId": "910000000000000002",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Save & finish?",
+            "description": "Version v1 is kept. New messages are no longer collected.\n\n• Itinerary v1 · 2 days · 3 stops\n• Confirmed `2 / 4` · Mia, Ben\n• Trip memory · 3 places · 3 sources"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Cancel",
+                "custom_id": "wm:review:cancel:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 4,
+                "label": "Save & finish",
+                "custom_id": "wm:review:save:taipei:1"
+              }
+            ]
+          }
+        ],
+        "flags": 64
+      },
+      "inReplyToClick": "1572568007127859218"
+    },
+    {
+      "t": 255000,
+      "type": "click",
+      "userId": "910000000000000002",
+      "messageId": "1572568086819635219",
+      "customId": "wm:review:save:taipei:1",
+      "label": "Save & finish"
+    },
+    {
+      "t": 255700,
+      "type": "bot_edit",
+      "id": "1572568086819635219",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Saved · collection paused",
+            "color": 5132376,
+            "description": "Itinerary v1 · `2 / 4` confirmed"
+          }
+        ],
+        "components": []
+      }
+    },
+    {
+      "t": 255900,
+      "type": "bot_edit",
+      "id": "1572568007127859218",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Saved · collection paused",
+            "color": 5132376,
+            "description": "Itinerary v1 · `2 / 4` confirmed\n\n○ Alex ✓ Mia ✓ Ben ○ Yuki"
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Open in app",
+                "url": "https://waymark.example.test/trips/taipei"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Download .ics",
+                "custom_id": "wm:review:download:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 3,
+                "label": "Confirm",
+                "custom_id": "wm:review:confirm:taipei:1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Unconfirm",
+                "custom_id": "wm:review:unconfirm:taipei:1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "t": 262000,
+      "type": "click",
+      "userId": "910000000000000001",
+      "messageId": "1572568007127859218",
+      "customId": "wm:review:download:taipei:1",
+      "label": "Download .ics"
+    },
+    {
+      "t": 262800,
+      "type": "ephemeral",
+      "id": "1572568145539891220",
+      "userId": "910000000000000001",
+      "body": {
+        "content": "",
+        "embeds": [
+          {
+            "title": "Itinerary v1 · calendar file",
+            "description": "This link is only for you and works for about 1 minute. Press Download .ics again for a new one."
+          }
+        ],
+        "components": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 5,
+                "label": "Download .ics",
+                "url": "https://waymark.example.test/api/v1/trips/taipei/versions/1.ics?sig=demo"
+              }
+            ]
+          }
+        ],
+        "flags": 64
+      },
+      "inReplyToClick": "1572568007127859218"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>Waymark simulated chat</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="banner"><span class="dot"></span><span id="banner-text">Simulated chat channel · real Waymark server, OpenRouter models and Google Maps APIs</span></div>
+<div id="app">
+  <nav id="rail"><div class="rail-icon" id="guild-icon">W</div><div class="rail-sep"></div><div class="rail-icon small">+</div></nav>
+  <aside id="sidebar">
+    <header id="guild-name">Server</header>
+    <div class="cat">TEXT CHANNELS</div>
+    <div class="chan"><span class="hash">#</span> general</div>
+    <div class="chan active"><span class="hash">#</span> <span id="chan-name">channel</span></div>
+    <div class="chan"><span class="hash">#</span> photos</div>
+    <div class="cat">VOICE CHANNELS</div>
+    <div class="chan"><span class="hash">&#9835;</span> lounge</div>
+    <div id="me"><div class="avatar sm" id="me-av">W</div><div><div class="me-name">Waymark demo</div><div class="me-sub">watching</div></div></div>
+  </aside>
+  <main id="main">
+    <header id="chan-head"><span class="hash">#</span><b id="chan-title">channel</b><span class="sep"></span><span id="chan-topic"></span></header>
+    <div id="list"><div id="msgs"></div></div>
+    <div id="toasts"></div>
+    <div id="bottom">
+      <div id="typing"><span class="dots"><i></i><i></i><i></i></span><span id="typing-text"></span></div>
+      <div id="composer"><span id="composer-who"></span><span id="composer-text" class="ph"></span></div>
+    </div>
+  </main>
+  <aside id="members"></aside>
+</div>
+<div id="modal-root"></div>
+<div id="cursor"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M3 2l7.5 19 2.6-7.9L21 10.5z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
+<script src="app.js"></script>
+</body>
+</html>
