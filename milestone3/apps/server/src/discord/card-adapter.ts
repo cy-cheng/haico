@@ -361,7 +361,8 @@ export function createCardAdapter(options: CardAdapterOptions) {
     return scopeCard(actor, view, mention)
   }
 
-  // What a mention asked for, done the way the matching button would do it. Undefined: nothing to do, show #18 instead.
+  // What a mention asked for, done the way the matching button would do it. Undefined: show #18 (asked to collect, or to summarize
+  // before collection is on).
   async function onRequest(actor: Actor, view: TripView, mention: Mention, request: NonNullable<Mention['request']>):
     Promise<ReviewMessageAddress | null | undefined> {
     const tripId = view.trip.id
@@ -416,8 +417,12 @@ export function createCardAdapter(options: CardAdapterOptions) {
       }
       case 'question':
         return reply('Waymark', intent.answer)
-      case 'other':
+      case 'collect':
         return undefined
+      case 'other':
+        // Words Waymark could not act on get an answer, not the summary chooser: the chooser is for a bare mention.
+        return reply('Waymark', intent.answer ?? 'I am not sure what you would like. Mention me with a place to save it, a question, '
+          + '"summarize", or a change to the plan. Mention me on its own for the reading and summary options.')
     }
   }
 

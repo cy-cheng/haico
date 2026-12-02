@@ -75,6 +75,8 @@ function world() {
           if (/牛肉麵/.test(request)) {
             return { ...none, action: 'save_places', places: [{ label: '永康街牛肉麵', city: null, near: null, note: '紅燒牛肉麵很有名' }] }
           }
+          if (/牛店/.test(request)) return { ...none, action: 'save_places', places: [{ label: '牛店', city: null, near: null, note: null }] }
+          if (/start|catch up/i.test(request)) return { ...none, action: 'collect' }
           if (/summar/i.test(request)) return { ...none, action: 'summarize' }
           if (/[?？]$/.test(request)) return { ...none, action: 'question', answer: 'The trip runs from 2026-11-20 to 2026-11-22.' }
           return { ...none, action: 'other' }
@@ -384,7 +386,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
 
   // ---- Scenario 2: a summary. #12 and its direction poll appear under the chooser when the job ends.
   await bot.say(alex, 'What about the afternoon of Day 2?')
-  await bot.say(mia, `<@${botId}> sum it up`)
+  await bot.say(mia, `<@${botId}>`)
   const chooser = bot.latest('Summarize messages')
   await bot.press(mia, chooser, 'All earlier')
   assert.match(title(chooser)!, /Summarizing/)
@@ -743,8 +745,22 @@ test('a mention that asks for something is read: a place is saved even before co
   assert.equal(view.memory.candidates[0].state, 'excluded')
   assert.match(title(bot.latest(/^Removed/))!, /永康街牛肉麵館/)
 
-  // A mention that asks for nothing Waymark does still opens the scope card.
+  // Words Waymark cannot act on get an answer instead of the summary chooser.
+  const before = trip.current().fake.posted().length
   await bot.say(alex, `<@${botId}> hello`)
+  assert.match(bot.latest('Waymark').body.embeds[0].description, /not sure what you would like/)
+  assert.equal(trip.current().fake.posted().length, before + 1)
+
+  // A vague wish ("牛店") is still a request to save a place: nothing matches it, so Waymark asks for details.
+  await bot.say(ben, `<@${botId}> 我要吃牛店`)
+  await bot.settle()
+  view = await http()
+  const vague = view.memory.candidates.find(candidate => candidate.label === '牛店')!
+  assert.equal(vague.state, 'unresolved')
+  assert.ok(bot.latest('Needs details'))
+
+  // Asking to start opens the scope card, as a bare mention does.
+  await bot.say(alex, `<@${botId}> start`)
   assert.ok(bot.latest('Which messages should I read?'))
 })
 
