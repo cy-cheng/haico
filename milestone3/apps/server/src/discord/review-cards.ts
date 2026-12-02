@@ -294,8 +294,12 @@ function describe(view: TripView, proposal: Proposal, base: Itinerary | null): D
     if (changes.length > shown.length) shown.push('More changes in the app.')
     return shown.length ? shown : ['No itinerary changes.']
   }
-  const items = changes.slice(0, 3).map(summary)
-  if (changes.length > items.length) items.push(`+${changes.length - items.length} more`)
+  // A place moved to another day shows up twice (taken off one day, added to the other). The summary says it once, as the move.
+  const moved = new Set(changes.flatMap(change => change.kind === 'remove' && typeof change.outcome === 'number'
+    ? [`${change.at.stop.candidateId}@${change.outcome}`] : []))
+  const told = changes.filter(change => !(change.kind === 'add' && moved.has(`${change.at.stop.candidateId}@${change.day}`)))
+  const items = told.slice(0, 3).map(summary)
+  if (told.length > items.length) items.push(`+${told.length - items.length} more`)
   return {
     days: changed.length ? dayList(changed) : null,
     proposed: rows(proposed),
@@ -392,9 +396,10 @@ export function buildVersionCard(view: TripView, proposal: Proposal, appOrigin: 
     commandButton(tripId, 'unconfirm', version, 'Unconfirm', 2),
   ]
   if (view.collection === 'paused') {
+    // Saved is final: the confirmations stay as a record and only the app link and the calendar file are left.
     return message({ title: 'Saved · collection paused', color: colors.closed, description: lines([
       `Itinerary v${version} · ${count} confirmed`, '', list,
-    ]) }, [open, commandButton(tripId, 'download', version, 'Download .ics', 2), ...confirm])
+    ]) }, [open, commandButton(tripId, 'download', version, 'Download .ics', 2)])
   }
   return message({ title: `Itinerary v${version}`, color: colors.version, description: lines([summary, '', list, count]) },
     [...confirm, commandButton(tripId, 'finish', version, 'Save & finish', 2), open])
@@ -437,7 +442,7 @@ export function buildAlreadySavedNote(view: TripView): ReviewMessage {
 export function buildCalendarLinkNote(version: number, link: { url: string; expiresAt: string }): ReviewMessage {
   const minutes = Math.max(1, Math.round((Date.parse(link.expiresAt) - Date.now()) / 60_000))
   return message({ title: `Itinerary v${version} · calendar file`,
-    description: `This link is only for you and works for about ${plural(minutes, 'minute')}. Press Download .ics again for a new one.` },
+    description: `This link is only for you and works for about ${plural(minutes, 'minute')}. When it runs out, press Download .ics again for a new link.` },
   [{ type: 2, style: 5, label: 'Download .ics', url: link.url }], true)
 }
 

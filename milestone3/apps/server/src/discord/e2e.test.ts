@@ -24,6 +24,8 @@ const mia = '111'
 const alex = '222'
 const ben = '333'
 const log: unknown[] = []
+// Whether the scripted summary also proposes a direction poll.
+let summaryPoll: boolean | 'cjk' = true
 
 type Posted = { id: string; body: any }
 
@@ -68,6 +70,7 @@ function world() {
             const target = saved.find(place => request.includes(place.name))
             return { ...none, action: 'change_place', targetId: target?.id ?? null, places: [{ label: '牛肉麵', city: null, near: '永康公園', note: null }] }
           }
+          if (/^plan /i.test(request)) return { ...none, action: 'plan', instruction: request }
           if (/^remove /i.test(request)) {
             const target = saved.find(place => request.includes(place.name.slice(0, 4)))
             return { ...none, action: 'remove_place', targetId: target?.id ?? null }
@@ -88,7 +91,7 @@ function world() {
               { state: 'decided', text: 'Lunch at Tamsui Old Street on Day 2', sourceIds: [ids[0]] },
               { state: 'undecided', text: 'Day 2 afternoon is still open', sourceIds: [ids.at(-1)] },
             ],
-            poll: { question: 'Day 2 afternoon', options: [{ label: 'Stroll in Dadaocheng' }, { label: 'Fisherman\'s Wharf' }] },
+            poll: summaryPoll === 'cjk' ? { question: '晚上要做什麼？', options: [{ label: '象山步道看夜景' }, { label: '士林夜市吃宵夜' }] } : summaryPoll ? { question: 'Day 2 afternoon', options: [{ label: 'Stroll in Dadaocheng' }, { label: 'Fisherman\'s Wharf' }] } : null,
           }
         }
         default: throw new Error('Unexpected model task ' + input.task)
@@ -116,9 +119,17 @@ function world() {
 // A plan the "model" drafts from the trip as it stands: lunch at the one resolved place on Day 2.
 function planningModel(db: DatabaseSync): ModelPort {
   return {
-    async generate() {
+    async generate(input) {
       const view = readTrip(db, String(db.prepare('SELECT id FROM trips').get()!.id))!
       const place = view.memory.candidates.find(candidate => candidate.label === 'Tamsui Old Street')!
+      // A revision starts the second day later; everything else stays as drafted.
+      if (input.task === 'revise') {
+        return {
+          kind: 'patch', days: [], question: null, options: [], reason: null, warnings: [], sourceIds: [place.sourceIds[0]],
+          changes: [{ kind: 'retime_day', date: '2026-11-21', candidateId: null, stopId: null, start: null, end: null,
+            departAt: '2026-11-21T10:00:00+08:00', stopIds: null }],
+        }
+      }
       const day = (date: string, stops: unknown[]) => ({ date, departAt: `${date}T09:00:00+08:00`, stops, split: null })
       return {
         kind: 'drafted', changes: [], question: null, options: [], reason: null, warnings: [], sourceIds: [place.sourceIds[0]],
@@ -203,7 +214,7 @@ function interaction(kind: 'button' | 'modal', customId: string, at: { channelId
 
 type Boot = Awaited<ReturnType<typeof boot>>
 
-async function boot(db: DatabaseSync, readable: Readable, outside: ReturnType<typeof world>, discord: Channel) {
+async function boot(db: DatabaseSync, readable: Readable, outside: ReturnType<typeof world>, discord: Channel, pollIntervalMs = 0) {
   const queue = new JobQueue(db, { onError: error => log.push(error) })
   const memory = createMemoryService({ db, queue, adapters: outside.adapters })
   memory.register()
@@ -214,7 +225,7 @@ async function boot(db: DatabaseSync, readable: Readable, outside: ReturnType<ty
   registerPlanner(queue, { db, services: { model: planningModel(db) } })
   const fake = fakeClient(discord)
   const connection: DiscordConnection = await connectDiscord({
-    db, server, config, channelAccess, client: fake.client, pollIntervalMs: 0, log: (message, error) => log.push([message, error]),
+    db, server, config, channelAccess, client: fake.client, pollIntervalMs, log: (message, error) => log.push([message, error]),
   })
   await connection.reconciled
   return { db, queue, server, fake, connection, readable }
@@ -455,7 +466,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   await current.connection.idle()
   assert.equal((await http()).collection, 'paused')
   assert.equal(title(versionCard), 'Saved · collection paused')
-  assert.deepEqual(rows(versionCard).map(item => item.label), ['Open in app', 'Download .ics', 'Confirm', 'Unconfirm'])
+  assert.deepEqual(rows(versionCard).map(item => item.label), ['Open in app', 'Download .ics'])
 
   // Download .ics answers privately with a fresh link for the person who pressed it, and the link downloads.
   const download = await bot.press(ben, versionCard, 'Download .ics')
@@ -480,20 +491,20 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   assert.equal(denied.replies.length, 1)
   assert.equal(title(denied.replies[0]), 'You do not have access to this')
   assert.deepEqual((await http()).memory.candidates.find(candidate => candidate.id === tamsuiCandidate.id)!.votes.map(vote => vote.memberId), [alex, ben])
-  assert.equal(log.length, 1)
-  assert.match(String((log[0] as unknown[])[1]), /read this channel/)
+  // A refusal the member was told about privately is not logged as a bot error.
+  assert.deepEqual(log, [])
 })
 
 // ---------------------------------------------------------------- earlier messages, missed messages, edits and deletions
 
-async function startTrip(t: TestContext, script?: (outside: ReturnType<typeof world>) => void) {
+async function startTrip(t: TestContext, script?: (outside: ReturnType<typeof world>) => void, pollIntervalMs = 0) {
   log.length = 0
   const db = testDatabase()
   const readable: Readable = { [channelId]: [mia, alex, ben] }
   const outside = world()
   script?.(outside)
   const discord = newChannel()
-  let current = await boot(db, readable, outside, discord)
+  let current = await boot(db, readable, outside, discord, pollIntervalMs)
   t.after(async () => { await stop(current).catch(() => undefined); db.close() })
   const bot = driver(() => current, discord)
   const sessions: Record<string, MobileSession> = {}
@@ -509,7 +520,7 @@ async function startTrip(t: TestContext, script?: (outside: ReturnType<typeof wo
   const command = (payload: object, key: string, user = mia) => current.server.app.inject({
     method: 'POST', url: `/api/v1/trips/${tripId}/commands`, headers: { ...bearer(sessions[user]), 'idempotency-key': key }, payload,
   })
-  const restart = async () => { await stop(current); current = await boot(db, readable, outside, discord) }
+  const restart = async () => { await stop(current); current = await boot(db, readable, outside, discord, pollIntervalMs) }
   return { db, bot, http, command, tripId, discord, outside, restart, current: () => current }
 }
 
@@ -728,8 +739,12 @@ test('a mention that asks for something is read: a place is saved even before co
   assert.equal(view.collection, 'inactive')
   assert.ok(!trip.current().fake.posted().some(message => title(message) === 'Which messages should I read?'))
 
+  // Nothing is being read yet, so a question is answered and #18 comes with it (an answer alone would leave the group with no way to start).
+  const scopeCards = () => trip.current().fake.posted().filter(message => title(message) === 'Which messages should I read?').length
   await bot.say(alex, `<@${botId}> when is the trip?`)
   assert.match(bot.latest('Waymark').body.embeds[0].description, /2026-11-20/)
+  assert.equal(scopeCards(), 1)
+  assert.equal(title(trip.current().fake.posted().at(-1)!), 'Which messages should I read?')
 
   // "The one near 永康公園": the landmark is looked up, the shops around it are sorted by distance, and the saved place moves to the closer one.
   const change = await bot.say(alex, `<@${botId}> change 永康牛肉麵 to the one next to 永康公園`)
@@ -746,11 +761,11 @@ test('a mention that asks for something is read: a place is saved even before co
   assert.equal(view.memory.candidates[0].state, 'excluded')
   assert.match(title(bot.latest(/^Removed/))!, /永康街牛肉麵館/)
 
-  // Words Waymark cannot act on get an answer instead of the summary chooser.
+  // Words Waymark cannot act on open #18 while no scope was chosen (the scripted model wrote no answer for them).
   const before = trip.current().fake.posted().length
   await bot.say(alex, `<@${botId}> hello`)
-  assert.match(bot.latest('Waymark').body.embeds[0].description, /not sure what you would like/)
   assert.equal(trip.current().fake.posted().length, before + 1)
+  assert.equal(scopeCards(), 2)
 
   // A vague wish ("牛店") is still a request to save a place: nothing matches it, so Waymark asks for details.
   await bot.say(ben, `<@${botId}> 我要吃牛店`)
@@ -1012,4 +1027,98 @@ test('All earlier still reads what was collected before a pause and a fresh From
   assert.equal(view.memory.summaries.length, 1, 'the summary found the message collected before the pause')
   assert.equal(view.memory.summaries[0].messageCount, 1)
   assert.deepEqual(view.memory.summaries[0].notes[0].sourceIds, [first])
+})
+
+test('a summary asked by mention is posted once, with a poll in Chinese, and the chooser ends in a done state', async t => {
+  summaryPoll = 'cjk'
+  t.after(() => { summaryPoll = true })
+  // A short poll interval brings the chooser's own redraws into the same moment as the finished-job announcement.
+  const trip = await startTrip(t, undefined, 5)
+  const { bot, command, http } = trip
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  await bot.press(alex, bot.latest('Tamsui Old Street'), /heart/)
+  await bot.say(alex, `<@${botId}> summarize`)
+  await bot.settle()
+  await wait(60)
+  await bot.settle()
+  const posted = trip.current().fake.posted()
+  assert.equal(posted.filter(message => title(message) === 'Discussion summary').length, 1, posted.map(title).join(' | '))
+  const poll = bot.latest('晚上要做什麼？')
+  assert.deepEqual(rows(poll).map(item => item.label.slice(0, 2)), ['A ', 'B '])
+  const done = bot.latest(/Summarized/)
+  assert.equal(title(done), '✓ Summarized · All earlier')
+  assert.ok(buttonOf(done, 'Jump to summary').url.endsWith(`/${bot.latest('Discussion summary').id}`))
+  // The poll takes votes although the option IDs are Chinese.
+  await bot.press(mia, poll, /^A /)
+  assert.deepEqual((await http()).memory.summaries[0].poll!.options.map(option => option.voterIds), [[mia], []])
+  assert.deepEqual(log, [])
+})
+
+test('a mention with words before any scope was chosen opens #18, with the answer first when there is one, but a place is still saved', async t => {
+  const trip = await startTrip(t)
+  const { bot, http } = trip
+  const scopeCards = () => trip.current().fake.posted().filter(message => title(message) === 'Which messages should I read?').length
+  // A plan request has nothing to plan from yet: #18, not a plan job.
+  await bot.say(mia, `大家～我先開個 <@${botId}> plan Taipei three days`)
+  await bot.settle()
+  assert.equal(scopeCards(), 1)
+  assert.ok(!trip.current().fake.posted().some(message => title(message) === 'Working'))
+  assert.equal(trip.db.prepare("SELECT COUNT(*) AS n FROM job_queue WHERE kind LIKE 'plan%'").get()!.n, 0)
+  // A question is answered and #18 follows it.
+  await bot.say(alex, `<@${botId}> when is the trip?`)
+  assert.match(bot.latest('Waymark').body.embeds[0].description, /2026-11-20/)
+  assert.equal(title(trip.current().fake.posted().at(-1)!), 'Which messages should I read?')
+  assert.equal(scopeCards(), 2)
+  // A concrete place is saved as before, without #18.
+  await bot.say(ben, `<@${botId}> 永康街牛肉麵`)
+  await bot.settle()
+  assert.equal(scopeCards(), 2)
+  assert.equal((await http()).memory.candidates.length, 1)
+  assert.equal((await http()).collection, 'inactive')
+  // Once a scope is chosen the same words reach the planner.
+  const chosen = await bot.press(mia, bot.latest('Which messages should I read?'), /^From now on/)
+  assert.deepEqual(chosen.replies, [])
+  await bot.say(mia, `<@${botId}> plan Taipei three days`)
+  await bot.settle()
+  assert.equal(scopeCards(), 1, 'the chosen card was edited; the other one is still open')
+  assert.ok(bot.latest(/^Draft itinerary|^Working|^Couldn/))
+})
+
+test('a change asked by mention while a draft is pending revises that draft, so one proposal is live and the old cards close', async t => {
+  const trip = await startTrip(t)
+  const { bot, command, http } = trip
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
+  await bot.settle()
+  const first = bot.latest(/^Change proposal/)
+  const firstDraft = bot.latest('Draft itinerary')
+  let pending = (await http()).pending.filter(proposal => proposal.status === 'pending')
+  assert.equal(pending.length, 1)
+  const firstId = pending[0].id
+
+  await bot.say(ben, `<@${botId}> plan move lunch to 1pm`)
+  await bot.settle()
+  pending = (await http()).pending.filter(proposal => proposal.status === 'pending')
+  assert.equal(pending.length, 1, 'only one proposal is live')
+  assert.notEqual(pending[0].id, firstId)
+  const plans = trip.db.prepare("SELECT kind FROM job_queue WHERE kind LIKE 'plan%' ORDER BY created_at").all().map(row => row.kind)
+  assert.deepEqual(plans, ['plan.draft', 'plan.revise'])
+  // The first proposal card says it was replaced and has no live buttons; so does the first #19.
+  assert.match(first.body.embeds[0].description, /Out of date/)
+  assert.deepEqual(rows(first).map(item => item.label), ['Open in app'])
+  assert.equal(title(firstDraft), 'Draft replaced')
+  assert.ok(!rows(firstDraft).some(item => item.label === 'Edit'))
+  const live = trip.current().fake.posted().filter(message => /^Change proposal/.test(title(message) ?? '') && rows(message).some(item => item.label === 'Apply'))
+  assert.equal(live.length, 1)
+
+  // Applying the live proposal closes its #19 card as well.
+  const secondDraft = trip.current().fake.posted().filter(message => title(message) === 'Draft itinerary').at(-1)!
+  assert.ok(rows(secondDraft).some(item => item.label === 'Edit'))
+  await bot.press(alex, live[0], 'Apply')
+  assert.equal(title(secondDraft), '✓ Draft applied · Itinerary v1')
+  assert.deepEqual(rows(secondDraft).map(item => item.label), ['View proposal', 'Open in app'])
 })

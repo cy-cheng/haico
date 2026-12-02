@@ -1,5 +1,6 @@
 import { MessageFlags, type ButtonInteraction, type Client, type ModalSubmitInteraction } from 'discord.js'
 import type { Id } from '@waymark/contracts'
+import { TripError } from '../review/service.js'
 import { buildErrorNote, buildNote, type CardModal } from './cards.js'
 import type { CardInteraction, CardTransport } from './ports.js'
 import type { ReviewMessageAddress } from './review-adapter.js'
@@ -107,6 +108,8 @@ export function createDiscordTransport(client: Pick<Client, 'channels'>) {
       } catch {
         // The interaction expired; there is nobody left to tell.
       }
+      // A refusal the member was just told about privately (stale card, no access, already decided) is expected, not a fault to log.
+      if (error instanceof TripError && error.status < 500) return
       throw error
     } finally {
       try {

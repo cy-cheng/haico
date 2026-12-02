@@ -15,7 +15,22 @@ Rules
 - kind "drafted": use it only to build a plan from nothing or to rebuild it. Fill "days" with every day of the trip and set "changes" to [].
 - kind "clarify": use it only when the request cannot be planned without a choice, and no choice or answer was given. Ask one question with two to four options, each with an id, a short label and the source IDs that support it. Set "changes" and "days" to [].
 - kind "infeasible": use it when the request cannot be satisfied. Put the concrete conflict in "reason" so the members can fix it.
+- Members react to each candidate: "votes" lists who chose mustGo (must go), want (want to go), noOpinion or skip (do not want to go), by member name. Plan around them: schedule mustGo places first, then want places. Never schedule a place that any member put under skip unless the request names it or more members chose mustGo or want than skip. Places nobody has reacted to are open for the plan to use. Spread the places over the days of the trip instead of piling them onto one day, and do not leave a day empty while places the group wants are still unscheduled.
+- Write every text a member will read (warnings, reasons, questions, option labels) in the language the members mostly write in, which the sources and the request show. Keep IDs, keys and kind values exactly as the schema names them.
 - Fill unused fields with null or []. "sourceIds" lists the sources that justify the plan. Add a warning for anything the members should double-check.`
+
+const reactionNames = { heart: 'mustGo', check: 'want', minus: 'noOpinion', cross: 'skip' } as const
+
+// Who chose what on a candidate, by member name: { mustGo: ['Chloe'], skip: ['Mia'] }. Only the reactions that exist are listed.
+export function reactionsOf(votes: { memberId: string; value: keyof typeof reactionNames }[], members: { id: string; name: string }[]) {
+  const grouped: Partial<Record<(typeof reactionNames)[keyof typeof reactionNames], string[]>> = {}
+  for (const vote of votes) {
+    const name = members.find(member => member.id === vote.memberId)?.name ?? vote.memberId
+    const key = reactionNames[vote.value]
+    if (key) (grouped[key] ??= []).push(name)
+  }
+  return grouped
+}
 
 const clip = (text: string, max = 500) => text.length > max ? text.slice(0, max) + '…' : text
 
@@ -57,7 +72,7 @@ export function renderInput(input: GenerationInput, start: Itinerary | null, vie
     candidates: input.memory.candidates.filter(candidate => candidate.state !== 'excluded').map(candidate => ({
       id: candidate.id, label: candidate.label, state: candidate.state, city: candidate.place?.city ?? null,
       coordinates: candidate.place?.coordinates ?? null, sourceIds: candidate.sourceIds,
-      votes: candidate.votes.map(vote => `${vote.memberId}:${vote.value}`),
+      votes: reactionsOf(candidate.votes, input.members),
       notes: (candidate.notes ?? []).map(note => `${note.memberId}: ${clip(note.text, 200)}`),
       openingHours: hours(candidate.place?.id),
     })),

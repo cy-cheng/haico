@@ -176,11 +176,18 @@ test('the transport acknowledges a click at once, answers privately with follow-
   await dispatch(pick.raw, event => transport.updateReply(event, { content: '', embeds: [{ title: 'done' }], components: [], allowed_mentions: { parse: [] } }), user => user)
   assert.deepEqual(pick.names(), ['deferUpdate', 'editReply'])
 
-  // Errors are answered privately without exposing internals, then reported to the caller.
+  // A refusal the member can act on (no access, out of date) is answered privately and is not a fault: nothing is thrown, so it is not logged.
   const failing = rawInteraction('button', `wm:place:heart:${tripId}:tamsui`, at)
-  await assert.rejects(dispatch(failing.raw, async () => { throw new TripError(403, 'FORBIDDEN', 'You cannot read this trip.') }, user => user), /cannot read/)
+  await dispatch(failing.raw, async () => { throw new TripError(403, 'FORBIDDEN', 'You cannot read this trip.') }, user => user)
   assert.deepEqual(failing.names(), ['deferUpdate', 'followUp'])
   assert.equal(((failing.calls[1][1] as { embeds: { title: string }[] }).embeds[0]).title, 'You do not have access to this')
+  const stale = rawInteraction('button', `wm:place:heart:${tripId}:tamsui`, at)
+  await dispatch(stale.raw, async () => { throw new TripError(409, 'STALE_BASE', 'Refresh this trip and review the new version.') }, user => user)
+  assert.equal(((stale.calls[1][1] as { embeds: { title: string }[] }).embeds[0]).title, 'Out of date')
+  // Errors that are not the member's doing are answered without exposing internals, then reported to the caller.
+  const broken = rawInteraction('button', `wm:place:heart:${tripId}:tamsui`, at)
+  await assert.rejects(dispatch(broken.raw, async () => { throw new TripError(500, 'INTERNAL', 'secret table name') }, user => user), /secret table name/)
+  assert.doesNotMatch(JSON.stringify(broken.calls), /secret/)
   const crash = rawInteraction('button', `wm:place:heart:${tripId}:tamsui`, at)
   await assert.rejects(dispatch(crash.raw, async () => { throw new Error('secret database path') }, user => user))
   assert.doesNotMatch(JSON.stringify(crash.calls), /secret/)

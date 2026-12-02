@@ -111,7 +111,12 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
     const view = await deps.trips.view(actor, tripId)
     if (view.collection === 'active') await backfill(view.trip.channelId, { since: await deps.scopeStart?.(actor, view) ?? null })
   }
-  const review = createReviewAdapter(deps.trips, transport, deps.appOrigin, { calendarLinks: deps.calendarLinks, store: deps.reviewStore })
+  // The review adapter tells the card adapter when a proposal was decided, so the #19 draft card closes. The card adapter is built next.
+  const late: { cards?: CardAdapter } = {}
+  const review = createReviewAdapter(deps.trips, transport, deps.appOrigin, {
+    calendarLinks: deps.calendarLinks, store: deps.reviewStore,
+    onProposalChanged: async (actor, tripId, proposalId) => { await late.cards?.refreshProposal(actor, tripId, proposalId) },
+  })
   review.restore()
   const cards = createCardAdapter({
     trips: deps.trips, transport, appOrigin: deps.appOrigin, review, store: deps.store, scopeStart: deps.scopeStart,
@@ -129,6 +134,7 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
       return { count: readable.length, capped: found.size >= 100, since: oldest === null ? null : new Date(oldest).toISOString() }
     }),
   })
+  late.cards = cards
   const inflight = new Set<Promise<unknown>>()
   const track = (work: Promise<unknown>) => {
     const settled = work.then(() => undefined, () => undefined).finally(() => inflight.delete(settled))
