@@ -162,6 +162,34 @@ test('scenario 2 from the app: an unanswered question comes back as options, and
   assert.equal(text.statusCode, 202)
 })
 
+test('choosing "keep time free" after a clarifying question is a valid plan with no changes, and says why', async t => {
+  const kept = answer({ kind: 'patch', changes: [], sourceIds: ['ky1'],
+    warnings: [{ code: 'KEPT_FREE', message: 'Day 2 from 13:15 to 17:30 stays free as you chose. Nothing was added.', stopId: null }] })
+  const api = kit(t, { steps: [dadaochengClarify, kept] })
+  const before = await api.view()
+  const asked = await api.run({ ...dadaochengRequest, request: { ...dadaochengRequest.request, context: { date: '2026-11-21', window: dadaochengRequest.request.context.window } } }, 'ask')
+  assert.equal(asked.result.kind, 'clarify')
+  const picked = await api.run({ kind: 'answer', jobId: asked.id, optionId: 'rest' }, 'pick-free')
+  assert.equal(picked.status, 'succeeded', JSON.stringify(picked))
+  assert.equal(picked.result.kind, 'proposal')
+  const proposal = await api.proposal(picked.result.proposalId)
+  assert.deepEqual(proposal.preview, before.accepted!.itinerary)
+  assert.deepEqual(proposal.differences, [])
+  assert.deepEqual(proposal.warnings.map(warning => warning.code), ['KEPT_FREE'])
+  assert.equal(api.bodies.length, 2, 'accepted without a repair call')
+  assert.match(String(api.bodies[1].messages[0].content), /A window or a day does not have to be filled/)
+})
+
+test('an answer that changes nothing without saying why is still repaired, then refused', async t => {
+  const silent = answer({ kind: 'patch', changes: [], sourceIds: ['ky1'] })
+  const api = kit(t, { steps: [silent, silent] })
+  const done = await api.run(dadaochengRequest, 'silent')
+  assert.equal(done.status, 'failed')
+  assert.equal(done.error.code, 'UPSTREAM_UNAVAILABLE')
+  assert.equal(api.bodies.length, 2)
+  assert.match(api.shown(1).text, /send no changes and one warning that says what stays as it is and why/)
+})
+
 test('scenario 3: Day 3 starts at 11:00 without Chiang Kai-shek Memorial Hall, and Days 1 and 2, the split and the meetup stay', async t => {
   const api = kit(t, { steps: [day3] })
   const before = await api.view()

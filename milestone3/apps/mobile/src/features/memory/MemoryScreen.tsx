@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { personLabel } from '../trip/people'
+import { noteSourcesLabel } from './sources'
 import type { Candidate, MemoryEdit, Place, SavedSummary, Source, TripView } from '@waymark/contracts'
 import { FadeIn, SlideIn } from '../../ui/motion'
 import { useWide } from '../../ui/layout'
@@ -343,7 +344,7 @@ function SummaryCard({ summary, view, busy, onEditNote }: {
     </View>
     <View style={{ gap: 4 }}>
       {notes.map((note) => {
-        const sources = `${note.sourceIds.length} ${note.sourceIds.length === 1 ? 'source' : 'sources'}`
+        const sources = noteSourcesLabel(view, note.sourceIds)
         if (editing === note.id) return <View key={note.id} style={{ gap: 6, paddingVertical: 4 }}>
           <TextInput accessibilityLabel="Edit note" value={draft} onChangeText={setDraft} multiline autoFocus
             style={[font('body', 400), { minHeight: 44, fontSize: 14.5, lineHeight: 20, color: p.ink, borderWidth: stroke, borderColor: p.ink, borderRadius: 12, backgroundColor: p.bg, paddingHorizontal: 12, paddingVertical: 10, outlineWidth: 0 }]} />

@@ -123,7 +123,10 @@ export function readOutput(raw: unknown): Reader<ModelOutput> {
   switch (root.kind) {
     case 'patch': {
       const changes: ManualChange[] = []
-      if (!Array.isArray(root.changes) || root.changes.length === 0) errors.push('A patch needs at least one change.')
+      // No change is a valid answer when the members want the time left free or the plan already matches, but the model must say why.
+      if (!Array.isArray(root.changes) || (root.changes.length === 0 && warnings.length === 0)) {
+        errors.push('A patch needs at least one change. If nothing has to change (the members want the time left free, or the plan already is what they asked for), send no changes and one warning that says what stays as it is and why.')
+      }
       for (const [index, item] of (Array.isArray(root.changes) ? root.changes : []).entries()) {
         const change = object(item)
         const at = `changes[${index}]`

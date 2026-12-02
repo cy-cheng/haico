@@ -18,6 +18,8 @@ export type CheckContext = {
   request: Extract<PlanRequest, { kind: 'draft' | 'revise' }>
   facts: FactsMap
   sourceIds: ReadonlySet<string>
+  // The model said, with a warning, that nothing has to change (the time is left free on purpose). The plan may then equal the base.
+  allowNoChange?: boolean
 }
 
 const MINUTE = 60_000
@@ -36,7 +38,7 @@ function splitSignature(day: Day | undefined, view: TripView): string | null {
   })
 }
 
-export function checkPreview({ view, base, request, facts, sourceIds }: CheckContext, preview: Itinerary): { issues: Issue[]; warnings: Warning[] } {
+export function checkPreview({ view, base, request, facts, sourceIds, allowNoChange }: CheckContext, preview: Itinerary): { issues: Issue[]; warnings: Warning[] } {
   const issues: Issue[] = []
   const warnings: Warning[] = []
   const zone = view.trip.timezone
@@ -114,7 +116,9 @@ export function checkPreview({ view, base, request, facts, sourceIds }: CheckCon
       fail(`${day.date}: ${error.message}`, true)
     }
   }
-  if (base && changedDays === 0 && issues.length === 0) fail('The plan changes nothing. Make the change that was asked for.')
+  if (base && changedDays === 0 && issues.length === 0 && !allowNoChange) {
+    fail('The plan changes nothing. Make the change that was asked for. If nothing has to change because the members want the time left free, answer with a patch with no changes and one warning that says so.')
+  }
   return { issues, warnings }
 }
 
