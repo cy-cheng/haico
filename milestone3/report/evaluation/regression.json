@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-02",
+  "project_commit": "56ee616ef9beb325478e1eae29ea5109c9a4a89e",
+  "directory": "milestone3",
+  "runtime": { "platform": "darwin/arm64", "node": "24.2.0", "npm": "11.3.0" },
+  "dependency_state": {
+    "description": "Used the installed workspace dependencies. The installed tree lacked packages declared in the lockfile. A clean offline install in a separate temporary directory returned ENOTCACHED. The npm registry hostname did not resolve on this host.",
+    "normal_install": "npm ci"
+  },
+  "full_suite": {
+    "command": "npm test",
+    "exit_code": 1,
+    "test_files": 34,
+    "tests_passed": 243,
+    "file_load_failures": 2,
+    "assertion_failures_observed": 0,
+    "error": "ERR_MODULE_NOT_FOUND: discord.js",
+    "unexecuted": [
+      { "file": "apps/server/src/discord/e2e.test.ts", "declared_tests": 6 },
+      { "file": "apps/server/src/discord/gateway.test.ts", "declared_tests": 4 }
+    ],
+    "interpretation": "Node counted each file import failure as one result (245 entries). The ten test bodies in those files never ran."
+  },
+  "runnable_subset": {
+    "command": "rg --files --sort path -g '*.test.ts' apps tests | rg -v '^apps/server/src/discord/(e2e|gateway)\\.test\\.ts$' | xargs node --import tsx --test",
+    "exit_code": 0,
+    "test_files": 32,
+    "tests_passed": 243,
+    "tests_failed": 0,
+    "tests_skipped": 0
+  },
+  "type_check": {
+    "command": "npm run check",
+    "exit_code": 2,
+    "workspaces": {
+      "@waymark/mobile": "Exit 2. Ten TS2307 import errors across expo-crypto, expo-secure-store, expo-web-browser, and @expo-google-fonts packages for Fraunces, IBM Plex Mono and Noto Sans.",
+      "@waymark/server": "Exit 2. Six TS2307 errors for discord.js imports and eight TS7006 diagnostics in discord/bot.ts with Discord callback types unavailable.",
+      "@waymark/contracts": "No standalone check script. The workspace command uses --if-present."
+    }
+  }
+}

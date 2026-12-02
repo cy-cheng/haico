@@ -1,0 +1,58 @@
+{
+  "node": "v24.2.0",
+  "transport": "Fastify.inject",
+  "review": {
+    "start": [
+      "2026-11-22T08:30:00+09:00",
+      "2026-11-22T11:00:00+09:00"
+    ],
+    "daysPreserved": 2,
+    "branchesPreserved": 2,
+    "meeting": "2026-11-22T16:00:00+09:00",
+    "members": 4,
+    "confirmedBy": [
+      "mia"
+    ],
+    "calendarEventCounts": [
+      7,
+      6
+    ],
+    "afterRestart": {
+      "version": 2,
+      "confirmedBy": [
+        "mia"
+      ]
+    }
+  },
+  "rejection": {
+    "version": 1,
+    "status": "rejected",
+    "pending": 0,
+    "lateApply": {
+      "status": 409,
+      "code": "ALREADY_DECIDED",
+      "current": {
+        "planVersion": 1,
+        "memoryRevision": 4
+      }
+    }
+  },
+  "stale": {
+    "proposalBase": {
+      "planVersion": 1,
+      "memoryRevision": 4
+    },
+    "currentRevision": 5,
+    "status": "stale",
+    "applyError": {
+      "status": 409,
+      "code": "STALE_BASE",
+      "current": {
+        "planVersion": 1,
+        "memoryRevision": 5
+      }
+    },
+    "excludedCandidate": "Arashiyama Bamboo Grove",
+    "acceptedVersion": 1
+  }
+}
