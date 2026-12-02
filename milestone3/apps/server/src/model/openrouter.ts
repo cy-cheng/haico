@@ -1,6 +1,6 @@
 import type { ModelPort } from '@waymark/contracts'
-import { fetchProviderJson, nonNegativeNumber, ProviderError, providerAttempt, record } from './provider.js'
-import type { AttemptDetails, ObserveProvider, ProviderFetch } from './provider.js'
+import { fetchProviderJson, nonNegativeNumber, ProviderError, providerAttempt, record, withRetry } from './provider.js'
+import type { AttemptDetails, ObserveProvider, ProviderFetch, RetryOptions } from './provider.js'
 
 export const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions'
 
@@ -9,7 +9,7 @@ export const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completion
  * `Authorization: Bearer` header, and both model IDs. This module never reads the environment.
  * It returns the parsed JSON as `unknown`; callers validate it (see `generateValidated`).
  */
-export function createOpenRouterModel({ fetch, models, maxTokens = 4096, timeoutMs = 60_000, referer, title, observe }: {
+export function createOpenRouterModel({ fetch, models, maxTokens = 4096, timeoutMs = 60_000, referer, title, observe, retry }: {
   fetch: ProviderFetch
   models: { extraction: string; planning: string }
   maxTokens?: number
@@ -19,11 +19,13 @@ export function createOpenRouterModel({ fetch, models, maxTokens = 4096, timeout
   referer?: string
   title?: string
   observe?: ObserveProvider
+  /** Retries transport failures (each try is observed separately). Off when omitted. */
+  retry?: RetryOptions
 }): ModelPort {
   return {
     generate(input) {
       const model = input.task === 'draft' || input.task === 'revise' ? models.planning : models.extraction
-      return providerAttempt({ provider: 'openrouter', operation: input.task, requestedModel: model }, observe,
+      return withRetry(retry, () => providerAttempt({ provider: 'openrouter', operation: input.task, requestedModel: model }, observe,
         async (details) => {
           const headers: Record<string, string> = { 'content-type': 'application/json' }
           if (referer) headers['HTTP-Referer'] = referer
@@ -52,7 +54,7 @@ export function createOpenRouterModel({ fetch, models, maxTokens = 4096, timeout
 
           readDetails(payload, details)
           return parseCompletion(payload)
-        })
+        }))
     },
   }
 }

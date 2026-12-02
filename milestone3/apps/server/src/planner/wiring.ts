@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { RoutesPort } from '@waymark/contracts'
 import { createOpenRouterModel } from '../model/openrouter.js'
+import { transientRetry } from '../model/provider.js'
 import type { ObserveProvider, ProviderFetch } from '../model/provider.js'
 import type { MemoryAdapters } from '../memory/adapters.js'
 import { recordProviderAttempts } from '../usage/index.js'
@@ -41,7 +42,7 @@ export function plannerFromEnv({ db, env, places, routes, fetcher = fetch }: {
       const hours = places?.(observe)
       return {
         // A planned day can run long, so the answer gets more room than the 4096 default.
-        model: createOpenRouterModel({ fetch: chatFetch, models: { extraction, planning }, maxTokens: 6000, observe }),
+        model: createOpenRouterModel({ fetch: chatFetch, models: { extraction, planning }, maxTokens: 6000, observe, retry: transientRetry }),
         facts: hours ? (placeId, date, zone) => hours.facts(placeId, date, zone) : undefined,
         routes: routes?.(observe),
       }

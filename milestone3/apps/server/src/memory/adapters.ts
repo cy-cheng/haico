@@ -1,5 +1,6 @@
 import type { MemoryPort, ModelPort, TranscriptionPort } from '@waymark/contracts'
 import { createOpenRouterModel } from '../model/openrouter.js'
+import { transientRetry } from '../model/provider.js'
 import { createWhisperTranscription, OPENROUTER_TRANSCRIPTIONS_URL } from '../model/whisper.js'
 import type { ObserveProvider, ProviderFetch } from '../model/provider.js'
 import { createGooglePlaces, type GooglePlaces } from '../places/index.js'
@@ -78,12 +79,12 @@ export function adaptersFromEnv(env: Env, fetcher: typeof fetch = fetch): Memory
     const chatFetch = withHeader(fetcher, 'authorization', 'Bearer ' + openrouterKey)
     // Only extract, ground and summarize run here. The planner builds its own adapter with the planning model.
     const models = { extraction, planning: value('WAYMARK_MODEL_PLANNING') ?? extraction }
-    adapters.model = observe => createOpenRouterModel({ fetch: chatFetch, models, observe })
+    adapters.model = observe => createOpenRouterModel({ fetch: chatFetch, models, observe, retry: transientRetry })
   }
   const placesKey = value('GOOGLE_PLACES_API_KEY') ?? value('GOOGLE_MAPS_API_KEY')
   if (placesKey) {
     const placesFetch = withHeader(fetcher, 'x-goog-api-key', placesKey)
-    adapters.places = observe => createGooglePlaces({ fetch: placesFetch, observe })
+    adapters.places = observe => createGooglePlaces({ fetch: placesFetch, observe, retry: transientRetry })
   }
   // Linked pages are fetched by the server itself (see links/fetch.ts). WAYMARK_LINK_FETCH=off turns that off.
   if ((adapters.model || adapters.places) && value('WAYMARK_LINK_FETCH')?.toLowerCase() !== 'off') adapters.links = createLinkFetcher()

@@ -94,6 +94,42 @@ export async function providerAttempt<T>(
   }
 }
 
+/**
+ * Bounded retry of transport-level failures for one provider call. Opt-in per adapter: a call that never reaches the provider (network
+ * error, reset, timeout) or that the provider answers with 429/502/503/504 is tried again after each delay. 4xx errors, refusals and
+ * invalid output are never retried here (invalid output has its own repair loop in `generateValidated`).
+ * `maxTotalMs` keeps the whole call bounded: no retry starts once the next one would end past that time since the first try began.
+ */
+export type RetryOptions = { delaysMs: readonly number[]; maxTotalMs?: number; sleep?: (ms: number) => Promise<void> }
+
+/** Two retries, after 0.5 s and 1.5 s, and none once 30 s have passed. Used by the server's real adapters. */
+export const transientRetry: RetryOptions = { delaysMs: [500, 1500], maxTotalMs: 30_000 }
+
+const retryableHttp = new Set([429, 502, 503, 504])
+
+export function isTransportFailure(error: unknown): boolean {
+  return error instanceof ProviderError
+    && (error.reason === 'transport' || error.reason === 'timeout' || (error.reason === 'http' && retryableHttp.has(error.httpStatus ?? 0)))
+}
+
+/**
+ * Runs `attempt` (a whole `providerAttempt`, so every try is observed and counted as its own attempt) and retries transport failures.
+ * The last error is thrown unchanged when the retries are used up.
+ */
+export async function withRetry<T>(retry: RetryOptions | undefined, attempt: () => Promise<T>): Promise<T> {
+  const start = performance.now()
+  const sleep = retry?.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)))
+  for (let tried = 0;; tried++) {
+    try {
+      return await attempt()
+    } catch (error) {
+      const delay = retry?.delaysMs[tried]
+      if (delay === undefined || !isTransportFailure(error) || performance.now() - start + delay > (retry?.maxTotalMs ?? Infinity)) throw error
+      await sleep(delay)
+    }
+  }
+}
+
 export async function fetchProviderJson(
   provider: ProviderOperation['provider'], fetch: ProviderFetch, url: string, init: RequestInit, details: AttemptDetails,
 ): Promise<unknown> {

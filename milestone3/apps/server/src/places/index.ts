@@ -1,6 +1,6 @@
 import type { MemoryPort, Place } from '@waymark/contracts'
-import { fetchProviderJson, ProviderError, providerAttempt, record } from '../model/provider.js'
-import type { ObserveProvider, ProviderFetch } from '../model/provider.js'
+import { fetchProviderJson, ProviderError, providerAttempt, record, withRetry } from '../model/provider.js'
+import type { AttemptDetails, ObserveProvider, ProviderFetch, RetryOptions } from '../model/provider.js'
 import { currentOpeningIntervals, tripDayWindow } from './hours.js'
 
 export const PLACES_BASE_URL = 'https://places.googleapis.com/v1/places'
@@ -33,15 +33,21 @@ export type GooglePlaces = Pick<MemoryPort, 'searchPlaces' | 'facts'> & {
   photoUrl(photo: string): Promise<string | null>
 }
 
-export function createGooglePlaces({ fetch, now = () => new Date(), observe }: {
+export function createGooglePlaces({ fetch, now = () => new Date(), observe, retry }: {
   fetch: ProviderFetch
   now?: () => Date
   observe?: ObserveProvider
+  /** Retries transport failures (each try is observed separately). Off when omitted. */
+  retry?: RetryOptions
 }): GooglePlaces {
+  // One provider call with its retries; every try is its own observed attempt.
+  const attempt = <T>(operation: 'search' | 'facts' | 'photo', run: (details: AttemptDetails) => Promise<T>) =>
+    withRetry(retry, () => providerAttempt({ provider: 'google_places', operation }, observe, run))
+
   async function textSearch(query: string, bias?: { lat: number; lng: number; radius: number }): Promise<Place[]> {
     const textQuery = query.trim()
     if (!textQuery) return []
-    return providerAttempt({ provider: 'google_places', operation: 'search' }, observe, async (details) => {
+    return attempt('search', async (details) => {
       const result = await fetchProviderJson('google_places', fetch, `${PLACES_BASE_URL}:searchText`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-fieldmask': searchFields },
@@ -62,7 +68,7 @@ export function createGooglePlaces({ fetch, now = () => new Date(), observe }: {
 
     async getPlace(placeId) {
       if (!/^[\w-]{10,}$/.test(placeId)) return null
-      return providerAttempt({ provider: 'google_places', operation: 'search' }, observe, async (details) => {
+      return attempt('search', async (details) => {
         try {
           const payload = await fetchProviderJson('google_places', fetch, `${PLACES_BASE_URL}/${encodeURIComponent(placeId)}`, {
             method: 'GET', headers: { 'x-goog-fieldmask': detailFields }, signal: AbortSignal.timeout(requestTimeoutMs),
@@ -80,7 +86,7 @@ export function createGooglePlaces({ fetch, now = () => new Date(), observe }: {
 
     async photoUrl(photo) {
       if (!photoName.test(photo)) return null
-      return providerAttempt({ provider: 'google_places', operation: 'photo' }, observe, async (details) => {
+      return attempt('photo', async (details) => {
         try {
           // skipHttpRedirect answers with the googleusercontent URL instead of the image, so the API key never ends up in a link.
           const payload = record(await fetchProviderJson('google_places', fetch,
@@ -99,7 +105,7 @@ export function createGooglePlaces({ fetch, now = () => new Date(), observe }: {
     async facts(placeId, date, timezone) {
       const window = tripDayWindow(date, timezone)
       if (!placeId || placeId === '.' || placeId === '..') throw new RangeError('Expected a Google place ID')
-      return providerAttempt({ provider: 'google_places', operation: 'facts' }, observe, async (details) => {
+      return attempt('facts', async (details) => {
         const payload = record(await fetchProviderJson('google_places', fetch,
           `${PLACES_BASE_URL}/${encodeURIComponent(placeId)}`, {
             method: 'GET', headers: { 'x-goog-fieldmask': factsFields }, signal: AbortSignal.timeout(requestTimeoutMs),
