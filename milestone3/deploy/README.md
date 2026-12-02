@@ -4,7 +4,7 @@ One long-running host runs the HTTP API, Discord sign-in, the Discord bot, the t
 
 ## Deploy on AWS Lightsail
 
-The live server runs on one Lightsail instance named `waymark` (Ubuntu 24.04, `micro_3_2`: 1 GB RAM, 40 GB SSD, $7 a month) in the project's selected Region, `ap-southeast-2` (Sydney). The static IP `waymark-ip` (52.65.81.10) is attached to it. The server is currently reached at `https://52-65-81-10.sslip.io` (sslip.io names resolve to the IP written in them, so this needs no DNS setup). `waymark.csie.org` is meant to replace it: its A record was requested but not yet published when the server moved; see "Switching to waymark.csie.org" below. `deploy/lightsail/compose.yaml` runs two containers: the server image and Caddy. Caddy gets and renews the Let's Encrypt certificate for `WAYMARK_DOMAIN` and proxies to the server. Only Caddy publishes ports (80, 443); the server listens only on the compose network. SQLite lives at `/opt/waymark/data/waymark.sqlite` on the instance disk. Lightsail container services are not used because they have no persistent disk, so SQLite would be lost on every deploy.
+The live server runs on one Lightsail instance named `waymark` (Ubuntu 24.04, `micro_3_2`: 1 GB RAM, 40 GB SSD, $7 a month) in the project's selected Region, `ap-southeast-2` (Sydney). The static IP `waymark-ip` (52.65.81.10) is attached to it. The server is reached at `https://waymark.csie.org`. In the csie.org DNS, `waymark` is an alias (CNAME) for `52-65-81-10.sslip.io`, and sslip.io resolves that name to the IP written in it. So the domain also depends on sslip.io; an A record for `waymark` straight to 52.65.81.10 would remove that dependency. The server first ran on `https://52-65-81-10.sslip.io`, and Caddy forwards that address to the same path on `waymark.csie.org` (see `deploy/lightsail/Caddyfile`), so links sent before the switch still work. `deploy/lightsail/compose.yaml` runs two containers: the server image and Caddy. Caddy gets and renews the Let's Encrypt certificate for `WAYMARK_DOMAIN` and proxies to the server. Only Caddy publishes ports (80, 443); the server listens only on the compose network. SQLite lives at `/opt/waymark/data/waymark.sqlite` on the instance disk. Lightsail container services are not used because they have no persistent disk, so SQLite would be lost on every deploy.
 
 The instance only runs the image. It is built on your machine, because the Expo web export needs more memory than the instance has. The AWS CLI commands use the `waymark` profile (`export AWS_PROFILE=waymark`). SSH uses the key `~/.ssh/waymark_lightsail`, which was added to the instance's `authorized_keys` through user data at creation.
 
@@ -18,17 +18,17 @@ podman save --format docker-archive waymark-server:lightsail | gzip -1 | \
   ssh -i ~/.ssh/waymark_lightsail ubuntu@52.65.81.10 'gunzip | docker load'
 scp -i ~/.ssh/waymark_lightsail deploy/lightsail/compose.yaml deploy/lightsail/Caddyfile ubuntu@52.65.81.10:/opt/waymark/
 ssh -i ~/.ssh/waymark_lightsail ubuntu@52.65.81.10 'docker tag localhost/waymark-server:lightsail waymark-server:lightsail && cd /opt/waymark && docker compose up -d && docker image prune -f'
-curl https://52-65-81-10.sslip.io/health
+curl https://waymark.csie.org/health
 ```
 
 The upload sends about 330 MB uncompressed, so it takes a few minutes.
 
 ### Settings and secrets
 
-`/opt/waymark/.env` on the instance (mode 600) holds `WAYMARK_DOMAIN` (now `52-65-81-10.sslip.io`) and the server keys. `compose.yaml` sets `WAYMARK_PUBLIC_URL=https://$WAYMARK_DOMAIN` and the fixed `WAYMARK_*` settings itself. To change a key, edit that file over SSH, then run `docker compose up -d`. To rebuild it from your local `.env`:
+`/opt/waymark/.env` on the instance (mode 600) holds `WAYMARK_DOMAIN=waymark.csie.org` and the server keys. `compose.yaml` sets `WAYMARK_PUBLIC_URL=https://$WAYMARK_DOMAIN` and the fixed `WAYMARK_*` settings itself. To change a key, edit that file over SSH, then run `docker compose up -d`. To rebuild it from your local `.env`:
 
 ```sh
-{ echo "WAYMARK_DOMAIN=52-65-81-10.sslip.io"; grep -E '^[A-Z_]+=.+' .env | grep -vE '^(EXPO_PUBLIC_|WAYMARK_(PUBLIC_URL|HOST|PORT|DB_PATH|DEV_SESSIONS|WEB_DIR)=)'; } | \
+{ echo "WAYMARK_DOMAIN=waymark.csie.org"; grep -E '^[A-Z_]+=.+' .env | grep -vE '^(EXPO_PUBLIC_|WAYMARK_(PUBLIC_URL|HOST|PORT|DB_PATH|DEV_SESSIONS|WEB_DIR)=)'; } | \
   ssh -i ~/.ssh/waymark_lightsail ubuntu@52.65.81.10 'umask 077; cat > /opt/waymark/.env'
 ```
 
@@ -40,20 +40,15 @@ The upload sends about 330 MB uncompressed, so it takes a few minutes.
 - The instance firewall allows 22, 80 and 443 (`aws lightsail get-instance-port-states --instance-name waymark`).
 - Costs come out of the project's credits while it is on the free plan. When the free plan ends or the credits run out, AWS pauses the project until it is upgraded to the paid plan in AWS Settings.
 
-### Switching to waymark.csie.org
+### Changing the domain
 
-Once `dig +short waymark.csie.org A @ns1.csie.org` returns 52.65.81.10:
+The switch from `52-65-81-10.sslip.io` to `waymark.csie.org` (2026-12-02) went like this, and another change works the same way:
 
-1. In the Discord developer portal, add `https://waymark.csie.org/api/v1/auth/discord/callback` as an OAuth redirect. Keep the sslip.io one until the switch is done.
-2. Add a block at the end of `deploy/lightsail/Caddyfile` so the links already posted with the old address (Discord cards, calendar links) still work:
-   ```
-   52-65-81-10.sslip.io {
-   	redir https://{$WAYMARK_DOMAIN}{uri} permanent
-   }
-   ```
-   Copy the Caddyfile to the instance with the `scp` line above.
-3. On the instance, set `WAYMARK_DOMAIN=waymark.csie.org` in `/opt/waymark/.env`, then run `cd /opt/waymark && docker compose up -d --force-recreate`. Caddy gets the new certificate on its own.
-4. Rebuild the phone apps with `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_WAYMARK_URL` set to `https://waymark.csie.org`.
+1. Point the new name at 52.65.81.10 and wait until `dig +short NEW-NAME A` answers with it.
+2. In the Discord developer portal, add `https://NEW-NAME/api/v1/auth/discord/callback` as an OAuth redirect. Keep the old one.
+3. In `deploy/lightsail/Caddyfile`, make the old name a `redir` block like the sslip.io one, and copy the file to the instance.
+4. On the instance, set `WAYMARK_DOMAIN=NEW-NAME` in `/opt/waymark/.env`, then run `cd /opt/waymark && docker compose up -d --force-recreate`. Caddy gets the new certificate on its own.
+5. Rebuild the phone apps with the new address (`apps/mobile/BUILD.md`).
 
 ### Moving the database from Fly.io (done on 2026-12-02)
 

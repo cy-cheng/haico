@@ -1,6 +1,12 @@
-# Caddy gets a Let's Encrypt certificate for WAYMARK_DOMAIN once its DNS A record points at this instance,
+# Caddy gets a Let's Encrypt certificate for WAYMARK_DOMAIN once its DNS record points at this instance,
 # redirects http to https, and passes everything to the server container.
 {$WAYMARK_DOMAIN} {
 	encode zstd gzip
 	reverse_proxy waymark:8080
+}
+
+# The address the server used before waymark.csie.org was published. Links already sent with it (Discord cards, calendar
+# links, invites) are forwarded to the same path on the current domain.
+52-65-81-10.sslip.io {
+	redir https://{$WAYMARK_DOMAIN}{uri} permanent
 }
