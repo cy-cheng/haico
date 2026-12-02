@@ -4,9 +4,9 @@
 
 | 角色 | 演出者 | 操作 |
 | --- | --- | --- |
-| Alex | hanny | 主錄影、建立旅程、審閱並套用行程 |
+| Alex | hanny | 主錄影、建立旅程、在 App 審閱、在 Discord 套用行程 |
 | Mia | 臣亮言 | 分享 Reel、提出 Day 3 修改、按 Confirm |
-| Ben | VINSong | 投票、選春水堂分店 |
+| Ben | VINSong | 投票、用 Other branches 切換春水堂分店 |
 | Yuki | 第四位組員 | 投票、提出春水堂 |
 
 ## 開場實拍 · 00_activation.mp4
@@ -40,13 +40,13 @@
 
 | 素材 | 誰做什麼 | 需要拍到的畫面 |
 | --- | --- | --- |
-| `01_import.mp4` | Mia 貼永康牛肉麵的 Instagram Reel，同一則加「How about this for Day 2 lunch?」。Ben 和 Yuki 在地點卡投票。Yuki 傳「Let's get bubble tea at Chun Shui Tang after Longshan Temple.」，Ben 從實際選項選離龍山寺最近的分店。 | Discord 地點卡、兩人投票、分店選擇。Alex 在 Manage 暫停收集，Ben 傳「This message should not be imported.」，Alex 再恢復收集。 |
+| `01_import.mp4` | Mia 貼永康牛肉麵的 Instagram Reel，同一則加「How about this for Day 2 lunch?」。Ben 和 Yuki 在地點卡投票。Yuki 傳「Let's get bubble tea at Chun Shui Tang after Longshan Temple.」。Bot 會自動選一家分店，卡片上有 **Other branches**。Ben 按 **Other branches**，在只有他看得到的清單裡選離龍山寺最近的分店。 | Discord 地點卡、兩人投票、Ben 切換分店後卡片出現 **Changed**。Alex 在 Manage 暫停收集，Ben 傳「This message should not be imported.」，Alex 再恢復收集。 |
 | `02_place.mp4` | Alex 在 App 的 Map 開 Chun Shui Tang 和 Yong Kang Beef Noodle，再開 Trip memory 的 import log。 | 更正紀錄、原始訊息、Reel 來源各停兩秒，檢查期間被暫停收集的那則訊息有沒有進入紀錄。 |
 | `03_plan.mp4` | Alex 傳「@Waymark sum up what we just discussed」，在摘要範圍卡按 **All earlier**，讀完摘要按 **Generate plan**，在預覽上按 **Apply**。 | 真實摘要中的決定與未決事項、草案、採用後的行程。 |
 | `04_ai_chat.mp4` | Alex 在 AI Chat 輸入「Plan our free afternoon on Day 2, from 13:15 to 17:30. Use the places the group voted for, and keep the walking light.」讀完提案後按 **Apply**。 | 保留第一次完整回覆。拍下一段前，先看 Day 3 有沒有 08:30 中正紀念堂、16:00 西門站集合。如有出入，先截圖記下。 |
 | `05_change.mp4` | Mia 傳「@Waymark start Day 3 at 11:00 and drop Chiang Kai-shek Memorial Hall」。 | 保留 bot 真實回覆。若出現收集或摘要卡，拍下來，再到 **Trip → Day 3 → Ask AI** 送出同一句修改要求。出現提案後停三秒，讓 Alex 接著審閱。 |
-| `06_review.mp4` | Alex 在 App 開 **Trip → Day 3 → Details**，檢查差異後按 **Apply**。 | 逐項拍出「11:00 出發」「移除中正紀念堂」「16:00 西門站集合」，再停三秒拍新版本號。若 AI 只完成一項，保留實際結果。 |
-| `07_confirm.mp4` | Alex 左邊開 Discord 確認卡、右邊開 App 的 Trip → Day 3。Mia 在 Discord 按 **Confirm**。 | 拍到操作前的 0/4，觀察兩邊是否自行變成 1/4，停三秒後重新整理 App 確認狀態有保存。若必須手動重整才同步，記下來。 |
+| `06_review.mp4` | Alex 在 App 開 **Trip → Day 3 → Details** 檢查差異，**不要在 App 按 Apply**。檢查完回到 Discord，在 `05_change` 那張修改提案卡上按 **Apply**。 | 逐項拍出「11:00 出發」「移除中正紀念堂」「16:00 西門站集合」。按下 Apply 後，提案卡會變成 **Applied · Itinerary vN**，並出現 **Confirm version**；App 在幾秒內換成新版本，停三秒拍新版本號與 0/4。若 AI 只完成一項，保留實際結果。 |
+| `07_confirm.mp4` | Alex 左邊開 Discord 那張 **Applied · Itinerary vN** 卡、右邊開 App 的 Trip → Day 3。Mia 在那張卡按 **Confirm version**。 | 拍到操作前的 0/4，觀察兩邊是否自行變成 1/4，停三秒後重新整理 App 確認狀態有保存。若必須手動重整才同步，記下來。 |
 | `08_export.mp4` | Alex 在 **Manage → Export .ics** 下載並開啟行事曆。 | 看 Day 3 是否移除了中正紀念堂、保留西門站集合。回到 Trip → Day 3，停五秒作結。 |
 
 原稿剪輯位置沿用如下。Discord 群聊／規劃／修改／確認分別在 0:34–0:40、0:40–0:46、0:46–0:51、0:51–0:57。App 的 AI Chat 在 1:00–1:41，地點與來源在 1:53–2:22，Day 3 審閱在 2:22–2:50，確認與匯出在 2:50–3:13、3:13–3:30、3:30–3:47。
@@ -58,7 +58,7 @@
 | ID | Check | Expected | Actual / evidence | Result |
 | --- | --- | --- | --- | --- |
 | 1.1 | Reel shared in Discord | A Yong Kang Beef Noodle card appears and counts the votes. | | |
-| 1.2 | Ambiguous place | Members can choose a branch. Its place page retains the correction and original message. | | |
+| 1.2 | Ambiguous place | The bot picks one branch and offers the others under **Other branches**. After Ben switches to the branch nearest Longshan Temple, the card shows who changed it, and the place page shows the correction and the original message. | | |
 | 1.3 | Collection paused | The message sent during the pause is absent from the import log. | | |
 | 1.4 | Link with no place | Ben sends https://example.com while collection is active. The import log reports no places found and creates no place. | | |
 | 1.5 | Sources kept | The place page lists Mia's Reel and the Discord messages that mentioned the restaurant. | | |
@@ -70,7 +70,7 @@
 | 2.6 | Votes | The plan includes Yong Kang Beef Noodle, which the group voted for. | | |
 | 3.1 | Concurrent edits | Before the Day 3 request, Alex and Mia each open Trip → Day 2 → Ask AI and submit “Make the afternoon lighter”. Once both previews exist, Mia applies first. Alex's subsequent Apply prompts a refresh and Mia's change persists. | | |
 | 3.2 | Day 3 revision | Check the new start, removed stop and preserved meetup separately. | | |
-| 3.3 | New version | The accepted version starts with 0/4 confirmations. | | |
+| 3.3 | New version | Alex applies the proposal on the Discord card. The card turns into the applied version with **Confirm version**, and the accepted version starts with 0/4 confirmations. | | |
 | 3.4 | Cross-device confirmation | After Mia confirms in Discord, the Discord card and Alex's app show 1/4 before a manual refresh. | | |
 | 3.5 | Persistence | Alex reloads the app and still sees 1/4. | | |
 | 3.6 | Calendar export | The file contains one event per accepted stop. Check the removal and meetup against the accepted itinerary. | | |
