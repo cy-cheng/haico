@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-02",
+  "project_commit": "36af4cc9f6fd9c0bdabe97de471e9c79e2df9a79",
+  "directory": "milestone3",
+  "runtime": {
+    "platform": "darwin/arm64",
+    "node": "24.2.0",
+    "npm": "11.3.0"
+  },
+  "dependency_state": {
+    "discord.js": "14.28.1",
+    "normal_install": "npm ci"
+  },
+  "full_suite": {
+    "command": "npm test",
+    "exit_code": 0,
+    "test_files": 34,
+    "tests_passed": 253,
+    "tests_failed": 0,
+    "tests_skipped": 0,
+    "tests_cancelled": 0,
+    "tests_todo": 0
+  },
+  "discord_subset": {
+    "command": "node --import tsx --test apps/server/src/discord/gateway.test.ts apps/server/src/discord/e2e.test.ts",
+    "included_in_full_suite": true,
+    "connection": "Simulated Discord transport",
+    "exit_code": 0,
+    "gateway_tests_passed": 4,
+    "e2e_tests_passed": 6,
+    "tests_failed": 0,
+    "tests_skipped": 0
+  },
+  "type_check": {
+    "command": "npm run check",
+    "exit_code": 0,
+    "workspaces": {
+      "@waymark/mobile": "tsc --noEmit passed",
+      "@waymark/server": "tsc --noEmit passed",
+      "@waymark/contracts": "No standalone check script (workspace check uses --if-present)."
+    }
+  },
+  "scenario_replay": {
+    "comparison": "Output JSON matched the recorded result byte for byte in each case.",
+    "results": [
+      "ai-results.json",
+      "review-results.json",
+      "memory-results.json"
+    ]
+  }
+}

@@ -2,6 +2,14 @@
 
 Waymark helps a travel group turn shared places into a reviewed itinerary. This local preview opens the three-day Taipei Fall Trip with four members, an accepted v1 itinerary, and Mia’s pending Day 3 change. The server stores each decision in SQLite. The data in this demo is synthetic. The sample trip is in Taipei because Google’s Routes API returns no train or bus routes inside Japan, so a Kansai trip cannot show real transport comparisons or travel times; Taipei has full MRT and bus coverage. Its places use real Google place IDs and coordinates.
 
+The [Group 4 working-system report](GROUP_4_MILESTONE_3_REPORT.pdf) documents the user flow and three evaluation scenarios. To rebuild the [Typst source](GROUP_4_MILESTONE_3_REPORT.typ) from this directory, run `typst compile --font-path ../milestone2/fonts GROUP_4_MILESTONE_3_REPORT.typ`. After installing the workspace dependencies, reproduce the [reported observations](report/evaluation/) with:
+
+```sh
+node --import tsx report/evaluation/ai-replay.mjs
+node --import tsx report/evaluation/review.mjs
+node --import tsx report/evaluation/memory.mjs
+```
+
 ## What this build contains
 
 Commit `6c98a8d` is the current build. The tag `m3-preview-1` marks the earlier test build. The sections below separate what runs with no credentials, what is written but has only been checked against replayed or fake services, and what the [implementation plan](IMPLEMENTATION_PLAN.md) still schedules.

@@ -1,0 +1,91 @@
+{
+  "mode": "synthetic OpenRouter HTTP replay",
+  "request": "第三天十一點出發，跳過大阪城",
+  "trials": [
+    {
+      "trial": "Complete response",
+      "jobStatus": "succeeded",
+      "error": null,
+      "userFacingMessage": null,
+      "providerReplayAttempts": 1,
+      "repairRequested": false,
+      "repairReasons": [],
+      "acceptedVersion": 1,
+      "acceptedPlanUnchanged": true,
+      "newPendingProposals": 1,
+      "preview": {
+        "departure": "2026-11-22T11:00:00+09:00",
+        "removedCastle": true,
+        "movedDeparture": true,
+        "requestedEditsMet": 2,
+        "requestedEdits": 2,
+        "otherDaysUnchanged": true,
+        "splitUnchanged": true,
+        "meetup": "2026-11-22T16:00:00+09:00",
+        "warnings": [],
+        "differences": [
+          "Departure on 2026-11-22: 2026-11-22T08:30:00+09:00 → 2026-11-22T11:00:00+09:00",
+          "Remove Osaka Castle from 2026-11-22"
+        ]
+      },
+      "review": {
+        "reviewedBy": "alex",
+        "action": "apply",
+        "proposalStatus": "accepted",
+        "acceptedVersion": 2,
+        "confirmedBy": [
+          "mia"
+        ],
+        "groupSize": 4,
+        "acceptedMatchesPreview": true
+      }
+    },
+    {
+      "trial": "Well-formed response omits the requested departure change",
+      "jobStatus": "succeeded",
+      "error": null,
+      "userFacingMessage": null,
+      "providerReplayAttempts": 1,
+      "repairRequested": false,
+      "repairReasons": [],
+      "acceptedVersion": 1,
+      "acceptedPlanUnchanged": true,
+      "newPendingProposals": 1,
+      "preview": {
+        "departure": "2026-11-22T08:30:00+09:00",
+        "removedCastle": true,
+        "movedDeparture": false,
+        "requestedEditsMet": 1,
+        "requestedEdits": 2,
+        "otherDaysUnchanged": true,
+        "splitUnchanged": true,
+        "meetup": "2026-11-22T16:00:00+09:00",
+        "warnings": [],
+        "differences": [
+          "Remove Osaka Castle from 2026-11-22"
+        ]
+      },
+      "review": {
+        "reviewedBy": "alex",
+        "action": "keep original",
+        "proposalStatus": "rejected",
+        "acceptedVersion": 1,
+        "acceptedPlanUnchanged": true
+      }
+    },
+    {
+      "trial": "Response moves a protected meetup, including after repair",
+      "jobStatus": "failed",
+      "error": "UPSTREAM_UNAVAILABLE",
+      "userFacingMessage": "The planning model did not return a valid plan, even after one correction. Try again.",
+      "providerReplayAttempts": 2,
+      "repairRequested": true,
+      "repairReasons": [
+        "- 2026-11-22 has a split with a meetup at Namba Station 16:00. Keep the split groups and the meetup exactly as they are."
+      ],
+      "acceptedVersion": 1,
+      "acceptedPlanUnchanged": true,
+      "newPendingProposals": 0
+    }
+  ]
+}

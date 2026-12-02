@@ -1,7 +1,8 @@
-# Keep the two saved deliverables; ignore other generated PDFs.
+# Keep the milestone deliverables; ignore other generated PDFs.
 *.pdf
 !/milestone2/GROUP_4_MILESTONE_2.pdf
 !/milestone2/slides_presentation.pdf
+!/milestone3/GROUP_4_MILESTONE_3_REPORT.pdf
 
 # Local builds, compiler cache and logs.
 /milestone2/build/

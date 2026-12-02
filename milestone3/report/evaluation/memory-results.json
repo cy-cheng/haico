@@ -1,0 +1,42 @@
+{
+  "node": "v24.2.0",
+  "transport": "Fastify.inject with in-process channel message delivery",
+  "providers": "Synthetic OpenRouter and Google Places response replays",
+  "scope": {
+    "mode": "from_message",
+    "messageId": "5001"
+  },
+  "source": "Riverside café looks nice",
+  "sourceId": "5002",
+  "sourceAuthor": "ben",
+  "before": {
+    "state": "unresolved",
+    "cities": [
+      "Kyoto",
+      "Osaka"
+    ],
+    "place": null,
+    "revision": 1,
+    "importStatus": "needs_details"
+  },
+  "unknownPlace": {
+    "status": 422,
+    "code": "INVALID_INPUT"
+  },
+  "after": {
+    "state": "resolved",
+    "city": "Kyoto",
+    "revision": 2,
+    "importStatus": "imported",
+    "sourceIds": [
+      "5002"
+    ]
+  },
+  "collectionAfterPause": "paused",
+  "sourceIdsAfterPause": [
+    "5002"
+  ],
+  "jobsForEarlierOrPausedPosts": 0,
+  "replayedExtractionCalls": 1,
+  "replayedPlaceSearches": 1
+}
