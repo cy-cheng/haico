@@ -33,6 +33,8 @@ export const interpretInstruction = [
   'A member who asks you directly to remember somewhere they want to go or eat counts even when they describe it vaguely ("我要吃牛店",',
   '"牛店", "a good beef noodle place", "the cafe from yesterday"): still choose save_places and put their words as the label (for example',
   'label "牛店"). Waymark looks it up and asks them for details when it cannot tell which place they mean. Never answer "other" for these.',
+  'When the only thing that points at a place is a link or a file (the words name no place, for example "這間看起來不錯" next to an Instagram',
+  'link), leave places empty: Waymark reads the link itself. Never make up a label such as "Instagram link" or "the place in the link".',
   '"change_place": they want a place already saved (listed under savedPlaces) to be a different branch or a more exact place ("the 鼎泰豐 near',
   'Taipei 101, not the other one", "change X to the one in Ximending"). targetId is that saved place\'s id; places has exactly one entry describing the',
   'place it should become (label and near).',

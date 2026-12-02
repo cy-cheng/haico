@@ -111,6 +111,15 @@ function claim(db: DatabaseSync, ctx: Job, sourceId: string, expectedEpoch: numb
   })
 }
 
+// Words that point at a link or a post, or at "this place", without naming one.
+const pointingWords = /instagram|tiktok|youtube|threads|facebook|xiaohongshu|reels?|shorts?|posts?|links?|urls?|連結|链接|貼文|贴文|影片|視頻|地點|地点|這間|这间|這家|这家|這個|这个|這裡|这里|this|that|place|spot|restaurant|cafe|餐廳|餐厅|店|\s/gi
+
+// Whether a label is a name the message's own words carry (`evidence` is those words, normalized), not just words about a link.
+function namedIn(label: string, evidence: string): boolean {
+  const name = normalizeName(label)
+  return Boolean(name) && evidence.includes(name) && Boolean(normalizeName(label.replace(pointingWords, '')))
+}
+
 function linkOnly(source: Source): boolean {
   return Boolean(source.sharedPost) && !source.text.replace(urlPattern, '').trim()
 }
@@ -558,6 +567,12 @@ export async function runImport(deps: ImportDeps, ctx: Job, sourceId: string, ex
     const targeted = Boolean(request?.targetCandidateId)
     // A request arrives with its places already read from it; only a request that named none (a bare link, "save this") is read again.
     let specs = request?.places ?? []
+    // A link that says nothing (no preview text, no place of its own) is no reason to search for a place: the model sometimes labels it
+    // "Instagram link", and Places then answers with whatever matches those words. Only a label the words themselves carry is searched.
+    if (specs.length && !targeted && claimed.source.sharedPost && !direct.length && !seen.forModel.length) {
+      const evidence = normalizeName([words, audio.text ?? ''].join(' '))
+      specs = specs.filter(spec => namedIn(spec.label, evidence))
+    }
     if (specs.length) {
       grounded = [...direct, ...await ground(deps, ctx, claimed, specs, observe, targeted)]
     } else if (words.length >= 3 || audio.text || images.length || seen.forModel.length) {

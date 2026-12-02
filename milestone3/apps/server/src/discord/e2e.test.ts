@@ -772,6 +772,7 @@ const xiangshanCafe: Place = { id: 'place-xiangshan-cafe', name: 'Hilltop Cafe',
 const landmark101: Place = { id: 'place-101-landmark', name: 'Taipei 101', coordinates: { lat: 25.0339639, lng: 121.5644722 }, city: 'Taipei', address: 'Taipei 101, No. 7, Section 5, Xinyi Rd' }
 // The same building under a second place ID, a few steps away.
 const entrance101: Place = { id: 'place-101-entrance', name: 'Taipei 101', coordinates: { lat: 25.0336, lng: 121.5646 }, city: 'Taipei', address: '110, Taiwan, Taipei City, Xinyi District, No. 7' }
+const junk: Place = { id: 'place-junk', name: 'Taipei City Mall', coordinates: { lat: 25.0478, lng: 121.5170 }, city: 'Taipei' }
 
 // What the scripted model and Places say for one test, on top of the shared world. Anything not scripted falls through to it.
 type Script = {
@@ -918,6 +919,29 @@ test('asking for a removed place again puts it back and shows its card, while ch
   await bot.say(alex, `<@${botId}> https://www.google.com/maps/place/Tamsui+Old+Street/@25.1689,121.4441,17z/data=!4m5!3m4!1s0x0:0x0!8m2!3d25.1689!4d121.4441`)
   await bot.settle()
   assert.equal((await http()).memory.candidates[0].state, 'resolved')
+})
+
+test('an Instagram link with a few words next to the mention gets the placeholder, not a search for a label the model made up', async t => {
+  const trip = await startTrip(t, script({
+    interpret: request => /instagram/.test(request) && !/牛肉麵/.test(request) ? { action: 'save_places', places: [{ label: 'Instagram 連結地點', city: null, near: null, note: null }] } : undefined,
+    search: query => /instagram/i.test(query) ? [junk] : undefined,
+  }))
+  const { bot, http } = trip
+  const asked = await bot.say(mia, `<@${botId}> https://www.instagram.com/p/Cabc123/ 這間看起來不錯`)
+  await bot.settle()
+  assert.deepEqual(searchedBy(trip).filter(query => /instagram|連結/i.test(query)), [], 'no search for the invented label')
+  const view = await http()
+  assert.equal(view.memory.candidates.length, 1)
+  assert.equal(view.memory.candidates[0].state, 'unresolved')
+  assert.equal(view.memory.candidates[0].label, 'Place from Instagram')
+  assert.deepEqual(view.memory.candidates[0].choices, [])
+  assert.deepEqual(view.memory.candidates[0].sourceIds, [asked])
+  assert.match(bot.latest('Needs details').body.embeds[0].description, /No clear place name found/)
+
+  // A name the member typed next to the link is still searched.
+  await bot.say(ben, `<@${botId}> 永康街牛肉麵 https://www.instagram.com/p/Cxyz987/`)
+  await bot.settle()
+  assert.ok((await http()).memory.candidates.some(candidate => candidate.place?.id === 'place-yongkang-beef'))
 })
 
 test('the original post on a card shows no mention markup: the bot is dropped and a member becomes @name', async t => {
