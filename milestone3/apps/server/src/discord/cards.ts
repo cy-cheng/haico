@@ -154,13 +154,31 @@ export type ScopeCardState = {
   since: Id | null
 }
 
-export function summaryRange(choice: SummaryChoice, state: Pick<ScopeCardState, 'anchorMessageId' | 'replyMessageId'>): SummaryRange | null {
+// `here` is "Since last summary". It used to start at the mention itself, which left nothing to read when pressed right away (a
+// mention is never collected and nothing comes after it yet). Now it starts at the first collected message after the newest
+// summary, or reads everything when there is no summary yet. `view` is needed for that; without it `here` reads everything.
+export function summaryRange(choice: SummaryChoice, state: Pick<ScopeCardState, 'anchorMessageId' | 'replyMessageId'>, view?: TripView): SummaryRange | null {
   if (choice === 'all') return { mode: 'all_earlier' }
-  if (choice === 'here') return { mode: 'from_here', messageId: state.anchorMessageId }
+  if (choice === 'here') {
+    const last = view ? sinceLastSummary(view) : 'everything'
+    return last === 'everything' || last === 'nothing' ? { mode: 'all_earlier' } : { mode: 'from_here', messageId: last }
+  }
   return state.replyMessageId ? { mode: 'from_reply', messageId: state.replyMessageId } : null
 }
 
-const choiceNames: Record<SummaryChoice, string> = { reply: 'From reply', here: 'From here', all: 'All earlier' }
+// The first collected message after the newest summary: 'everything' when there is no summary, 'nothing' when nothing new came since.
+export function sinceLastSummary(view: TripView): Id | 'everything' | 'nothing' {
+  const newest = view.memory.summaries.reduce<number | null>((max, summary) => {
+    const at = Date.parse(summary.lastAt)
+    return Number.isFinite(at) && (max === null || at > max) ? at : max
+  }, null)
+  if (newest === null) return 'everything'
+  const next = view.memory.sources.filter(source => !source.deleted && source.origin !== 'app' && Date.parse(source.at) > newest)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0]
+  return next ? next.id : 'nothing'
+}
+
+const choiceNames: Record<SummaryChoice, string> = { reply: 'From reply', here: 'Since last summary', all: 'All earlier' }
 
 // Discord message IDs carry their send time.
 function sentAt(messageId: Id): string | null {
@@ -239,7 +257,8 @@ export function buildScopeCard(view: TripView, state: ScopeCardState, appOrigin:
         ? replyOk ? '**From reply** · Start at the message you replied to.'
           : '**From reply** · That message is before what Waymark may read.'
         : '**From reply** · Reply to a message when you mention Waymark to use this.',
-      '**From here** · Start at the message that mentioned Waymark.',
+      view.memory.summaries.length ? '**Since last summary** · What was said after the last summary.'
+        : '**Since last summary** · No summary yet, so everything Waymark may read.',
       '**All earlier** · Everything before it that Waymark may read.',
       '',
       `*${limit}*`,
@@ -247,7 +266,7 @@ export function buildScopeCard(view: TripView, state: ScopeCardState, appOrigin:
     ]),
   }, rows([
     button('scope', 'reply', tripId, state.replyMessageId ?? anchor, 'From reply', 2, { disabled: !replyOk }),
-    button('scope', 'here', tripId, anchor, 'From here', 1),
+    button('scope', 'here', tripId, anchor, 'Since last summary', 1),
     button('scope', 'all', tripId, anchor, 'All earlier', 2),
   ]))
 }

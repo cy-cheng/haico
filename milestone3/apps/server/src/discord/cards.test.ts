@@ -146,12 +146,13 @@ test('#18 Include earlier messages shows the count and range, Maybe later defers
   assert.equal(paused.trips.view.epoch, 3)
 })
 
-test('#18 a one-off summary offers From reply, From here and All earlier within the authorised range', async () => {
+test('#18 a one-off summary offers From reply, Since last summary and All earlier within the authorised range', async () => {
   const { cards, sent, trips, click } = setupCards(active({ mode: 'from_message', messageId: '600000000000000008' }))
   const address = await cards.onMention({ channelId, messageId: anchor, guildId, memberId: 'alex', replyToMessageId: replied })
   const card = sent.shown.get(address.messageId)!
   assert.equal(card.embeds[0].title, 'Summarize messages')
-  assert.deepEqual(labels(card), [['From reply', 2], ['From here', 1], ['All earlier', 2]])
+  assert.deepEqual(labels(card), [['From reply', 2], ['Since last summary', 1], ['All earlier', 2]])
+  assert.match(description(card), /Since last summary\*\* · What was said after the last summary\./)
   // The replied-to message is older than the authorised start, so From reply is disabled and refused.
   assert.equal((buttons(card)[0] as { disabled?: boolean }).disabled, true)
   assert.match(description(card), /From reply\*\* · That message is before what Waymark may read\./)
@@ -161,15 +162,21 @@ test('#18 a one-off summary offers From reply, From here and All earlier within 
   assert.equal(trips.calls.length, 0)
   assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Before what Waymark may read')
 
-  const here = click(alex, idOf(card, 'From here'), address)
+  // Nothing was said after the last summary yet: nothing to sum up, and no job.
+  await cards.handle(click(alex, idOf(card, 'Since last summary'), address))
+  assert.equal(trips.calls.length, 0)
+  assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Nothing new since the last summary')
+  // A message after it: the summary starts there (it used to start at the mention, which left nothing to read).
+  trips.view.memory.sources.push({ id: '600000000000000020', authorId: 'ben', text: 'Dadaocheng then', at: '2026-11-18T12:00:00Z', url: null, origin: 'discord' })
+  const here = click(alex, idOf(card, 'Since last summary'), address)
   await cards.handle(here)
-  assert.deepEqual(trips.calls.map(call => [call.key, call.cmd]), [[here.id, { kind: 'summarize', range: { mode: 'from_here', messageId: anchor } }]])
+  assert.deepEqual(trips.calls.map(call => [call.key, call.cmd]), [[here.id, { kind: 'summarize', range: { mode: 'from_here', messageId: '600000000000000020' } }]])
   assert.deepEqual(trips.calls[0].source, {
-    id: here.id, authorId: 'alex', text: 'Summarize from this message', origin: 'discord',
+    id: here.id, authorId: 'alex', text: 'Summarize since the last summary', origin: 'discord',
     url: `https://discord.com/channels/${guildId}/${channelId}/${address.messageId}`, at: trips.calls[0].source!.at,
   })
   assert.deepEqual(sent.edits.at(-1)!.message.embeds, [{
-    title: 'Summarizing · From here', color: orange, description: 'Requested by Alex. The summary appears below when it is ready.',
+    title: 'Summarizing · Since last summary', color: orange, description: 'Requested by Alex. The summary appears below when it is ready.',
   }])
   assert.deepEqual(sent.edits.at(-1)!.message.components, [])
   // A second click, from anyone, does not start another job.
@@ -178,7 +185,7 @@ test('#18 a one-off summary offers From reply, From here and All earlier within 
   assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Already summarizing')
   await cards.handle(here)
   assert.equal(trips.calls.length, 1)
-  assert.equal(sent.replies.length, 2)
+  assert.equal(sent.replies.length, 3)
 })
 
 test('#18 From reply and All earlier send their ranges, and a summary job posts #12 once when it finishes', async () => {
@@ -228,7 +235,7 @@ test('#18 summary buttons are refused when the trip is not collecting, and a pla
   const address = await cards.onMention({ channelId, messageId: anchor, memberId: 'alex' })
   const card = sent.shown.get(address.messageId)!
   trips.view = { ...trips.view, collection: 'paused' }
-  await cards.handle(click(alex, idOf(card, 'From here'), address))
+  await cards.handle(click(alex, idOf(card, 'Since last summary'), address))
   assert.equal(trips.calls.length, 0)
   assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Waymark is not collecting yet')
   assert.equal(sent.edits.at(-1)!.message.embeds[0].title, 'Which messages should I read?')

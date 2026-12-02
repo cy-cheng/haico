@@ -3,7 +3,7 @@ import { TripError } from '../review/service.js'
 import { explainGone } from './gone.js'
 import {
   buildClarifyCard, buildEditModal, buildErrorNote, buildReplyCard, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
-  buildSummaryCard, buildVenueModal, instructionField, isBefore, parseCardComponent, pollOf, summaryRange, venueField, type CardComponent,
+  buildSummaryCard, buildVenueModal, instructionField, isBefore, parseCardComponent, pollOf, sinceLastSummary, summaryRange, venueField, type CardComponent,
   type EarlierInfo, type GenerateState, type Reaction, type ScopeCardState, type SummaryChoice,
 } from './cards.js'
 import {
@@ -480,14 +480,17 @@ export function createCardAdapter(options: CardAdapterOptions) {
       }
       return repaint(actor, binding).then(() => undefined)
     }
-    const range = summaryRange(choice, binding)
+    if (choice === 'here' && sinceLastSummary(view) === 'nothing') {
+      return note(event, 'Nothing new since the last summary', 'Use All earlier to sum up everything again.')
+    }
+    const range = summaryRange(choice, binding, view)
     if (!range) return note(event, 'Reply to a message first', 'Mention Waymark as a reply to the message the summary should start from.')
     if (choice === 'reply' && component.target !== binding.replyMessageId) wrongCard()
     if (choice !== 'reply' && component.target !== binding.anchorMessageId) wrongCard()
-    if ('messageId' in range && isBefore(range.messageId, await startOfScope(actor, view))) {
+    if (choice === 'reply' && 'messageId' in range && isBefore(range.messageId, await startOfScope(actor, view))) {
       return note(event, 'Before what Waymark may read', 'Pick a later message, or use All earlier to summarize what was authorised.')
     }
-    const text = choice === 'all' ? 'Summarize all earlier messages' : choice === 'reply' ? 'Summarize from the replied message' : 'Summarize from this message'
+    const text = choice === 'all' ? 'Summarize all earlier messages' : choice === 'reply' ? 'Summarize from the replied message' : 'Summarize since the last summary'
     const job = await trips.run(actor, binding.tripId, { kind: 'summarize', range }, event.id, requestSource(event, text))
     const next = await save({ ...binding, failure: null, summarizing: { choice, by: actor.memberId, jobId: job.jobId, key: event.id } })
     await repaint(actor, next)
