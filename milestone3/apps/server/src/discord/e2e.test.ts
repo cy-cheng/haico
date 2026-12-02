@@ -767,6 +767,80 @@ test('a mention that asks for something is read: a place is saved even before co
 
 // ---------------------------------------------------------------- one place is one candidate, and what a request does to the list
 
+const xiangshan: Place = { id: 'place-xiangshan', name: '象山', coordinates: { lat: 25.027223, lng: 121.576499 }, city: 'Taipei', address: 'Xinyi District, Taipei' }
+const xiangshanCafe: Place = { id: 'place-xiangshan-cafe', name: 'Hilltop Cafe', coordinates: { lat: 25.0273, lng: 121.5767 }, city: 'Taipei' }
+
+// What the scripted model and Places say for one test, on top of the shared world. Anything not scripted falls through to it.
+type Script = {
+  extract?: (text: string) => { label: string; city?: string | null }[] | undefined
+  interpret?: (request: string) => object | undefined
+  search?: (query: string) => Place[] | undefined
+  searchNear?: (query: string, near: { lat: number; lng: number }, radius?: number) => Place[] | undefined
+}
+function script(rules: Script) {
+  return (outside: ReturnType<typeof world>) => {
+    const base = outside.adapters
+    const searched: string[] = []
+    outside.adapters = {
+      ...base,
+      model: observe => {
+        const model = base.model!(observe)
+        return {
+          ...model,
+          async generate(input) {
+            if (input.task === 'extract') {
+              const id = /Message ID: (\d+)/.exec(input.text)?.[1] ?? ''
+              const found = rules.extract?.(input.text)
+              if (found) return { mentions: found.map(item => ({ label: item.label, city: item.city ?? null, near: null, note: null, sourceIds: [id] })) } as never
+            }
+            if (input.task === 'interpret') {
+              const request = /^Request \(from a member\): (.*)$/m.exec(input.text)?.[1] ?? ''
+              const found = rules.interpret?.(request)
+              if (found) return { places: [], targetId: null, instruction: null, answer: null, ...found } as never
+            }
+            return model.generate(input)
+          },
+        }
+      },
+      places: observe => {
+        const places = base.places!(observe)
+        return {
+          ...places,
+          searchPlaces: async (tripId, query) => { searched.push(query); return rules.search?.(query) ?? places.searchPlaces(tripId, query) },
+          searchNear: async (tripId, query, near, radius) => {
+            searched.push(query)
+            return rules.searchNear?.(query, near, radius) ?? rules.search?.(query) ?? places.searchNear!(tripId, query, near, radius)
+          },
+        }
+      },
+    }
+    ;(outside as { searched?: string[] }).searched = searched
+  }
+}
+const searchedBy = (trip: { outside: unknown }) => (trip.outside as { searched: string[] }).searched
+
+test('a Maps link that names the place in English is matched to the one Google result next to it, but two close results are left to the group', async t => {
+  const trip = await startTrip(t, script({
+    searchNear: query => /Elephant Mountain/.test(query) ? [xiangshan] : /Busy Hill/.test(query) ? [xiangshan, xiangshanCafe] : undefined,
+  }))
+  const { bot, http } = trip
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(alex, 'https://www.google.com/maps/place/Elephant+Mountain/@25.0272,121.5765,17z/data=!3m1!4b1')
+  await bot.settle()
+  let view = await http()
+  assert.equal(view.memory.candidates.length, 1)
+  assert.equal(view.memory.candidates[0].state, 'resolved')
+  assert.equal(view.memory.candidates[0].place?.id, xiangshan.id)
+  assert.ok(bot.latest('象山'))
+
+  await bot.say(alex, 'https://www.google.com/maps/place/Busy+Hill/@25.0272,121.5765,17z/data=!3m1!4b1')
+  await bot.settle()
+  view = await http()
+  const busy = view.memory.candidates.find(candidate => candidate.label === 'Busy Hill')!
+  assert.equal(busy.state, 'unresolved')
+  assert.deepEqual(busy.choices.map(place => place.id).sort(), [xiangshan.id, xiangshanCafe.id].sort())
+})
+
 test('Include earlier messages counts only what would be read: not the bot, other bots, system notices, empty messages, mentions or outsiders', async t => {
   const trip = await startTrip(t)
   const { bot } = trip
