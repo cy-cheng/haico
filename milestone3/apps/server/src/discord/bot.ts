@@ -111,7 +111,12 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
     const view = await deps.trips.view(actor, tripId)
     if (view.collection === 'active') await backfill(view.trip.channelId, { since: await deps.scopeStart?.(actor, view) ?? null })
   }
-  const review = createReviewAdapter(deps.trips, transport, deps.appOrigin, { calendarLinks: deps.calendarLinks, store: deps.reviewStore })
+  // The review adapter tells the card adapter when a proposal was decided, so the #19 draft card closes. The card adapter is built next.
+  const late: { cards?: CardAdapter } = {}
+  const review = createReviewAdapter(deps.trips, transport, deps.appOrigin, {
+    calendarLinks: deps.calendarLinks, store: deps.reviewStore,
+    onProposalChanged: async (actor, tripId, proposalId) => { await late.cards?.refreshProposal(actor, tripId, proposalId) },
+  })
   review.restore()
   const cards = createCardAdapter({
     trips: deps.trips, transport, appOrigin: deps.appOrigin, review, store: deps.store, scopeStart: deps.scopeStart,
@@ -120,10 +125,16 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
       const channel = await client.channels.fetch(mention.channelId)
       if (!channel?.isTextBased()) return null
       const found = await channel.messages.fetch({ limit: 100, before: mention.messageId })
-      const oldest = [...found.values()].reduce<number | null>((min, message) => min === null || message.createdTimestamp < min ? message.createdTimestamp : min, null)
-      return { count: found.size, capped: found.size >= 100, since: oldest === null ? null : new Date(oldest).toISOString() }
+      // Only what would be read counts: the bot's own cards, other bots, system notices, empty messages and mentions are in the page too.
+      const readable: Message[] = []
+      for (const message of found.values()) {
+        if (await collector.collectable(toIncoming(message, client.user!.id))) readable.push(message)
+      }
+      const oldest = readable.reduce<number | null>((min, message) => min === null || message.createdTimestamp < min ? message.createdTimestamp : min, null)
+      return { count: readable.length, capped: found.size >= 100, since: oldest === null ? null : new Date(oldest).toISOString() }
     }),
   })
+  late.cards = cards
   const inflight = new Set<Promise<unknown>>()
   const track = (work: Promise<unknown>) => {
     const settled = work.then(() => undefined, () => undefined).finally(() => inflight.delete(settled))
@@ -143,7 +154,16 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
 
   client.on(Events.MessageCreate, message => {
     if (!client.user) return
-    track(handleMessage(toIncoming(message, client.user.id)).catch(error => log(`Waymark could not handle message ${message.id}.`, error)))
+    const botId = client.user.id
+    track((async () => {
+      const incoming = toIncoming(message, botId)
+      // "@Waymark save this" as a reply: the request is about the replied message, so it is read too.
+      if (incoming.mentionsBot && message.reference?.messageId) {
+        const replied = await message.fetchReference().catch(() => null)
+        incoming.replied = replied ? toIncoming(replied, botId) : null
+      }
+      await handleMessage(incoming)
+    })().catch(error => log(`Waymark could not handle message ${message.id}.`, error)))
   })
   // A message that is edited or deleted after it was collected: memory follows it.
   client.on(Events.MessageUpdate, (_before, after) => {

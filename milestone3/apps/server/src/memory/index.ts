@@ -7,8 +7,14 @@ import { memberTrip, TripError } from '../review/service.js'
 import { recordProviderAttempts } from '../usage/index.js'
 import type { MemoryAdapters } from './adapters.js'
 import { forgetSources, updateSource } from './lifecycle.js'
-import { ingestHandler, retryHandler, staleImport, type IngestPayload, type RetryPayload } from './import.js'
+import { ingestHandler, retryHandler, searchSpec, staleImport, tripArea, type IngestPayload, type PlaceRequest, type RetryPayload } from './import.js'
 import { currentWindow, inScope, rememberPlaces } from './scope.js'
+import { generateValidated } from '../model/repair.js'
+import {
+  interpretInstruction, interpretSchema, interpretValidator, nearWords, requestText, searchInstruction, searchSchema, searchValidator,
+  type Interpretation, type RequestInput,
+} from './assist.js'
+import { readableMentions } from './mentions.js'
 import { summarizeHandler } from './summarize.js'
 
 export { memoryMigration } from './schema.js'
@@ -27,6 +33,15 @@ export type MessageEvents = {
 
 export type IncomingShare = { source: Source; media: ScopedSource['media'] }
 
+/**
+ * What the Discord bot asks of memory for a message that mentioned it. `interpret` reads the request (one model call); `requestPlaces`
+ * stores the message and queues the import of the places it asked for, whatever the collection range is (the author asked directly).
+ */
+export type RequestPort = {
+  interpret(actor: Actor, tripId: string, input: RequestInput): Promise<Interpretation>
+  requestPlaces(actor: Actor, tripId: string, share: IncomingShare, request: PlaceRequest): Promise<JobRef>
+}
+
 export type MemoryService = {
   /** Registers `ingest`, `retry_import` and `summarize` on the queue, for the adapters that exist. Call before `queue.start()`. */
   register(): void
@@ -37,7 +52,7 @@ export type MemoryService = {
    */
   ingestMessage(tripId: string, message: IncomingShare): Promise<JobRef | null>
   /** `TripPort.onMessage` and `TripPort.searchPlaces`, for the server to expose next to the other trip methods. */
-  port: Pick<TripPort, 'onMessage' | 'searchPlaces'> & MessageEvents
+  port: Pick<TripPort, 'onMessage' | 'searchPlaces'> & MessageEvents & Partial<RequestPort>
   searchPlaces(actor: Actor, tripId: string, query: string): Promise<Place[]>
   readonly canSearch: boolean
 }
@@ -98,20 +113,72 @@ export function createMemoryService({ db, queue, adapters, importTimeoutMs }: {
     })
   }
 
+  /**
+   * Add place. A plain name is searched around the trip's area. A search that says where ("Starbucks near Taipei 101", "台北101附近的
+   * 星巴克") is read by the model into the place and its landmark, and the place is searched around that landmark, closest first, so the
+   * right branch of a chain comes first.
+   */
   async function searchPlaces(actor: Actor, tripId: string, query: string): Promise<Place[]> {
-    memberTrip(db, tripId, actor.memberId)
+    const view = memberTrip(db, tripId, actor.memberId)
     if (!adapters.places) throw new TripError(422, 'UNSUPPORTED_COMMAND', 'Place search is not available on this server.')
     const text = query.trim()
     if (text.length > 200) throw new TripError(422, 'INVALID_INPUT', 'Search for something shorter.')
     if (!text) return []
+    const observe = recordProviderAttempts(db)(tripId, null)
     try {
-      const places = await adapters.places(recordProviderAttempts(db)(tripId, null)).searchPlaces(tripId, text)
-      rememberPlaces(db, tripId, places)
-      return places
+      const places = adapters.places(observe)
+      let spec = { label: text, city: null, near: null, note: null } as { label: string; city: string | null; near: string | null; note: null }
+      if (adapters.model && nearWords.test(text)) {
+        spec = await generateValidated({
+          model: adapters.model(observe), validate: searchValidator(),
+          input: { task: 'interpret', instruction: searchInstruction, jsonSchema: searchSchema, text },
+        }).then(result => ({ ...result.value, note: null })).catch(() => spec)
+      }
+      const { options } = await searchSpec(places, tripId, spec, tripArea(view))
+      rememberPlaces(db, tripId, options)
+      return options
     } catch (error) {
       if (error instanceof ProviderError) throw new TripError(502, 'UPSTREAM_UNAVAILABLE', 'The map service could not answer. Try again.')
       throw error
     }
+  }
+
+  async function interpret(actor: Actor, tripId: string, input: RequestInput): Promise<Interpretation> {
+    const view = memberTrip(db, tripId, actor.memberId)
+    if (!adapters.model) throw new TripError(422, 'UNSUPPORTED_COMMAND', 'Reading requests is not available on this server.')
+    try {
+      return (await generateValidated({
+        model: adapters.model(recordProviderAttempts(db)(tripId, null)),
+        validate: interpretValidator(view.memory.candidates, input),
+        input: { task: 'interpret', instruction: interpretInstruction, jsonSchema: interpretSchema, text: requestText(view, input) },
+      })).value
+    } catch (error) {
+      if (error instanceof ProviderError) throw new TripError(502, 'UPSTREAM_UNAVAILABLE', 'The AI service could not read that. Try again.')
+      throw error
+    }
+  }
+
+  async function requestPlaces(actor: Actor, tripId: string, { source: incoming, media }: IncomingShare, request: PlaceRequest): Promise<JobRef> {
+    memberTrip(db, tripId, actor.memberId)
+    if (!canImport || !queue.has('ingest')) throw new TripError(422, 'UNSUPPORTED_COMMAND', 'Saving places is not available on this server.')
+    const source = cleanSource({ ...incoming, authorId: actor.memberId })
+    if (!source.id || !Number.isFinite(Date.parse(source.at))) throw new TripError(422, 'INVALID_INPUT', 'That message cannot be read.')
+    return transaction(db, () => {
+      const view = readTrip(db, tripId)
+      if (!view) throw new TripError(404, 'NOT_FOUND', 'Trip not found.')
+      if (view.trip.archived) throw new TripError(409, 'TRIP_ARCHIVED', 'This trip is archived.')
+      const earlier = view.memory.sources.find(item => item.id === source.id)
+      if (earlier?.importState) return { jobId: earlier.importState.jobId }
+      const { jobId } = queue.enqueue<IngestPayload>({
+        tripId, memberId: actor.memberId, kind: 'ingest', payload: { sourceId: source.id, epoch: view.epoch, request }, key: 'request:' + source.id,
+      })
+      // What is kept (and shown as the original post) has no mention markup: the bot's own mention is dropped, a member's becomes @name.
+      view.memory.sources.push({ ...source, text: readableMentions(source.text, view.members), importState: { status: 'queued', jobId } })
+      saveTrip(db, view)
+      db.prepare('INSERT INTO memory_sources (trip_id, source_id, epoch, media) VALUES (?, ?, ?, ?)')
+        .run(tripId, source.id, view.epoch, JSON.stringify(media.slice(0, maxMedia)))
+      return { jobId }
+    })
   }
 
   async function onMessage(channelId: string, source: Source, media: ScopedSource['media']): Promise<JobRef | null> {
@@ -147,7 +214,10 @@ export function createMemoryService({ db, queue, adapters, importTimeoutMs }: {
     },
     ingestMessage,
     searchPlaces,
-    port: { onMessage, searchPlaces, onMessageEdited, onMessageDeleted },
+    port: {
+      onMessage, searchPlaces, onMessageEdited, onMessageDeleted,
+      ...(adapters.model && { interpret }), ...(canImport && { requestPlaces }),
+    },
     canSearch: Boolean(adapters.places),
   }
 }

@@ -8,7 +8,7 @@ import {
 } from '../auth/store.js'
 import { localConfig, type ServerConfig } from '../config.js'
 import { JobFailure, JobQueue } from '../jobs/queue.js'
-import type { MemoryService, MessageEvents } from '../memory/index.js'
+import type { MemoryService, MessageEvents, RequestPort } from '../memory/index.js'
 import { toCalendar } from '../review/calendar.js'
 import { getAccepted, memberTrip, TripError } from '../review/service.js'
 import { readModes, type RouteService } from '../routes/service.js'
@@ -61,7 +61,7 @@ export type WaymarkServer = {
   app: FastifyInstance; queue: JobQueue; config: ServerConfig
   runHooks: RunHooks
   // `onMessage` and `searchPlaces` are present when a memory service was passed in.
-  trips: LocalTripPort & Partial<Pick<TripPort, 'onMessage' | 'searchPlaces'> & MessageEvents>
+  trips: LocalTripPort & Partial<Pick<TripPort, 'onMessage' | 'searchPlaces'> & MessageEvents & RequestPort>
 }
 
 // The HTTP status for a JobFailure that reaches the error handler directly (thrown by a handler's `validate`, which runs in the request).

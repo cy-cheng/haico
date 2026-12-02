@@ -13,7 +13,7 @@ import { tamsuiSearch, riversideSearch, raoheId, raoheSearch, mainStationId, sta
 import { applyMemoryEdit } from './edit.js'
 import { createMemoryService, type MemoryAdapters } from './index.js'
 import { extraction, groundPick, noMentions, summaryReply } from './fixtures.js'
-import { recordEpoch } from './scope.js'
+import { recordEpoch, rememberPlaces } from './scope.js'
 import { readAttempts, recordProviderAttempts, tripUsage, usageMigration } from '../usage/index.js'
 
 const tripId = 'taipei'
@@ -132,7 +132,8 @@ test('Tamsui shared by Mia and again by Ben ends up as one candidate with two so
 
 test('a place with a vague name becomes needs-details and a member resolves it from the choices', async t => {
   const share = message('ben', 'Riverside café looks nice')
-  const ctx = setup(t, { chat: [extraction(share.source.id, 'Riverside café')], places: [riversideSearch] })
+  // Two cafés of that name in different cities and nothing in the message or the trip to choose by: the model answers null.
+  const ctx = setup(t, { chat: [extraction(share.source.id, 'Riverside café'), groundPick(null)], places: [riversideSearch] })
   await ctx.run('mia', collect, 'collect-1')
   const job = await importOne(ctx, share)
   let view = ctx.view()
@@ -140,7 +141,7 @@ test('a place with a vague name becomes needs-details and a member resolves it f
   assert.equal(candidate.state, 'unresolved')
   assert.deepEqual(candidate.choices.map(place => place.id), ['place-riverside-newtaipei', 'place-riverside-taipei'])
   assert.deepEqual(view.memory.sources[0].importState, { status: 'needs_details', jobId: job })
-  assert.equal(ctx.calls.chat.length, 1, 'two identically named results are not sent to the model to guess between')
+  assert.equal(ctx.calls.chat.length, 2, 'identically named results go to the model, which may pick one by context or leave it open')
 
   await assert.rejects(ctx.run('ben', { kind: 'edit_memory', memoryRevision: 1, edit: { kind: 'resolve', candidateId: candidate.id, placeId: 'made-up' } }, 'bad'),
     { status: 422, code: 'INVALID_INPUT' })
@@ -492,7 +493,8 @@ test('adding, matching and resolving a place set its category tag, and tags that
   const tagged = ctx.view()
   tagged.memory.candidates[2].tags = ['Sights', 'Evening']
   saveTrip(ctx.db, tagged)
-  view = await edit(4, { kind: 'resolve', candidateId: tagged.memory.candidates[2].id, placeId: raoheId }, 'resolve-raohe')
+  rememberPlaces(ctx.db, tripId, [{ id: 'place-somewhere', name: 'Somewhere to eat', coordinates: { lat: 25.05, lng: 121.58 } }])
+  view = await edit(4, { kind: 'resolve', candidateId: tagged.memory.candidates[2].id, placeId: 'place-somewhere' }, 'resolve-somewhere')
   assert.deepEqual(view.memory.candidates[2].tags, ['Sights', 'Evening'])
   assert.equal(view.memory.candidates[2].state, 'resolved')
 

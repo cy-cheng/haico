@@ -47,6 +47,8 @@ export type Place = {
   address?: string; city?: string
   // Wave 2: Google's own classification (`primaryType` and `types` of the Places result), kept so the server can derive a category tag.
   primaryType?: string; types?: string[]
+  // The resource name of Google's first photo of the place (`places/{id}/photos/{ref}`), when the search returned one. Not a URL.
+  photo?: string
 }
 export type Candidate = {
   id: Id; label: string; state: 'unresolved' | 'resolved' | 'excluded'
@@ -54,6 +56,8 @@ export type Candidate = {
   votes: { memberId: Id; value: Reaction }[]
   notes?: { memberId: Id; text: string }[]
   tags?: string[]; description?: string
+  // A photo of the place, taken from Google Places when the place was saved. An https URL that needs no key.
+  photoUrl?: string
 }
 export type Preference = {
   id: Id; memberId: Id; text: string; confirmed: boolean; sourceIds: Id[]
@@ -277,7 +281,7 @@ export interface ReviewPort {
 }
 export interface ModelPort {
   generate(input: {
-    task: 'extract' | 'ground' | 'summarize' | 'draft' | 'revise'; instruction: string; text: string; images?: string[]
+    task: 'extract' | 'ground' | 'summarize' | 'draft' | 'revise' | 'interpret'; instruction: string; text: string; images?: string[]
     jsonSchema: Record<string, unknown>
   }): Promise<unknown>
 }

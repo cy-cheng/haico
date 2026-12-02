@@ -2,6 +2,7 @@ import type { Actor, AsyncCommand, Id, JobRef, Source, SyncCommand, TripPort, Tr
 import type { AuthenticatedReviewInteraction, ReviewCardBinding, ReviewMessageAddress, ReviewMessageTransport } from './review-adapter.js'
 import type { CardModal, ClarifyPending, EarlierInfo, SummaryChoice, SummaryDecision } from './cards.js'
 import type { ReviewMessage } from './review-cards.js'
+import type { RequestPort } from '../memory/index.js'
 
 // Everything the #18, #11, #22, #12 and #19 cards need from the rest of the server. A later package connects these.
 
@@ -14,11 +15,15 @@ export type BotRun = {
   (actor: Actor, tripId: Id, command: AsyncCommand, key: Id, discordSource?: Source): Promise<JobRef>
 }
 export type CardTrips = Pick<TripPort, 'forChannel' | 'view' | 'proposal' | 'job' | 'searchPlaces'> & { run: BotRun }
+  // Reading an @mention that asks for something (memory/assist.ts), and saving the places it asks for. Absent without a model or Places.
+  & Partial<RequestPort>
 
 // The slice of the #20/#21 adapter the generate card needs, so a finished draft shows up as a #20 card the review adapter owns.
 export interface ReviewCards {
   register(binding: ReviewCardBinding): void
   refresh(actor: Actor, address: ReviewMessageAddress): Promise<ReviewMessage>
+  // Redraws every #20 and #21 card of a proposal (it was replaced, so they should say so). Optional.
+  refreshProposal?(actor: Actor, tripId: Id, proposalId: Id): Promise<void>
 }
 
 // A click, or a dialog submit, that the transport has already authenticated.
@@ -47,7 +52,14 @@ export type CardBinding = Base & (
   | { kind: 'clarify'; candidateId: Id; pending?: ClarifyPending | null }
   | { kind: 'summary'; summaryId: Id; decision?: SummaryDecision | null; decisionKey?: Id; generateMessageId?: Id; pollMessageId?: Id }
   | { kind: 'poll'; summaryId: Id }
-  | { kind: 'generate'; jobId: Id; summaryId?: Id; by: Id; proposalId?: Id; reviewMessageId?: Id }
+  | {
+    kind: 'generate'; jobId: Id; summaryId?: Id; by: Id; proposalId?: Id; reviewMessageId?: Id
+    // The accepted plan version when the plan was asked for. A failed card stops offering Try again once a later version is applied.
+    baseVersion?: number
+    // Set while this request revises a pending proposal (Edit, or a change asked by mention): the draft that goes out of date when the
+    // new one lands, and the words asked, so Try again revises it again instead of drafting a second proposal.
+    revises?: { proposalId: Id; instruction: string }
+  }
 )
 
 // A binding before Discord has given it a message ID; the adapter fills in the channel, message and actor.
@@ -60,6 +72,10 @@ export interface CardStore {
   byJob(jobId: Id): Promise<CardBinding[]>
   // The #11 or #22 cards already posted for a candidate, so a second share redraws them instead of posting another.
   byCandidate(tripId: Id, candidateId: Id): Promise<CardBinding[]>
+  // The #12 cards already posted for a summary, so a summary is never posted twice.
+  bySummary(tripId: Id, summaryId: Id): Promise<CardBinding[]>
+  // The #19 cards that show this proposal, so they can close when it is applied, kept or replaced.
+  byProposal(tripId: Id, proposalId: Id): Promise<CardBinding[]>
 }
 
 export function jobOf(binding: CardBinding): Id | null {
@@ -83,6 +99,14 @@ export function memoryCardStore(): CardStore {
     async byCandidate(tripId, candidateId) {
       return [...bindings.values()].filter(binding => binding.tripId === tripId && (binding.kind === 'place' || binding.kind === 'clarify')
         && binding.candidateId === candidateId).map(binding => structuredClone(binding))
+    },
+    async bySummary(tripId, summaryId) {
+      return [...bindings.values()].filter(binding => binding.tripId === tripId && binding.kind === 'summary' && binding.summaryId === summaryId)
+        .map(binding => structuredClone(binding))
+    },
+    async byProposal(tripId, proposalId) {
+      return [...bindings.values()].filter(binding => binding.tripId === tripId && binding.kind === 'generate' && binding.proposalId === proposalId)
+        .map(binding => structuredClone(binding))
     },
   }
 }

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Pressable, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native'
 import type { Candidate } from '@waymark/contracts'
-import { clampInsets, placeable, totalInsets } from './mapGeo'
+import { clampInsets, clusterPins, placeable, quantizeZoom, totalInsets } from './mapGeo'
 import { landColor } from './mapStyle'
 import { MapSurface } from './MapSurface'
 import type { Corner, Insets, MapPin, MapSegment, SurfaceLine, SurfacePin } from './mapTypes'
@@ -28,7 +28,7 @@ export type MapCanvasProps = {
   attribution?: Corner
   /** Direction arrows along each segment. Default true. */
   showArrows?: boolean
-  /** Ignored: pins sit at their real positions and are not nudged apart (zoom in to separate close ones). Kept so existing callers compile. */
+  /** Ignored: pins sit at their real positions and are never nudged apart; pins that overlap at the current zoom are grouped into a numbered bubble instead. Kept so existing callers compile. */
   minPinDistance?: number
   pinSize?: number
   selectedPinSize?: number
@@ -59,6 +59,9 @@ export function MapCanvas({
 }: MapCanvasProps) {
   const reducedMotion = useReducedMotion()
   const [size, setSize] = useState({ width: 0, height: 0 })
+  // Camera zoom, rounded to a step so pins are regrouped a few times per pinch rather than on every frame. Null until the map reports it.
+  const [zoom, setZoom] = useState<number | null>(null)
+  const onZoom = (value: number) => setZoom(quantizeZoom(value))
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout
     if (Math.abs(width - size.width) > 0.5 || Math.abs(height - size.height) > 0.5) setSize({ width, height })
@@ -76,17 +79,35 @@ export function MapCanvas({
   const lit = (id: string) => !focus || focus.segment.from === id || focus.segment.to === id
   const rank = (pin: MapPin) => pin.id === selectedId ? 3 : focus && lit(pin.id) ? 2 : pin.ai ? 1 : 0
 
-  const surfacePins: SurfacePin[] = placed.map((pin) => {
+  // Pins that would overlap at this zoom become one bubble. The selected pin, the ends of the selected segment and named pins
+  // always stay visible on their own; higher-ranked pins seed the groups.
+  const { singles, groups } = clusterPins([...placed].sort((x, y) => rank(y) - rank(x)), zoom,
+    (pin) => pin.id === selectedId || !!pin.named || rank(pin) >= 2)
+  const fillOf = (pin: MapPin) => pin.anchor ? p.ink : pin.color ?? pinColors[pin.category ?? 'other']
+  const bubbles: SurfacePin[] = groups.map(({ members, lat, lng }) => {
+    const fills = new Set(members.map(fillOf))
+    const names = members.map((member) => member.label)
+    return {
+      id: `cluster:${members.map((member) => member.id).join(',')}`, lat, lng, selected: false, named: false, ai: false, rank: 0,
+      label: `${members.length} places: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ', …' : ''}. Zoom in`,
+      diameter: Math.min(40, 28 + 3 * Math.log2(members.length)), ringWidth: 2.5,
+      ringColor: fills.size === 1 ? [...fills][0] : p.ink, fill: p.card,
+      opacity: members.every((member) => member.dimmed || !lit(member.id)) ? dimmed : 1,
+      cluster: { ids: members.map((member) => member.id), points: members.map((member): [number, number] => [member.lng, member.lat]) },
+    }
+  })
+
+  const surfacePins: SurfacePin[] = singles.map((pin): SurfacePin => {
     const selected = pin.id === selectedId
     const diameter = selected ? selectedPinSize : pinSize
     return {
       id: pin.id, label: pin.label, lat: pin.lat, lng: pin.lng, diameter, selected,
       ringWidth: selected || pin.ring ? 3 : 1.5, ringColor: pin.ring ?? p.ink,
-      fill: pin.anchor ? p.ink : pin.color ?? pinColors[pin.category ?? 'other'],
+      fill: fillOf(pin),
       ai: !!pin.ai, named: selected || !!pin.named || (!!focus && lit(pin.id)),
       opacity: pin.dimmed || !lit(pin.id) ? dimmed : 1, rank: rank(pin),
     }
-  }).sort((x, y) => x.rank - y.rank)
+  }).concat(bubbles).sort((x, y) => x.rank - y.rank)
   const lines: SurfaceLine[] = drawn.map(({ segment, a, b, on }) => ({
     id: segment.id, from: [a.lng, a.lat], to: [b.lng, b.lat],
     color: segment.draft ? p.draft : segment.color ?? p.ink,
@@ -97,7 +118,8 @@ export function MapCanvas({
 
   return <View accessibilityLabel={accessibilityLabel} onLayout={onLayout} style={[{ flex: 1, overflow: 'hidden', backgroundColor: landColor }, style]}>
     {size.width > 0 && size.height > 0 && <MapSurface pins={surfacePins} lines={lines} selectedId={selectedId} onPin={onPin}
-      onLine={onSegment} onBackground={onBackground} padding={padding} attribution={{ corner: attribution, x: insets?.[attribution.endsWith('left') ? 'left' : 'right'] ?? 0, y: insets?.[attribution.startsWith('top') ? 'top' : 'bottom'] ?? 0 }} fitKey={fitKey} reducedMotion={reducedMotion} />}
+      onLine={onSegment} onBackground={onBackground} padding={padding} attribution={{ corner: attribution, x: insets?.[attribution.endsWith('left') ? 'left' : 'right'] ?? 0, y: insets?.[attribution.startsWith('top') ? 'top' : 'bottom'] ?? 0 }} fitKey={fitKey} reducedMotion={reducedMotion}
+      size={size} onZoom={onZoom} />}
     {/* The map draws the lines itself, so each tappable one also gets a screen-reader / keyboard button. */}
     {onSegment && drawn.map(({ segment, on }) => <Pressable key={segment.id} accessibilityRole="button" accessibilityLabel={segment.label ?? 'Route segment'}
       accessibilityState={{ selected: on }} onPress={() => onSegment(segment.id)}

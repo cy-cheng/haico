@@ -146,12 +146,13 @@ test('#18 Include earlier messages shows the count and range, Maybe later defers
   assert.equal(paused.trips.view.epoch, 3)
 })
 
-test('#18 a one-off summary offers From reply, From here and All earlier within the authorised range', async () => {
+test('#18 a one-off summary offers From reply, Since last summary and All earlier within the authorised range', async () => {
   const { cards, sent, trips, click } = setupCards(active({ mode: 'from_message', messageId: '600000000000000008' }))
   const address = await cards.onMention({ channelId, messageId: anchor, guildId, memberId: 'alex', replyToMessageId: replied })
   const card = sent.shown.get(address.messageId)!
   assert.equal(card.embeds[0].title, 'Summarize messages')
-  assert.deepEqual(labels(card), [['From reply', 2], ['From here', 1], ['All earlier', 2]])
+  assert.deepEqual(labels(card), [['From reply', 2], ['Since last summary', 1], ['All earlier', 2]])
+  assert.match(description(card), /Since last summary\*\* · What was said after the last summary\./)
   // The replied-to message is older than the authorised start, so From reply is disabled and refused.
   assert.equal((buttons(card)[0] as { disabled?: boolean }).disabled, true)
   assert.match(description(card), /From reply\*\* · That message is before what Waymark may read\./)
@@ -161,15 +162,21 @@ test('#18 a one-off summary offers From reply, From here and All earlier within 
   assert.equal(trips.calls.length, 0)
   assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Before what Waymark may read')
 
-  const here = click(alex, idOf(card, 'From here'), address)
+  // Nothing was said after the last summary yet: nothing to sum up, and no job.
+  await cards.handle(click(alex, idOf(card, 'Since last summary'), address))
+  assert.equal(trips.calls.length, 0)
+  assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Nothing new since the last summary')
+  // A message after it: the summary starts there (it used to start at the mention, which left nothing to read).
+  trips.view.memory.sources.push({ id: '600000000000000020', authorId: 'ben', text: 'Dadaocheng then', at: '2026-11-18T12:00:00Z', url: null, origin: 'discord' })
+  const here = click(alex, idOf(card, 'Since last summary'), address)
   await cards.handle(here)
-  assert.deepEqual(trips.calls.map(call => [call.key, call.cmd]), [[here.id, { kind: 'summarize', range: { mode: 'from_here', messageId: anchor } }]])
+  assert.deepEqual(trips.calls.map(call => [call.key, call.cmd]), [[here.id, { kind: 'summarize', range: { mode: 'from_here', messageId: '600000000000000020' } }]])
   assert.deepEqual(trips.calls[0].source, {
-    id: here.id, authorId: 'alex', text: 'Summarize from this message', origin: 'discord',
+    id: here.id, authorId: 'alex', text: 'Summarize since the last summary', origin: 'discord',
     url: `https://discord.com/channels/${guildId}/${channelId}/${address.messageId}`, at: trips.calls[0].source!.at,
   })
   assert.deepEqual(sent.edits.at(-1)!.message.embeds, [{
-    title: 'Summarizing · From here', color: orange, description: 'Requested by Alex. The summary appears below when it is ready.',
+    title: 'Summarizing · Since last summary', color: orange, description: 'Requested by Alex. The summary appears below when it is ready.',
   }])
   assert.deepEqual(sent.edits.at(-1)!.message.components, [])
   // A second click, from anyone, does not start another job.
@@ -178,7 +185,7 @@ test('#18 a one-off summary offers From reply, From here and All earlier within 
   assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Already summarizing')
   await cards.handle(here)
   assert.equal(trips.calls.length, 1)
-  assert.equal(sent.replies.length, 2)
+  assert.equal(sent.replies.length, 3)
 })
 
 test('#18 From reply and All earlier send their ranges, and a summary job posts #12 once when it finishes', async () => {
@@ -228,7 +235,7 @@ test('#18 summary buttons are refused when the trip is not collecting, and a pla
   const address = await cards.onMention({ channelId, messageId: anchor, memberId: 'alex' })
   const card = sent.shown.get(address.messageId)!
   trips.view = { ...trips.view, collection: 'paused' }
-  await cards.handle(click(alex, idOf(card, 'From here'), address))
+  await cards.handle(click(alex, idOf(card, 'Since last summary'), address))
   assert.equal(trips.calls.length, 0)
   assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Waymark is not collecting yet')
   assert.equal(sent.edits.at(-1)!.message.embeds[0].title, 'Which messages should I read?')
@@ -333,7 +340,7 @@ test('#22 Needs details: Add place opens the dialog, a search shows Clarified, A
   assert.equal(sent.modals.length, 1)
   assert.equal(sent.modals[0].modal.custom_id, `wm:clarify:find:${tripId}:riverside`)
   assert.equal(sent.modals[0].modal.title, 'Add place')
-  assert.equal(sent.modals[0].modal.components[0].components[0].label, 'Place name or address')
+  assert.equal(sent.modals[0].modal.components[0].components[0].label, 'Place, or which one (e.g. near a landmark)')
   assert.deepEqual(buildVenueModal(tripId, trips.view.memory.candidates[1]).components[0].components[0].custom_id, 'query')
 
   // No match and an empty query are told privately.
@@ -420,7 +427,8 @@ test('#22 Not this time excludes the candidate, keeps the source, and has no Und
   const closed = sent.edits.at(-1)!.message
   assert.equal(closed.embeds[0].title, '− Riverside café · skipped')
   assert.equal(closed.embeds[0].color, grey)
-  assert.match(description(closed), /^Added places are remembered, no need to explain again/)
+  assert.match(description(closed), /^Left off the shortlist\. The original share stays in trip memory\./)
+  assert.doesNotMatch(description(closed), /Added places|remembered/)
   assert.deepEqual(labels(closed), [['Open in app', 5]])
   assert.equal(trips.view.memory.sources.some(source => source.id === 'm2'), true)
   await cards.handle(skip)
@@ -708,4 +716,168 @@ test('every card stays within Discord limits with long, hostile member text', ()
   assert.throws(() => buildNoTripCard('http://localhost:3000', { guildId, channelId }))
   assert.throws(() => buildNoTripCard(appOrigin, { channelId: '1/../2' }))
   assert.throws(() => buildNoTripCard(appOrigin, { channelId, guildId: 'a b' }))
+})
+
+// ---------------------------------------------------------------- fixes found by the agent runs
+
+const cjkPoll = () => {
+  const view = active()
+  view.memory.summaries[0].poll = { id: 'poll1', question: '晚上要做什麼？', options: [
+    { id: '象山步道看夜景', label: '象山步道看夜景', voterIds: [] }, { id: '士林夜市吃宵夜', label: '士林夜市吃宵夜', voterIds: ['alex'] },
+    { id: 'night-market', label: 'Night market', voterIds: [] },
+  ] }
+  return view
+}
+
+test('a poll whose options have non-ASCII IDs still draws and takes votes, naming them by position', async () => {
+  const { cards, sent, trips, click } = setupCards(cjkPoll())
+  const address = await cards.postSummaryCard(alex, tripId, 's1', channelId, guildId)
+  const poll = sent.posts[1]
+  assert.equal(poll.message.embeds[0].title, '晚上要做什麼？')
+  assert.deepEqual(poll.message.components.map(row => idOf({ ...poll.message, components: [row] }, /./)),
+    [`wm:poll:vote:${tripId}:_0`, `wm:poll:vote:${tripId}:_1`, `wm:poll:vote:${tripId}:night-market`])
+  for (const row of poll.message.components) assert.ok(parseCardComponent(idOf({ ...poll.message, components: [row] }, /./)))
+  void address
+  await cards.handle(click(mia, idOf(poll.message, /^A /), poll.address))
+  assert.deepEqual(trips.calls.at(-1)!.cmd, { kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'vote_option', summaryId: 's1', pollId: 'poll1', optionId: '象山步道看夜景' } })
+  await cards.handle(click(mia, idOf(poll.message, /^C /), poll.address))
+  assert.deepEqual((trips.calls.at(-1)!.cmd as { edit: { optionId: string } }).edit.optionId, 'night-market')
+  // Old cards named an option by its ID: those buttons keep working.
+  await cards.handle(click(mia, `wm:poll:vote:${tripId}:night-market`, poll.address))
+  assert.deepEqual(trips.view.memory.summaries[0].poll!.options[2].voterIds, [])
+})
+
+test('a planning question whose option IDs cannot go in a button still gets one button per option, and the answer carries the real ID', async () => {
+  const { cards, sent, trips, click } = setupCards()
+  const summary = await cards.postSummaryCard(alex, tripId, 's1', channelId, guildId)
+  await cards.handle(click(alex, idOf(sent.shown.get(summary.messageId)!, 'Generate plan'), summary))
+  const generate = sent.posts.at(-1)!.address
+  const long = 'a'.repeat(60)
+  trips.finish('job1', { status: 'succeeded', result: { kind: 'clarify', question: '要去哪裡？',
+    options: [{ id: '淡水老街', label: '淡水', sourceIds: [] }, { id: long, label: 'Long ID', sourceIds: [] }] } })
+  await cards.onJobFinished('job1')
+  const question = sent.edits.at(-1)!.message
+  assert.deepEqual(buttons(question).filter(item => 'custom_id' in item).map(item => (item as { custom_id: string }).custom_id),
+    [`wm:generate:answer:${tripId}:_0`, `wm:generate:answer:${tripId}:_1`])
+  await cards.handle(click(alex, idOf(question, '淡水'), generate))
+  assert.deepEqual(trips.calls.at(-1)!.cmd, { kind: 'answer', jobId: 'job1', optionId: '淡水老街' })
+})
+
+test('a summary gets one card however many times it is announced, even at the same moment', async () => {
+  const { cards, sent } = setupCards()
+  const [first, second] = await Promise.all([
+    cards.postSummaryCard(alex, tripId, 's1', channelId, guildId), cards.postSummaryCard(mia, tripId, 's1', channelId, guildId),
+  ])
+  assert.deepEqual(first, second)
+  const again = await cards.postSummaryCard(alex, tripId, 's1', channelId, guildId)
+  assert.deepEqual(again, first)
+  assert.equal(sent.posts.filter(post => post.message.embeds[0].title === 'Discussion summary').length, 1)
+  assert.equal(sent.posts.filter(post => post.message.embeds[0].title === 'Day 2 afternoon').length, 1)
+})
+
+test('#18 finishes as "Summarized" with a link to the summary, even when the summary was posted by the announcer first, and does not post it twice', async () => {
+  const { cards, sent, trips, click } = setupCards(active({ mode: 'history' }))
+  const address = await cards.onMention({ channelId, messageId: anchor, guildId, memberId: 'alex', replyToMessageId: null })
+  await cards.handle(click(alex, idOf(sent.shown.get(address.messageId)!, 'All earlier'), address))
+  trips.finish('job1', { status: 'succeeded', result: { kind: 'summary', summaryId: 's1', sourceIds: ['m1'] } })
+  // The finished-job announcer posts #12 itself, while the chooser's redraws find the job done too.
+  const posted = await cards.postSummaryCard(alex, tripId, 's1', channelId, guildId)
+  await Promise.all([cards.onJobFinished('job1'), cards.refresh(alex, address), cards.onJobFinished('job1')])
+  assert.equal(sent.posts.filter(post => post.message.embeds[0].title === 'Discussion summary').length, 1)
+  const done = sent.shown.get(address.messageId)!
+  assert.equal(done.embeds[0].title, '✓ Summarized · All earlier')
+  assert.deepEqual(buttons(done).map(item => [item.label, 'url' in item ? item.url : '']), [
+    ['Jump to summary', `https://discord.com/channels/${guildId}/${channelId}/${posted.messageId}`], ['Open in app', `${appOrigin}/trips/${tripId}`],
+  ])
+})
+
+test('#18 keeps redrawing after a Discord hiccup instead of staying on "Summarizing"', async () => {
+  const { cards, sent, trips, click } = setupCards(active({ mode: 'history' }), { pollIntervalMs: 5 })
+  const address = await cards.onMention({ channelId, messageId: anchor, guildId, memberId: 'alex', replyToMessageId: null })
+  await cards.handle(click(alex, idOf(sent.shown.get(address.messageId)!, 'All earlier'), address))
+  const original = sent.transport.editMessage
+  let failures = 2
+  sent.transport.editMessage = async (target, message) => {
+    if (failures > 0 && message.embeds[0].title.startsWith('✓ Summarized')) { failures -= 1; throw new Error('Discord is busy') }
+    return original(target, message)
+  }
+  trips.finish('job1', { status: 'succeeded', result: { kind: 'summary', summaryId: 's1', sourceIds: ['m1'] } })
+  const deadline = Date.now() + 2000
+  while (sent.shown.get(address.messageId)!.embeds[0].title !== '✓ Summarized · All earlier' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal(sent.shown.get(address.messageId)!.embeds[0].title, '✓ Summarized · All earlier')
+  assert.equal(sent.posts.filter(post => post.message.embeds[0].title === 'Discussion summary').length, 1)
+  cards.close()
+})
+
+test('#19 closes when its proposal is applied, kept or replaced, and the Edit button and the review footer go with it', async () => {
+  const { cards, sent, trips, click } = setupCards()
+  const summary = await cards.postSummaryCard(alex, tripId, 's1', channelId, guildId)
+  await cards.handle(click(alex, idOf(sent.shown.get(summary.messageId)!, 'Generate plan'), summary))
+  const generate = sent.posts.at(-1)!.address
+  trips.proposals.set('p1', draft())
+  trips.finish('job1', { status: 'succeeded', result: { kind: 'proposal', proposalId: 'p1' } })
+  await cards.onJobFinished('job1')
+  assert.equal(sent.shown.get(generate.messageId)!.embeds[0].title, 'Draft itinerary')
+
+  const closeAs = async (status: 'accepted' | 'rejected' | 'stale') => {
+    trips.proposals.set('p1', { ...draft(), status })
+    await cards.refreshProposal(alex, tripId, 'p1')
+    return sent.shown.get(generate.messageId)!
+  }
+  const applied = await closeAs('accepted')
+  assert.equal(applied.embeds[0].title, '✓ Draft applied · Itinerary v1')
+  assert.equal(applied.embeds[0].color, grey)
+  assert.equal(applied.embeds[0].footer?.text, 'Applied. This draft is closed.')
+  assert.deepEqual(labels(applied), [['View proposal', 5], ['Open in app', 5]])
+  const kept = await closeAs('rejected')
+  assert.equal(kept.embeds[0].title, '✕ Draft not used · Kept original')
+  assert.deepEqual(labels(kept), [['View proposal', 5], ['Open in app', 5]])
+  const replaced = await closeAs('stale')
+  assert.equal(replaced.embeds[0].title, 'Draft replaced')
+  assert.doesNotMatch(replaced.embeds[0].footer!.text, /Review the proposal card/)
+  assert.ok(!labels(replaced).some(([label]) => label === 'Edit'))
+  limits(replaced)
+})
+
+test('#19 revising a pending draft closes the old proposal cards once the new one lands', async () => {
+  const { cards, sent, trips, review, click } = setupCards()
+  const summary = await cards.postSummaryCard(alex, tripId, 's1', channelId, guildId)
+  await cards.handle(click(alex, idOf(sent.shown.get(summary.messageId)!, 'Generate plan'), summary))
+  const generate = sent.posts.at(-1)!.address
+  trips.proposals.set('p1', draft())
+  trips.finish('job1', { status: 'succeeded', result: { kind: 'proposal', proposalId: 'p1' } })
+  await cards.onJobFinished('job1')
+  const refreshes: string[] = []
+  review.review.refreshProposal = async (_actor, _trip, proposalId) => { refreshes.push(proposalId) }
+  await cards.handle(click(mia, `wm:generate:revise:${tripId}:p1`, generate, { fields: { instruction: 'Start Day 3 at 11:00' } }))
+  assert.equal(sent.shown.get(generate.messageId)!.embeds[0].title, 'Working')
+  // The revision finishes: p1 is replaced by p2, so the #20 card of p1 is redrawn as out of date.
+  trips.proposals.set('p1', { ...draft(), status: 'stale' })
+  trips.proposals.set('p2', draft('p2'))
+  trips.finish('job2', { status: 'succeeded', result: { kind: 'proposal', proposalId: 'p2' } })
+  await cards.onJobFinished('job2')
+  assert.deepEqual(refreshes, ['p1'])
+  assert.equal(sent.shown.get(generate.messageId)!.embeds[0].title, 'Draft itinerary')
+})
+
+test('#19 a failed request closes once a later plan was applied, and Try again refuses a stale click', async () => {
+  const { cards, sent, trips, click } = setupCards()
+  const summary = await cards.postSummaryCard(alex, tripId, 's1', channelId, guildId)
+  await cards.handle(click(alex, idOf(sent.shown.get(summary.messageId)!, 'Generate plan'), summary))
+  const generate = sent.posts.at(-1)!.address
+  trips.finish('job1', { status: 'failed', error: { code: 'UPSTREAM_UNAVAILABLE', message: 'The planner did not answer.' } })
+  await cards.onJobFinished('job1')
+  const failed = sent.shown.get(generate.messageId)!
+  assert.deepEqual(labels(failed), [['Try again', 1], ['Open in app', 5]])
+
+  // Someone applied another plan since: the request is closed.
+  trips.view.accepted = { version: 1, itinerary: { days: [] }, confirmedBy: [] } as unknown as TripView['accepted']
+  await cards.refresh(alex, generate)
+  const closed = sent.shown.get(generate.messageId)!
+  assert.deepEqual(labels(closed), [['Open in app', 5]])
+  assert.match(description(closed), /^The planner did not answer\.\nA newer plan has been applied since, so this request is closed\.$/)
+  const calls = trips.calls.length
+  await cards.handle(click(mia, idOf(failed, 'Try again'), generate))
+  assert.equal(trips.calls.length, calls)
+  assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'A newer plan was applied')
 })
