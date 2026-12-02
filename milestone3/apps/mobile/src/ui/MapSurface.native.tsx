@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { Camera, GeoJSONSource, Layer, Map as MapLibreMap, Marker, type CameraRef, type LayerProps, type LngLatBounds } from '@maplibre/maplibre-react-native'
-import { fitTarget, lineFeatures, lineSource, overlayLayers, worldView, type FitTarget } from './mapGeo'
+import { expandCamera, fitTarget, lineFeatures, lineSource, overlayLayers, worldView, type FitTarget } from './mapGeo'
 import { cachedMapStyle, landColor, loadMapStyle, offlineStyle, type StyleJson } from './mapStyle'
 import type { LngLat, MapSurfaceProps } from './mapTypes'
 import { labelLift, PinDot, PinLabel } from './MapPinView'
@@ -28,7 +28,7 @@ const cameraFor = (target: FitTarget | null, padding: MapSurfaceProps['padding']
   return 'bounds' in target ? { bounds: target.bounds as LngLatBounds, padding } : { center: target.center, zoom: target.zoom, padding }
 }
 
-export function MapSurface({ pins, lines, selectedId, onPin, onLine, onBackground, padding, attribution, fitKey, reducedMotion }: MapSurfaceProps) {
+export function MapSurface({ pins, lines, selectedId, onPin, onLine, onBackground, padding, attribution, fitKey, reducedMotion, size, onZoom }: MapSurfaceProps) {
   // The style is fetched (and restyled) once per session. Until it settles, or if it cannot be had, the plain background shows.
   const [style, setStyle] = useState<StyleJson | null>(cachedMapStyle)
   useEffect(() => {
@@ -41,6 +41,20 @@ export function MapSurface({ pins, lines, selectedId, onPin, onLine, onBackgroun
   const camera = useRef<CameraRef>(null)
   const last = useRef({ fitKey, selectedId })
   const pinTap = useRef(0)
+  const zoom = useRef<number | null>(null)
+  const onRegion = ({ nativeEvent }: { nativeEvent: { zoom: number } }) => { zoom.current = nativeEvent.zoom; onZoom?.(nativeEvent.zoom) }
+
+  // A tapped bubble frames its pins (zooming in at least one step) so they come apart; a tapped pin goes to the caller.
+  const press = (pin: MapSurfaceProps['pins'][number]) => {
+    pinTap.current = Date.now()
+    if (!pin.cluster) return onPin?.(pin.id)
+    const { center, zoom: next } = expandCamera(pin.cluster.points, size.width, size.height, padding, zoom.current ?? 0)
+    try {
+      camera.current?.easeTo({ center, zoom: next, padding, duration: reducedMotion ? 0 : animateMs, easing: 'ease' })
+    } catch {
+      // Camera not mounted yet.
+    }
+  }
   const latest = useRef({ pins, padding })
   latest.current = { pins, padding }
 
@@ -71,6 +85,7 @@ export function MapSurface({ pins, lines, selectedId, onPin, onLine, onBackgroun
   const layers = overlayLayers(lines, { hit: !!onLine })
   return <MapLibreMap style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }} mapStyle={style as never}
     touchRotate={false} touchPitch={false} compass={false} logo={false} scaleBar={false} attribution attributionPosition={attributionAt(attribution)}
+    onRegionIsChanging={onRegion} onRegionDidChange={onRegion}
     onPress={() => { if (Date.now() - pinTap.current > pinTapWindowMs) onBackground?.() }}>
     <Camera ref={camera} initialViewState={initial} />
     {lines.length > 0 && <GeoJSONSource id={lineSource} data={lineFeatures(lines) as never}
@@ -83,7 +98,7 @@ export function MapSurface({ pins, lines, selectedId, onPin, onLine, onBackgroun
       {layers.map((layer) => <Layer key={layer.id} {...(layer as unknown as LayerProps)} />)}
     </GeoJSONSource>}
     {pins.map((pin) => <Marker key={pin.id} id={pin.id} lngLat={[pin.lng, pin.lat]} anchor="center"
-      onPress={onPin ? () => { pinTap.current = Date.now(); onPin(pin.id) } : undefined}>
+      onPress={onPin || pin.cluster ? () => press(pin) : undefined}>
       <PinDot pin={pin} />
     </Marker>)}
     {pins.filter((pin) => pin.named).map((pin) => <Marker key={`${pin.id}-label`} id={`${pin.id}-label`} lngLat={[pin.lng, pin.lat]} anchor="bottom" offset={[0, -labelLift(pin)]}>
