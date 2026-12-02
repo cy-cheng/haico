@@ -1,0 +1,6 @@
+# Caddy gets a Let's Encrypt certificate for WAYMARK_DOMAIN once its DNS A record points at this instance,
+# redirects http to https, and passes everything to the server container.
+{$WAYMARK_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy waymark:8080
+}

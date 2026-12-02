@@ -2,7 +2,64 @@
 
 One long-running host runs the HTTP API, Discord sign-in, the Discord bot, the trip link pages, the `/.well-known/` files and the job worker. SQLite lives on a persistent disk. A single container is enough; do not run two copies against one database file.
 
-## Deploy on Fly.io
+## Deploy on AWS Lightsail
+
+The live server runs on one Lightsail instance named `waymark` (Ubuntu 24.04, `micro_3_2`: 1 GB RAM, 40 GB SSD, $7 a month) in the project's selected Region, `ap-southeast-2` (Sydney). The static IP `waymark-ip` (52.65.81.10) is attached to it. The server is currently reached at `https://52-65-81-10.sslip.io` (sslip.io names resolve to the IP written in them, so this needs no DNS setup). `waymark.csie.org` is meant to replace it: its A record was requested but not yet published when the server moved; see "Switching to waymark.csie.org" below. `deploy/lightsail/compose.yaml` runs two containers: the server image and Caddy. Caddy gets and renews the Let's Encrypt certificate for `WAYMARK_DOMAIN` and proxies to the server. Only Caddy publishes ports (80, 443); the server listens only on the compose network. SQLite lives at `/opt/waymark/data/waymark.sqlite` on the instance disk. Lightsail container services are not used because they have no persistent disk, so SQLite would be lost on every deploy.
+
+The instance only runs the image. It is built on your machine, because the Expo web export needs more memory than the instance has. The AWS CLI commands use the `waymark` profile (`export AWS_PROFILE=waymark`). SSH uses the key `~/.ssh/waymark_lightsail`, which was added to the instance's `authorized_keys` through user data at creation.
+
+### Redeploy after a code change
+
+From `milestone3/`:
+
+```sh
+podman build --format docker -f deploy/Dockerfile -t waymark-server:lightsail .
+podman save --format docker-archive waymark-server:lightsail | gzip -1 | \
+  ssh -i ~/.ssh/waymark_lightsail ubuntu@52.65.81.10 'gunzip | docker load'
+scp -i ~/.ssh/waymark_lightsail deploy/lightsail/compose.yaml deploy/lightsail/Caddyfile ubuntu@52.65.81.10:/opt/waymark/
+ssh -i ~/.ssh/waymark_lightsail ubuntu@52.65.81.10 'docker tag localhost/waymark-server:lightsail waymark-server:lightsail && cd /opt/waymark && docker compose up -d && docker image prune -f'
+curl https://52-65-81-10.sslip.io/health
+```
+
+The upload sends about 330 MB uncompressed, so it takes a few minutes.
+
+### Settings and secrets
+
+`/opt/waymark/.env` on the instance (mode 600) holds `WAYMARK_DOMAIN` (now `52-65-81-10.sslip.io`) and the server keys. `compose.yaml` sets `WAYMARK_PUBLIC_URL=https://$WAYMARK_DOMAIN` and the fixed `WAYMARK_*` settings itself. To change a key, edit that file over SSH, then run `docker compose up -d`. To rebuild it from your local `.env`:
+
+```sh
+{ echo "WAYMARK_DOMAIN=52-65-81-10.sslip.io"; grep -E '^[A-Z_]+=.+' .env | grep -vE '^(EXPO_PUBLIC_|WAYMARK_(PUBLIC_URL|HOST|PORT|DB_PATH|DEV_SESSIONS|WEB_DIR)=)'; } | \
+  ssh -i ~/.ssh/waymark_lightsail ubuntu@52.65.81.10 'umask 077; cat > /opt/waymark/.env'
+```
+
+### Operating it
+
+- Logs: `ssh … 'cd /opt/waymark && docker compose logs -f waymark'` (or `caddy` for certificate problems).
+- Database shell: `ssh … 'sudo sqlite3 /opt/waymark/data/waymark.sqlite'`.
+- Backup while running: `ssh … 'sudo sqlite3 /opt/waymark/data/waymark.sqlite ".backup /tmp/waymark-backup.sqlite"'`, then `scp` it. For whole-disk backups, turn on automatic snapshots in the Lightsail console, or run `aws lightsail enable-add-on --resource-name waymark --add-on-request addOnType=AutoSnapshot` (snapshots cost extra).
+- The instance firewall allows 22, 80 and 443 (`aws lightsail get-instance-port-states --instance-name waymark`).
+- Costs come out of the project's credits while it is on the free plan. When the free plan ends or the credits run out, AWS pauses the project until it is upgraded to the paid plan in AWS Settings.
+
+### Switching to waymark.csie.org
+
+Once `dig +short waymark.csie.org A @ns1.csie.org` returns 52.65.81.10:
+
+1. In the Discord developer portal, add `https://waymark.csie.org/api/v1/auth/discord/callback` as an OAuth redirect. Keep the sslip.io one until the switch is done.
+2. Add a block at the end of `deploy/lightsail/Caddyfile` so the links already posted with the old address (Discord cards, calendar links) still work:
+   ```
+   52-65-81-10.sslip.io {
+   	redir https://{$WAYMARK_DOMAIN}{uri} permanent
+   }
+   ```
+   Copy the Caddyfile to the instance with the `scp` line above.
+3. On the instance, set `WAYMARK_DOMAIN=waymark.csie.org` in `/opt/waymark/.env`, then run `cd /opt/waymark && docker compose up -d --force-recreate`. Caddy gets the new certificate on its own.
+4. Rebuild the phone apps with `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_WAYMARK_URL` set to `https://waymark.csie.org`.
+
+### Moving the database from Fly.io (done on 2026-12-02)
+
+The data was moved like this: `VACUUM INTO '/data/migrate.sqlite'` on the Fly machine (a node `node:sqlite` script run over `fly ssh console`), then `fly ssh sftp get`, then the copy placed at `/opt/waymark/data/waymark.sqlite` before the first `docker compose up`. The Fly app `waymark-trips` and its volume were kept, and the machine was stopped with autostart off (`fly machine update <id> --autostart=false`, then `fly machine stop`). Do not start it again while Lightsail runs: both would connect the same Discord bot token. Run `fly apps destroy waymark-trips` once the old data is no longer needed.
+
+## Deploy on Fly.io (previous host)
 
 `fly.toml` in `milestone3/` describes one always-on machine in Tokyo (`nrt`, the closest Fly region to Taiwan) built from `deploy/Dockerfile`, with SQLite on a 1 GB volume and a `/health` check. The machine never sleeps, because the Discord bot keeps a gateway connection and the job queue runs in the same process. Keep it at one machine: two machines cannot share one SQLite file.
 

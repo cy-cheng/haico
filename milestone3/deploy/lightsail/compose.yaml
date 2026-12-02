@@ -1,0 +1,41 @@
+# The Waymark server on one Lightsail instance: the server container (API, web app, job worker, Discord bot, SQLite under ./data)
+# behind Caddy, which gets and renews the HTTPS certificate for WAYMARK_DOMAIN. See ../README.md, "Deploy on AWS Lightsail".
+# Run from /opt/waymark on the instance, next to Caddyfile and .env:  docker compose up -d
+services:
+  waymark:
+    image: waymark-server:lightsail
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WAYMARK_PUBLIC_URL: https://${WAYMARK_DOMAIN:?set WAYMARK_DOMAIN in .env}
+      WAYMARK_HOST: 0.0.0.0
+      WAYMARK_PORT: "8080"
+      WAYMARK_DB_PATH: /data/waymark.sqlite
+      WAYMARK_DEV_SESSIONS: "0"
+      WAYMARK_WEB_DIR: /app/web
+    # SQLite lives on the instance disk, so redeploys keep trips, sessions and queued jobs. Never run a second copy on this file.
+    volumes:
+      - ./data:/data
+    # Reachable only from Caddy on the compose network, not from the internet.
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    depends_on:
+      - waymark
+    environment:
+      WAYMARK_DOMAIN: ${WAYMARK_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

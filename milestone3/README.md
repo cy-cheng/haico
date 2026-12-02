@@ -233,6 +233,8 @@ On November 25, before the M2 restyle, Q1 ran the exported web app at 390 × 844
 
 ## Install a preview on Android or iPhone
 
+Step-by-step instructions for building against the hosted server (AWS Lightsail), including the Android keystore fingerprint and the Apple Team ID the server needs, are in [apps/mobile/BUILD.md](apps/mobile/BUILD.md). The summary below covers the general case.
+
 The `preview` profile builds a signed Android APK and an ad hoc iOS app. Both use `org.waymark.trip` and include the JavaScript bundle, so testers can open the sample Taipei trip offline. The profile sets `EXPO_PUBLIC_ALLOW_TEST_SESSION=1` to enable test sessions under **Manage**. Enter an HTTPS server address reachable from the phone and a token issued by that server. To test Discord sign-in and invitation links over cellular, build with `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_WAYMARK_URL` set to the hosted server (see above). An EAS cloud build does not read your shell. The `preview` profile therefore sets `"environment": "preview"`, so the build uses the EAS environment variables of that name, and keeps `EXPO_PUBLIC_ALLOW_TEST_SESSION=1` in its `env` block. Define the two addresses once (plain text is fine: they are public):
 
 ```sh
