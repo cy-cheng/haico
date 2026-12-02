@@ -4,6 +4,7 @@ import type { Candidate, MemoryEdit, Source, TripView } from '@waymark/contracts
 import { TripError } from '../review/service.js'
 import { tagFromPlace } from '../places/categories.js'
 import { knownPlace } from './scope.js'
+import { findByPlace, mergeCandidates } from './same.js'
 
 function stale(view: TripView): never {
   throw new TripError(409, 'STALE_BASE', 'Refresh this trip and review the new version.',
@@ -80,10 +81,14 @@ export function applyMemoryEdit(db: DatabaseSync, view: TripView, memberId: stri
         tagFromPlace(candidate, place)
         return
       }
-      candidate.state = 'resolved'
-      candidate.place = place
-      candidate.choices = []
-      tagFromPlace(candidate, place)
+      // Another candidate already holds this place: the two become one (their sources, votes and notes together), not two cards for it.
+      const same = findByPlace(view.memory.candidates, place, candidate)
+      const kept = same ? mergeCandidates(view, same, candidate) : null
+      const target = kept ?? candidate
+      target.state = 'resolved'
+      target.place = kept && kept !== candidate ? kept.place : place
+      target.choices = []
+      tagFromPlace(target, target.place)
       settleImports(view)
       planning = true
       break
@@ -116,7 +121,7 @@ export function applyMemoryEdit(db: DatabaseSync, view: TripView, memberId: stri
         ...(edit.url && { sharedPost: { url: edit.url, platform: 'Link', author: null, thumbnailUrl: null } }),
       }
       view.memory.sources.push(source)
-      const same = place ? view.memory.candidates.find(item => item.place?.id === place.id) : undefined
+      const same = place ? findByPlace(view.memory.candidates, place) : undefined
       if (same) {
         same.sourceIds.push(source.id)
         if (same.state === 'excluded') same.state = 'resolved'

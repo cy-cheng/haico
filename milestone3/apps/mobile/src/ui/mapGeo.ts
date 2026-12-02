@@ -127,3 +127,91 @@ export function overlayLayers(lines: readonly SurfaceLine[], { hit }: { hit: boo
   }
   return layers
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pin clustering: pins that would overlap at the current zoom are drawn as one numbered bubble. Distances are measured in
+// Web Mercator pixels (MapLibre's 512px world at zoom 0), so the grouping depends on the zoom only, not on panning.
+
+/** Pins closer than this many px (centre to centre) at the current zoom are grouped. A pin is ~29px across. */
+export const clusterRadius = 38
+/** From this zoom on nothing is grouped, so tapping a bubble always ends with its pins shown (even ones at the same spot). */
+export const maxClusterZoom = 17
+/** Zoom is rounded down to this step before grouping, so a pinch does not regroup the pins on every frame. */
+export const clusterZoomStep = 0.25
+
+const worldPx = (zoom: number) => 512 * 2 ** zoom
+const mercatorY = (lat: number) => {
+  const phi = Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI / 180
+  return (1 - Math.log(Math.tan(phi) + 1 / Math.cos(phi)) / Math.PI) / 2
+}
+/** [longitude, latitude] as px in a 512 * 2^zoom world. */
+export const project = ([lng, lat]: LngLat, zoom: number): [number, number] => [(lng + 180) / 360 * worldPx(zoom), mercatorY(lat) * worldPx(zoom)]
+
+export const quantizeZoom = (zoom: number) => Math.floor(zoom / clusterZoomStep) * clusterZoomStep
+
+export type ClusterInput = { id: string; lat: number; lng: number }
+export type PinGroup<T extends ClusterInput> = { members: T[]; lat: number; lng: number; bounds: [number, number, number, number] }
+
+/**
+ * Groups pins that would overlap at `zoom` (greedy, in the given order: earlier pins seed groups). Pins in `keep` are never
+ * grouped (the selected pin, the ends of the selected segment, named pins). Every returned group has two or more members;
+ * `singles` are the pins drawn as they are.
+ */
+export function clusterPins<T extends ClusterInput>(pins: readonly T[], zoom: number | null, keep: (pin: T) => boolean = () => false, radius = clusterRadius): { singles: T[]; groups: PinGroup<T>[] } {
+  if (zoom == null || zoom >= maxClusterZoom || pins.length < 2) return { singles: [...pins], groups: [] }
+  const seeds: { x: number; y: number; members: T[] }[] = []
+  const singles: T[] = []
+  for (const pin of pins) {
+    if (keep(pin)) { singles.push(pin); continue }
+    const [x, y] = project([pin.lng, pin.lat], zoom)
+    let best: (typeof seeds)[number] | null = null
+    let bestDistance = radius
+    for (const seed of seeds) {
+      const distance = Math.hypot(seed.x - x, seed.y - y)
+      if (distance < bestDistance) { best = seed; bestDistance = distance }
+    }
+    if (best) best.members.push(pin)
+    else seeds.push({ x, y, members: [pin] })
+  }
+  const groups: PinGroup<T>[] = []
+  for (const { members } of seeds) {
+    if (members.length === 1) { singles.push(members[0]); continue }
+    const lngs = members.map((member) => member.lng)
+    const lats = members.map((member) => member.lat)
+    groups.push({
+      members, lng: lngs.reduce((a, b) => a + b, 0) / lngs.length, lat: lats.reduce((a, b) => a + b, 0) / lats.length,
+      bounds: [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)],
+    })
+  }
+  return { singles, groups }
+}
+
+/** Zoom at which `bounds` (west, south, east, north) just fit inside the padded map, capped at `maxZoom`. */
+export function zoomForBounds([west, south, east, north]: [number, number, number, number], width: number, height: number, padding: Insets, maxZoom = maxClusterZoom): number {
+  const [x0, y1] = project([west, south], 0)
+  const [x1, y0] = project([east, north], 0)
+  const room = (size: number) => Math.max(1, size)
+  const scaleX = x1 - x0 > 0 ? room(width - padding.left - padding.right) / (x1 - x0) : Infinity
+  const scaleY = y1 - y0 > 0 ? room(height - padding.top - padding.bottom) / (y1 - y0) : Infinity
+  return Math.min(maxZoom, Math.log2(Math.min(scaleX, scaleY)))
+}
+
+/**
+ * Where to move the camera when a bubble is tapped: one step past the zoom at which its pins come apart (so the streets
+ * around stay in view rather than jumping to street level), never so far that they no longer all fit, and always at least
+ * one step in. Pins at one spot go straight to the zoom where nothing is grouped.
+ */
+export function expandCamera(points: readonly LngLat[], width: number, height: number, padding: Insets, currentZoom: number): { center: LngLat; zoom: number } {
+  const lngs = points.map((point) => point[0])
+  const lats = points.map((point) => point[1])
+  const bounds: [number, number, number, number] = [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)]
+  const members = points.map(([lng, lat], index) => ({ id: String(index), lng, lat }))
+  let split = maxClusterZoom
+  for (let zoom = quantizeZoom(currentZoom) + clusterZoomStep; zoom < maxClusterZoom; zoom += clusterZoomStep) {
+    const { groups } = clusterPins(members, zoom)
+    if (groups.length !== 1 || groups[0].members.length !== members.length) { split = zoom; break }
+  }
+  const fit = zoomForBounds(bounds, width, height, padding, Infinity) - 0.5
+  const zoom = Math.min(maxClusterZoom, fit, Math.max(currentZoom + 1, split + 1))
+  return { center: [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2], zoom }
+}

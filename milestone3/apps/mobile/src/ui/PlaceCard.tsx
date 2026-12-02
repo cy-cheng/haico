@@ -121,11 +121,11 @@ export function PlaceCard({ title, tags, category, area, thumbnailUrl, votes, on
   </SlideIn>
 }
 
-/** PlaceCard props for a trip-memory candidate (thumbnail from its first shared post, area from the place's city). */
+/** PlaceCard props for a trip-memory candidate (thumbnail from its first shared post, else the place's photo; area from the place's city). */
 export function placeCardProps(candidate: Candidate, view: TripView): Omit<PlaceCardProps, 'onOpen' | 'onClose'> {
   const thumbnailUrl = candidate.sourceIds
     .map((id) => view.memory.sources.find((source) => source.id === id)?.sharedPost?.thumbnailUrl)
-    .find((url): url is string => !!url) ?? null
+    .find((url): url is string => !!url) ?? candidate.photoUrl ?? null
   const area = candidate.place?.city ?? (candidate.state === 'unresolved' ? 'Needs details' : null)
   return { title: candidate.label, tags: candidate.tags, area, thumbnailUrl, votes: candidate.votes }
 }

@@ -208,6 +208,9 @@ export function distanceMeters(a: LatLng, b: LatLng): number {
   return 2 * earthRadius * Math.asin(Math.min(1, Math.sqrt(h)))
 }
 
+// How far from the middle of the map a link's own place can be and still count as that place when only its name differs.
+const middleOfMapMeters = 400
+
 const squash = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
 
 /** Whether two names plausibly name the same place: one holds the other ("Din Tai Fung" in "Din Tai Fung Xinyi Branch"). */
@@ -225,7 +228,7 @@ export type PlacePick = { kind: 'place'; place: Place } | { kind: 'unresolved'; 
 /**
  * Picks the place a link meant from search results, or says that it cannot tell. With the place's own coordinates, a result within 150 m
  * that has the right name (or is the only one that close) is the place. With only the middle of a map, the nearest result with the right
- * name within 3 km is. With no coordinates, one result with the right name is. Anything else leaves the choice to the group.
+ * name within 3 km is, or the only result within 400 m whatever its name (names in two languages). With no coordinates, one result with the right name is. Anything else leaves the choice to the group.
  */
 export function pickPlace(results: Place[], name: string | undefined, at: LatLng | undefined, exact: boolean | undefined): PlacePick {
   if (!results.length) return null
@@ -238,10 +241,18 @@ export function pickPlace(results: Place[], name: string | undefined, at: LatLng
     pick = near.find(named) ?? (near.length === 1 ? near[0] : undefined)
   } else if (at) {
     pick = name ? pool.find(place => named(place) && distance(place) <= 3000) : undefined
+    // The link names the place in one language and Google answers in another ("Elephant Mountain" and "象山"), so the names do not
+    // match. The middle of the map a link is copied from is on the place or within a street of it: when exactly one result is that close,
+    // it is the place. Two close results, or none, are still left to the group.
+    if (!pick && name) {
+      const close = pool.filter(place => distance(place) <= middleOfMapMeters)
+      if (close.length === 1) pick = close[0]
+    }
   } else {
     const matches = pool.filter(named)
     const same = pool.filter(place => name && squash(place.name) === squash(name))
-    pick = name && matches.length === 1 ? matches[0] : same.length === 1 ? same[0] : undefined
+    // Several places with the name (branches of a chain, neighbours): Google's first match is taken rather than asking the group.
+    pick = name ? same[0] ?? matches[0] : undefined
   }
   return pick ? { kind: 'place', place: pick } : { kind: 'unresolved', choices: pool.slice(0, 5) }
 }

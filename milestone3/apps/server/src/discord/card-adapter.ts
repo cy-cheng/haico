@@ -1,9 +1,9 @@
-import type { Actor, AsyncCommand, Candidate, Id, JobRef, MemoryEdit, Place, Proposal, SavedSummary, Source, SyncCommand, TripView } from '@waymark/contracts'
+import type { Actor, AsyncCommand, Candidate, Id, JobRef, MemoryEdit, Place, Proposal, SavedSummary, ScopedSource, Source, SyncCommand, TripView } from '@waymark/contracts'
 import { TripError } from '../review/service.js'
 import { explainGone } from './gone.js'
 import {
-  buildClarifyCard, buildEditModal, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
-  buildSummaryCard, buildVenueModal, instructionField, isBefore, parseCardComponent, pollOf, summaryRange, venueField, type CardComponent,
+  buildClarifyCard, buildEditModal, buildMergedCard, buildErrorNote, buildReplyCard, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
+  buildSummaryCard, buildVenueModal, instructionField, isBefore, optionByTarget, parseCardComponent, pollOf, sinceLastSummary, summaryRange, venueField, type CardComponent,
   type EarlierInfo, type GenerateState, type Reaction, type ScopeCardState, type SummaryChoice,
 } from './cards.js'
 import {
@@ -11,11 +11,18 @@ import {
 } from './ports.js'
 import type { ReviewMessageAddress } from './review-adapter.js'
 import { appHttpsOrigin, buildChangeProposalCard, type ReviewMessage } from './review-cards.js'
+import { similarNames } from '../links/maps.js'
 
 export type Mention = {
   channelId: Id; messageId: Id; guildId?: string; memberId: Id
   // The message the mention replied to, if it was a reply.
   replyToMessageId?: Id | null
+  // Set when the mention said something beyond the bot's name (see `requestOf` in messages.ts): it is read and acted on.
+  request?: {
+    text: string; repliedText: string | null; hasLinks: boolean
+    // The mention as a message to import, with the replied message's words, links and files.
+    share: { source: Source; media: ScopedSource['media'] }
+  }
 }
 
 export type CardAdapterOptions = {
@@ -130,6 +137,13 @@ export function createCardAdapter(options: CardAdapterOptions) {
     }) as AsyncCommand, requestSource(event, text))
   }
 
+  function reviseDraft(event: CardInteraction, actor: Actor, view: TripView, instruction: string, replacesProposalId: Id): Promise<JobRef> {
+    return send(actor, view, event.id, current => ({
+      kind: 'plan', base: { planVersion: current.accepted?.version ?? 0, memoryRevision: current.memory.revision },
+      request: { kind: 'revise', instruction }, replacesProposalId,
+    }) as AsyncCommand, requestSource(event, instruction))
+  }
+
   async function note(event: CardInteraction, title: string, description?: string): Promise<void> {
     await transport.replyPrivately(event, buildNote(title, description))
   }
@@ -169,7 +183,8 @@ export function createCardAdapter(options: CardAdapterOptions) {
       }
     }
     const since = binding.summarizing || binding.summarized ? null : await startOfScope(actor, view)
-    return { message: buildScopeCard(view, scopeState(binding, since), origin), binding, waiting }
+    const summaryUrl = binding.summaryMessageId ? discordLink(binding.guildId, { channelId: binding.channelId, messageId: binding.summaryMessageId }) : null
+    return { message: buildScopeCard(view, { ...scopeState(binding, since), summaryUrl }, origin), binding, waiting }
   }
 
   function candidateOf(view: TripView, candidateId: Id): Candidate {
@@ -182,6 +197,14 @@ export function createCardAdapter(options: CardAdapterOptions) {
       ?? (() => { throw new TripError(404, 'NOT_FOUND', 'That summary is no longer in the trip memory.') })()
   }
 
+  // The #20 card of a draft that has just been replaced goes out of date, and so does any #19 that still shows it.
+  async function closeReplaced(actor: Actor, tripId: Id, proposalId: Id, except: Id): Promise<void> {
+    await options.review?.refreshProposal?.(actor, tripId, proposalId).catch(() => undefined)
+    for (const card of await store.byProposal(tripId, proposalId)) {
+      if (card.messageId !== except) await refresh(actor, card).catch(() => undefined)
+    }
+  }
+
   async function ensureProposalCard(actor: Actor, binding: Binding<'generate'>, proposalId: Id): Promise<Binding<'generate'>> {
     if (binding.proposalId === proposalId && binding.reviewMessageId) return binding
     if (!options.review) return binding.proposalId === proposalId ? binding : await save({ ...binding, proposalId })
@@ -189,10 +212,12 @@ export function createCardAdapter(options: CardAdapterOptions) {
     const proposal = await trips.proposal(actor, binding.tripId, proposalId)
     const posted = await transport.postMessage(binding.channelId, buildChangeProposalCard(view, proposal, origin))
     if (posted.channelId !== binding.channelId) throw new Error('Discord posted the proposal card in another channel.')
-    const next = await save({ ...binding, proposalId, reviewMessageId: posted.messageId })
+    const { revises, ...rest } = binding
+    const next = await save({ ...rest, proposalId, reviewMessageId: posted.messageId })
     options.review.register({ ...posted, tripId: binding.tripId, proposalId })
     // Redraw with the exact base version; the first draw only had what the trip view holds.
     await options.review.refresh(actor, posted).catch(() => undefined)
+    if (revises && revises.proposalId !== proposalId) await closeReplaced(actor, binding.tripId, revises.proposalId, binding.messageId)
     return next
   }
 
@@ -200,6 +225,8 @@ export function createCardAdapter(options: CardAdapterOptions) {
     const job = await trips.job(actor, binding.tripId, binding.jobId)
     let state: GenerateState
     let waiting = false
+    // A request made against an older plan is closed once a newer version has been applied.
+    const superseded = binding.baseVersion !== undefined && (view.accepted?.version ?? 0) > binding.baseVersion
     if (job.status === 'succeeded') {
       const result = job.result
       if (result.kind === 'proposal') {
@@ -210,10 +237,10 @@ export function createCardAdapter(options: CardAdapterOptions) {
       } else if (result.kind === 'clarify') {
         state = { kind: 'clarify', question: result.question, options: (result.options ?? []).map(({ id, label }) => ({ id, label })) }
       } else {
-        state = { kind: 'failed', reason: 'The job finished without a proposal.', retryJobId: binding.jobId }
+        state = { kind: 'failed', reason: 'The job finished without a proposal.', retryJobId: binding.jobId, superseded }
       }
     } else if (job.status === 'failed') {
-      state = { kind: 'failed', reason: job.error.message, retryJobId: binding.jobId }
+      state = { kind: 'failed', reason: job.error.message, retryJobId: binding.jobId, superseded }
     } else if (job.status === 'cancelled') {
       state = { kind: 'cancelled' }
     } else {
@@ -228,9 +255,12 @@ export function createCardAdapter(options: CardAdapterOptions) {
     const view = await readView(actor, binding)
     switch (binding.kind) {
       case 'scope': return renderScope(actor, binding, view)
-      case 'place': return { message: buildPlaceCard(view, candidateOf(view, binding.candidateId), origin), binding, waiting: false }
-      case 'clarify':
-        return { message: buildClarifyCard(view, candidateOf(view, binding.candidateId), origin, binding.pending), binding, waiting: false }
+      case 'place': case 'clarify': {
+        const candidate = view.memory.candidates.find(item => item.id === binding.candidateId)
+        // Merged into another card of the same place.
+        if (!candidate) return { message: buildMergedCard(view, origin), binding, waiting: false }
+        return { message: binding.kind === 'place' ? buildPlaceCard(view, candidate, origin) : buildClarifyCard(view, candidate, origin, binding.pending), binding, waiting: false }
+      }
       case 'summary':
         return { message: buildSummaryCard(view, summaryOf(view, binding.summaryId), origin, binding.decision ?? null), binding, waiting: false }
       case 'poll': {
@@ -267,7 +297,8 @@ export function createCardAdapter(options: CardAdapterOptions) {
         const fresh = await store.get(binding)
         if (fresh && !closed) await refresh({ memberId: fresh.actorId }, fresh)
       } catch {
-        // The card keeps its last drawing; a later refresh or job-finished call will try again.
+        // The card keeps its last drawing. Try again on the next tick (bounded by maxPolls) in case Discord or the trip was briefly unavailable.
+        if (!closed) watch(binding)
       }
     }, pollMs)
     timer.unref?.()
@@ -303,39 +334,152 @@ export function createCardAdapter(options: CardAdapterOptions) {
     return post(actor, channelId, { kind, tripId, candidateId, guildId }, message)
   }
 
-  // #12. B1 calls this when a `summarize` job succeeds outside the Discord chooser (for example one started in the app).
-  async function postSummaryCard(actor: Actor, tripId: Id, summaryId: Id, channelId: Id, guildId?: string): Promise<ReviewMessageAddress> {
-    const view = await trips.view(actor, tripId)
-    if (view.trip.channelId !== channelId) wrongCard()
-    const summary = summaryOf(view, summaryId)
-    const posted = await post(actor, channelId, { kind: 'summary', tripId, summaryId, guildId }, buildSummaryCard(view, summary, origin))
-    // The direction options are their own blue-bar message under the summary.
-    const poll = buildPollCard(view, summary)
-    if (poll) {
-      const below = await post(actor, channelId, { kind: 'poll', tripId, summaryId, guildId }, poll)
-      await store.save({ kind: 'summary', ...posted, tripId, summaryId, guildId, actorId: actor.memberId, pollMessageId: below.messageId })
-    }
-    return posted
+  // #12. B1 calls this when a `summarize` job succeeds outside the Discord chooser (for example one started in the app), and the chooser
+  // calls it when it finds its own job done. Both can arrive for one summary (a poll tick and the finished-job event, a redraw after a
+  // restart), so a summary gets exactly one card: a call that finds one returns it, and calls that overlap share the same post.
+  const summaryPosts = new Map<Id, Promise<ReviewMessageAddress>>()
+  function postSummaryCard(actor: Actor, tripId: Id, summaryId: Id, channelId: Id, guildId?: string): Promise<ReviewMessageAddress> {
+    const key = `${tripId}:${summaryId}`
+    const running = summaryPosts.get(key)
+    if (running) return running
+    const work = (async () => {
+      const earlier = (await store.bySummary(tripId, summaryId)).find(card => card.channelId === channelId)
+      if (earlier) return { channelId: earlier.channelId, messageId: earlier.messageId }
+      const view = await trips.view(actor, tripId)
+      if (view.trip.channelId !== channelId) wrongCard()
+      const summary = summaryOf(view, summaryId)
+      const posted = await post(actor, channelId, { kind: 'summary', tripId, summaryId, guildId }, buildSummaryCard(view, summary, origin))
+      // The direction options are their own blue-bar message under the summary. A poll that cannot be drawn must not undo the summary.
+      const poll = buildPollCard(view, summary)
+      if (poll) {
+        const below = await post(actor, channelId, { kind: 'poll', tripId, summaryId, guildId }, poll).catch(() => null)
+        if (below) await store.save({ kind: 'summary', ...posted, tripId, summaryId, guildId, actorId: actor.memberId, pollMessageId: below.messageId })
+      }
+      return posted
+    })().finally(() => summaryPosts.delete(key))
+    summaryPosts.set(key, work)
+    return work
   }
 
   // #19, posted below the card that asked for the plan and redrawn as its job progresses.
-  async function postGenerateCard(actor: Actor, tripId: Id, channelId: Id, jobId: Id, summaryId?: Id, guildId?: string):
-    Promise<ReviewMessageAddress> {
+  async function postGenerateCard(actor: Actor, tripId: Id, channelId: Id, jobId: Id, summaryId?: Id, guildId?: string,
+    revises?: { proposalId: Id; instruction: string }): Promise<ReviewMessageAddress> {
     const view = await trips.view(actor, tripId)
     if (view.trip.channelId !== channelId) wrongCard()
     const message = buildGenerateCard(view, { kind: 'working', status: 'queued', by: actor.memberId,
       summaryMessages: view.memory.summaries.find(summary => summary.id === summaryId)?.messageCount }, origin)
-    const posted = await post(actor, channelId, { kind: 'generate', tripId, jobId, summaryId, by: actor.memberId, guildId }, message)
-    watch({ kind: 'generate', ...posted, tripId, jobId, by: actor.memberId, actorId: actor.memberId })
+    const binding = { kind: 'generate' as const, tripId, jobId, summaryId, by: actor.memberId, guildId, baseVersion: view.accepted?.version ?? 0,
+      ...(revises ? { revises } : {}) }
+    const posted = await post(actor, channelId, binding, message)
+    watch({ ...binding, ...posted, actorId: actor.memberId })
     return posted
   }
 
   // First mention: #18, or a Create-the-trip-in-the-app note when this channel has no trip. While collecting, a mention asks for a summary.
-  async function onMention(mention: Mention): Promise<ReviewMessageAddress> {
+  // A mention that says something is read first (`onRequest`) and only falls back to #18 when it asks for nothing Waymark can do.
+  // Returns null when the answer comes later (the place card of a saved place is posted when its import finishes).
+  function onMention(mention: Mention & { request?: undefined }): Promise<ReviewMessageAddress>
+  function onMention(mention: Mention): Promise<ReviewMessageAddress | null>
+  async function onMention(mention: Mention): Promise<ReviewMessageAddress | null> {
     const actor = { memberId: mention.memberId }
     const trip = await trips.forChannel(actor, mention.channelId)
     if (!trip) return transport.postMessage(mention.channelId, buildNoTripCard(origin, { channelId: mention.channelId, ...(mention.guildId && { guildId: mention.guildId }) }))
-    const view = await trips.view(actor, trip.id)
+    let view = await trips.view(actor, trip.id)
+    if (mention.request && trips.interpret) {
+      try {
+        const handled = await onRequest(actor, view, mention, mention.request)
+        if (handled !== undefined) return handled
+      } catch (error) {
+        // Said in the channel, not privately: a message has no private reply. Server errors keep their details to themselves.
+        const { flags: _private, ...note } = buildErrorNote(error)
+        return transport.postMessage(mention.channelId, note)
+      }
+      view = await trips.view(actor, trip.id)
+    }
+    return scopeCard(actor, view, mention)
+  }
+
+  // What a mention asked for, done the way the matching button would do it. Undefined: show #18 (asked to collect, or to summarize
+  // before collection is on, or said something that is not a place to save or change while nothing is being read yet).
+  async function onRequest(actor: Actor, view: TripView, mention: Mention, request: NonNullable<Mention['request']>):
+    Promise<ReviewMessageAddress | null | undefined> {
+    const tripId = view.trip.id
+    const key = mention.messageId
+    const source: Source = {
+      id: mention.messageId, authorId: actor.memberId, text: request.text || 'Request to Waymark', origin: 'discord',
+      url: discordLink(mention.guildId, mention), at: new Date().toISOString(),
+    }
+    const reply = (title: string, text?: string) => transport.postMessage(mention.channelId, buildReplyCard(title, text, origin, tripId))
+    const intent = await trips.interpret!(actor, tripId, { text: request.text, repliedText: request.repliedText, hasLinks: request.hasLinks })
+    // Until a scope was chosen Waymark reads nothing, so the first thing it has to offer is #18. Saving, changing and removing places
+    // work without it. Anything else gets #18 too, with the answer first when the model wrote one.
+    if (!view.scope && view.collection === 'inactive' && !['save_places', 'change_place', 'remove_place'].includes(intent.action)) {
+      const answer = intent.action === 'question' ? intent.answer : intent.action === 'other' ? intent.answer : null
+      if (answer) await reply('Waymark', answer)
+      return undefined
+    }
+    switch (intent.action) {
+      case 'save_places':
+      case 'change_place': {
+        if (!trips.requestPlaces) return reply('Saving places is not available', 'This server has no map service set up.')
+        await trips.requestPlaces(actor, tripId, request.share, {
+          places: intent.places, targetCandidateId: intent.action === 'change_place' ? intent.targetId : null,
+        })
+        // The #11 or #22 card follows when the place is looked up (jobs.ts).
+        return null
+      }
+      case 'remove_place': {
+        const candidate = view.memory.candidates.find(item => item.id === intent.targetId)
+        if (!candidate) return undefined
+        await editMemory(actor, view, { kind: 'exclude', candidateId: candidate.id }, key)
+        for (const card of await store.byCandidate(tripId, candidate.id)) await refresh(actor, card).catch(() => undefined)
+        return reply(`Removed ${candidate.place?.name ?? candidate.label}`, 'It is off the shortlist. Restore it in the app if that was a mistake.')
+      }
+      case 'summarize': {
+        if (view.collection !== 'active') return undefined
+        let choice: SummaryChoice = mention.replyToMessageId ? 'reply' : 'all'
+        if (choice === 'reply' && isBefore(mention.replyToMessageId!, await startOfScope(actor, view))) choice = 'all'
+        const anchors = { anchorMessageId: mention.messageId, replyMessageId: mention.replyToMessageId ?? null }
+        const range = summaryRange(choice, anchors)!
+        const job = await trips.run(actor, tripId, { kind: 'summarize', range }, key, { ...source, text: request.text || 'Summarize' })
+        // The same chooser a button press would leave behind: it shows the summary below itself when the job is done.
+        const binding: NewCardBinding & { kind: 'scope' } = {
+          kind: 'scope', tripId, guildId: mention.guildId, mode: 'summary', ...anchors, earlier: null,
+          summarizing: { choice, by: actor.memberId, jobId: job.jobId, key },
+        }
+        const posted = await post(actor, mention.channelId, binding, buildScopeCard(view,
+          scopeState({ ...binding, channelId: mention.channelId, messageId: '0', actorId: actor.memberId }, null), origin))
+        // The job may already be done; a redraw now catches that, and the job-finished event catches the rest.
+        await refresh(actor, posted).catch(() => undefined)
+        return posted
+      }
+      case 'plan': {
+        // A change asked while a draft is waiting revises that draft (as Edit does) instead of starting a second proposal.
+        let revises: { proposalId: Id; instruction: string } | undefined
+        const job = await send(actor, view, key, current => {
+          const pending = current.pending.filter(proposal => proposal.status === 'pending').at(-1)
+          revises = pending ? { proposalId: pending.id, instruction: intent.instruction } : undefined
+          return {
+            kind: 'plan', base: { planVersion: current.accepted?.version ?? 0, memoryRevision: current.memory.revision },
+            request: pending || current.accepted ? { kind: 'revise', instruction: intent.instruction } : { kind: 'draft', instruction: intent.instruction },
+            ...(pending ? { replacesProposalId: pending.id } : {}),
+          } as AsyncCommand
+        }, { ...source, text: intent.instruction })
+        return postGenerateCard(actor, tripId, mention.channelId, job.jobId, undefined, mention.guildId, revises)
+      }
+      case 'question':
+        return reply('Waymark', intent.answer)
+      case 'collect':
+        return undefined
+      case 'other':
+        // Words Waymark could not act on get an answer, not the summary chooser: the chooser is for a bare mention.
+        return reply('Waymark', intent.answer ?? 'I am not sure what you would like. Mention me with a place to save it, a question, '
+          + '"summarize", or a change to the plan. Mention me on its own for the reading and summary options.')
+    }
+  }
+
+  async function scopeCard(actor: Actor, view: TripView, mention: Mention): Promise<ReviewMessageAddress> {
+    const trip = view.trip
     const mode = view.collection === 'active' ? 'summary' : 'first'
     const binding: NewCardBinding & { kind: 'scope' } = {
       kind: 'scope', tripId: trip.id, guildId: mention.guildId, mode,
@@ -388,14 +532,17 @@ export function createCardAdapter(options: CardAdapterOptions) {
       }
       return repaint(actor, binding).then(() => undefined)
     }
-    const range = summaryRange(choice, binding)
+    if (choice === 'here' && sinceLastSummary(view) === 'nothing') {
+      return note(event, 'Nothing new since the last summary', 'Use All earlier to sum up everything again.')
+    }
+    const range = summaryRange(choice, binding, view)
     if (!range) return note(event, 'Reply to a message first', 'Mention Waymark as a reply to the message the summary should start from.')
     if (choice === 'reply' && component.target !== binding.replyMessageId) wrongCard()
     if (choice !== 'reply' && component.target !== binding.anchorMessageId) wrongCard()
-    if ('messageId' in range && isBefore(range.messageId, await startOfScope(actor, view))) {
+    if (choice === 'reply' && 'messageId' in range && isBefore(range.messageId, await startOfScope(actor, view))) {
       return note(event, 'Before what Waymark may read', 'Pick a later message, or use All earlier to summarize what was authorised.')
     }
-    const text = choice === 'all' ? 'Summarize all earlier messages' : choice === 'reply' ? 'Summarize from the replied message' : 'Summarize from this message'
+    const text = choice === 'all' ? 'Summarize all earlier messages' : choice === 'reply' ? 'Summarize from the replied message' : 'Summarize since the last summary'
     const job = await trips.run(actor, binding.tripId, { kind: 'summarize', range }, event.id, requestSource(event, text))
     const next = await save({ ...binding, failure: null, summarizing: { choice, by: actor.memberId, jobId: job.jobId, key: event.id } })
     await repaint(actor, next)
@@ -438,7 +585,22 @@ export function createCardAdapter(options: CardAdapterOptions) {
         await repaint(actor, binding)
         return note(event, 'Nothing to add yet', 'Press Add place and search for the venue first.')
       }
-      await editMemory(actor, view, { kind: 'resolve', candidateId: candidate.id, placeId: binding.pending.placeId }, event.id)
+      const placeId = binding.pending.placeId
+      const after = await editMemory(actor, view, { kind: 'resolve', candidateId: candidate.id, placeId }, event.id)
+      // That place was already on the list: the two candidates became one. This card now shows the one that is left, and the other cards
+      // of that place are redrawn with the sources and votes that came over.
+      if (!after.memory.candidates.some(item => item.id === candidate.id)) {
+        const kept = after.memory.candidates.find(item => candidate.sourceIds.length && candidate.sourceIds.every(id => item.sourceIds.includes(id)))
+          ?? after.memory.candidates.find(item => item.place?.id === placeId)
+        if (kept) {
+          const next = await save({ kind: 'place', channelId: binding.channelId, messageId: binding.messageId, tripId: binding.tripId,
+            guildId: binding.guildId, actorId: binding.actorId, candidateId: kept.id })
+          for (const other of await store.byCandidate(binding.tripId, kept.id)) {
+            if (other.messageId !== binding.messageId) await refresh(actor, other).catch(() => undefined)
+          }
+          return repaint(actor, next).then(() => undefined)
+        }
+      }
       return repaint(actor, binding).then(() => undefined)
     }
     // The dialog submit: search, then show the result on the card, or let the member pick when several match.
@@ -448,7 +610,9 @@ export function createCardAdapter(options: CardAdapterOptions) {
     if (!places.length) {
       return note(event, 'No place found', `Nothing matched “${query.slice(0, 60)}”. Try the venue name with its area, or add it in the app.`)
     }
-    if (places.length === 1) return clarified(actor, binding, places[0])
+    // One result, or results that are all the same place under one name (branches of a chain, neighbours): Waymark picks the first
+    // (closest to the landmark the search named, or Google's best match). The card shows it and Add to shortlist still has to be pressed.
+    if (places.length === 1 || places.every(place => similarNames(place.name, places[0].name))) return clarified(actor, binding, places[0])
     const reply = await transport.replyPrivately(event, buildPlacePicker(binding.tripId, query, places))
     pickers.set(reply.messageId, { cardMessageId: binding.messageId, channelId: binding.channelId, tripId: binding.tripId,
       candidateId: candidate.id, memberId: actor.memberId, places })
@@ -488,7 +652,7 @@ export function createCardAdapter(options: CardAdapterOptions) {
     const view = await readView(actor, binding)
     const summary = summaryOf(view, binding.summaryId)
     const poll = pollOf(summary)
-    const option = poll?.options.find(item => item.id === component.target)
+    const option = poll ? optionByTarget(poll.options, component.target) : undefined
     if (!poll || !option) {
       await repaint(actor, binding)
       return note(event, 'That option is gone', 'The card now shows the current options.')
@@ -533,10 +697,18 @@ export function createCardAdapter(options: CardAdapterOptions) {
         await repaint(actor, binding)
         return note(event, 'Already retried', 'The card shows the newest attempt.')
       }
-      next = await planDraft(event, actor, view, 'Try generating the plan again')
+      if (binding.baseVersion !== undefined && (view.accepted?.version ?? 0) > binding.baseVersion) {
+        await repaint(actor, binding)
+        return note(event, 'A newer plan was applied', 'This request is closed. Ask for a change to the current plan instead.')
+      }
+      // A request that revised a draft revises it again while that draft is still waiting; otherwise it starts a plan.
+      const waiting = binding.revises && view.pending.some(proposal => proposal.id === binding.revises!.proposalId && proposal.status === 'pending')
+      next = waiting
+        ? await reviseDraft(event, actor, view, binding.revises!.instruction, binding.revises!.proposalId)
+        : await planDraft(event, actor, view, 'Try generating the plan again')
     } else {
-      const option = job.status === 'succeeded' && job.result.kind === 'clarify'
-        ? job.result.options?.find(item => item.id === component.target) : undefined
+      const option = job.status === 'succeeded' && job.result.kind === 'clarify' && job.result.options
+        ? optionByTarget(job.result.options, component.target) : undefined
       if (!option) {
         await repaint(actor, binding)
         return note(event, 'That question was already answered', 'The card shows the newest attempt.')
@@ -544,7 +716,7 @@ export function createCardAdapter(options: CardAdapterOptions) {
       next = await trips.run(actor, binding.tripId, { kind: 'answer', jobId: binding.jobId, optionId: option.id }, event.id,
         requestSource(event, option.label))
     }
-    await repaint(actor, await save({ ...binding, jobId: next.jobId, by: actor.memberId, actorId: actor.memberId }))
+    await repaint(actor, await save({ ...binding, jobId: next.jobId, by: actor.memberId, actorId: actor.memberId, baseVersion: view.accepted?.version ?? 0 }))
   }
 
   // Edit opens a dialog for what should change; its submit asks for a revised draft that replaces the pending proposal.
@@ -557,14 +729,11 @@ export function createCardAdapter(options: CardAdapterOptions) {
     if (component.action === 'edit') return transport.openModal(event, buildEditModal(binding.tripId, proposal.id))
     const instruction = event.fields?.[instructionField]?.trim() ?? ''
     if (instruction.length < 3 || instruction.length > 1000) return note(event, 'Say what should change', 'Use 3 to 1000 characters.')
-    const job = await send(actor, view, event.id, current => ({
-      kind: 'plan', base: { planVersion: current.accepted?.version ?? 0, memoryRevision: current.memory.revision },
-      request: { kind: 'revise', instruction }, replacesProposalId: proposal.id,
-    }) as AsyncCommand, requestSource(event, instruction))
+    const job = await reviseDraft(event, actor, view, instruction, proposal.id)
     const replaced = binding.reviewMessageId
-    await repaint(actor, await save({ ...binding, jobId: job.jobId, by: actor.memberId, actorId: actor.memberId,
-      proposalId: undefined, reviewMessageId: undefined }))
-    // The old #20 card goes out of date once the revised draft replaces it.
+    await repaint(actor, await save({ ...binding, jobId: job.jobId, by: actor.memberId, actorId: actor.memberId, baseVersion: view.accepted?.version ?? 0,
+      revises: { proposalId: proposal.id, instruction }, proposalId: undefined, reviewMessageId: undefined }))
+    // The old #20 card is redrawn once the revised draft replaces it (ensureProposalCard); this redraw shows it while the new one is made.
     if (replaced) await options.review?.refresh(actor, { channelId: binding.channelId, messageId: replaced }).catch(() => undefined)
   }
 
@@ -597,6 +766,11 @@ export function createCardAdapter(options: CardAdapterOptions) {
     return true
   }
 
+  // The #19 cards that show a proposal redraw when it is applied, kept or replaced (the #20 adapter calls this after a decision).
+  async function refreshProposal(actor: Actor, tripId: Id, proposalId: Id): Promise<void> {
+    for (const card of await store.byProposal(tripId, proposalId)) await refresh(actor, card).catch(() => undefined)
+  }
+
   // B1's job runner calls this when a job settles, so its #19 card (or summary chooser) updates without waiting for a poll.
   async function onJobFinished(jobId: Id): Promise<void> {
     for (const binding of await store.byJob(jobId)) {
@@ -611,7 +785,7 @@ export function createCardAdapter(options: CardAdapterOptions) {
   }
 
   return {
-    handle, onMention, postCandidateCard, postSummaryCard, postGenerateCard, onJobFinished, close,
+    handle, onMention, postCandidateCard, postSummaryCard, postGenerateCard, onJobFinished, refreshProposal, close,
     refresh: async (actor: Actor, address: ReviewMessageAddress) => (await refresh(actor, address)).message,
   }
 }

@@ -23,6 +23,8 @@ export type IncomingMessage = {
   // Link previews Discord has already attached. A message usually arrives before its preview does.
   // `title`, `description` and `siteName` are what the preview says about the page, and are read as untrusted text.
   embeds: { url?: string | null; author?: string | null; thumbnailUrl?: string | null; title?: string | null; description?: string | null; siteName?: string | null }[]
+  // For a mention of the bot that is a reply: the message it replied to, when the gateway could fetch it.
+  replied?: IncomingMessage | null
 }
 
 type Media = ScopedSource['media']
@@ -111,6 +113,28 @@ type Cards = { onMention(mention: Mention): Promise<unknown> }
 
 export type MessageOutcome = 'ignored' | 'mention' | 'collected' | 'skipped'
 
+const mentionMarkup = /<@[!&]?\d+>/g
+
+/**
+ * A mention of the bot that says something ("@Waymark 永康街牛肉麵", "@Waymark summarize", a link, or "save this" as a reply) is a request
+ * to read. A bare mention is not: it opens the scope or summary card as before. The request's share is the mention itself, with the
+ * replied message's words, links and files added, so "save this" saves what it points at.
+ */
+export function requestOf(message: IncomingMessage, memberId: Id): NonNullable<Mention['request']> | null {
+  const text = message.content.replace(mentionMarkup, ' ').replace(/\s+/g, ' ').trim()
+  const replied = message.replied && !message.replied.fromBot ? message.replied : null
+  if (!text && !message.attachments.length) return null
+  const repliedText = replied ? replied.content.replace(mentionMarkup, ' ').trim() || null : null
+  const merged: IncomingMessage = {
+    ...message,
+    content: [message.content, repliedText && `> ${repliedText}`].filter(Boolean).join('\n'),
+    attachments: [...message.attachments, ...(replied?.attachments ?? [])],
+    embeds: [...message.embeds, ...(replied?.embeds ?? [])],
+  }
+  const share = sourceFromMessage(merged, memberId)
+  return { text, repliedText, hasLinks: share.media.some(item => item.kind === 'link'), share }
+}
+
 // What a message means to the trip once it is not a mention: offered for collection, followed through an edit, or forgotten when
 // it is deleted. History backfill uses `collect` for old messages, where a mention of the bot is just text and opens no card.
 export function createMessageCollector(deps: { trips: Trips; memberFor: MemberResolver }) {
@@ -127,6 +151,11 @@ export function createMessageCollector(deps: { trips: Trips; memberFor: MemberRe
       const found = await prepare(message)
       if (!found) return 'ignored'
       return (await deps.trips.onMessage(message.channelId, found.source, found.media)) ? 'collected' : 'skipped'
+    },
+    // Whether `collect` would read this message: a member's own words, not the bot's, another bot's, a system notice or a mention of the
+    // bot. "Include earlier messages" counts these, so the number is what would actually be read.
+    async collectable(message: IncomingMessage): Promise<boolean> {
+      return !message.mentionsBot && Boolean(await prepare(message))
     },
     // A message that is now a mention, or empty, or by a bot is not Waymark's to read: it is left as it was.
     async edited(message: IncomingMessage): Promise<MessageOutcome> {
@@ -151,9 +180,10 @@ export function createMessageHandler(deps: { trips: Trips; cards: Cards; memberF
     if (message.mentionsBot) {
       const memberId = await deps.memberFor(message.authorId, message.channelId)
       if (!memberId) return 'ignored'
+      const request = requestOf(message, memberId)
       await deps.cards.onMention({
         channelId: message.channelId, messageId: message.id, memberId, replyToMessageId: message.replyToMessageId,
-        ...(message.guildId ? { guildId: message.guildId } : {}),
+        ...(message.guildId ? { guildId: message.guildId } : {}), ...(request ? { request } : {}),
       })
       return 'mention'
     }

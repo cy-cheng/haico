@@ -11,6 +11,7 @@ import type { ProviderFetch } from '../model/provider.js'
 import { seedReviewDemo } from '../review/seed-proposal.js'
 import { answer, change, day3, day3Request, dadaocheng, dadaochengChanges, dadaochengClarify, dadaochengRequest } from './fixtures.js'
 import { registerPlanner, type PlannerServices } from './handlers.js'
+import { reactionsOf } from './prompt.js'
 
 const root = '/api/v1/trips/taipei'
 const headers = { authorization: 'Bearer member' }
@@ -454,4 +455,18 @@ test('the context is checked before a job exists, and only trip members can plan
   assert.equal((await api.view()).memory.sources.filter(source => source.origin === 'app').length, 0)
   const outsider = await api.post(dadaochengRequest, 'outsider', { authorization: 'Bearer outsider' })
   assert.equal(outsider.statusCode, 403)
+})
+
+test('the model sees who voted what on each candidate by name, and is told what votes mean and which language to write', async t => {
+  const api = kit(t, { steps: [answer({ kind: 'drafted', days: [] }), answer({ kind: 'drafted', days: [] })] })
+  await api.run({ kind: 'plan', base: { planVersion: 1, memoryRevision: 4 }, request: { kind: 'draft' } }, 'votes')
+  const candidates = api.shown(0).data.candidates as { id: string; votes: Record<string, string[]> }[]
+  assert.deepEqual(candidates.find(candidate => candidate.id === 'wharf')!.votes, { mustGo: ['Mia', 'Alex'], want: ['Ben'] })
+  assert.deepEqual(candidates.find(candidate => candidate.id === 'station')!.votes, {})
+  const system = String(api.bodies[0].messages[0].content)
+  assert.match(system, /mustGo \(must go\), want \(want to go\), noOpinion or skip/)
+  assert.match(system, /Never schedule a place that any member put under skip/)
+  assert.match(system, /in the language the members mostly write in/)
+  assert.deepEqual(reactionsOf([{ memberId: 'mia', value: 'cross' }, { memberId: 'ghost', value: 'minus' }], [{ id: 'mia', name: 'Mia' }]),
+    { skip: ['Mia'], noOpinion: ['ghost'] })
 })

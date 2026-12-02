@@ -50,6 +50,8 @@ export type SurfacePin = {
   opacity: number
   /** Stacking: 3 selected, 2 on the selected segment, 1 AI pick, 0 the rest. */
   rank: number
+  /** Set when this is a bubble standing for several pins that overlap at the current zoom; tapping it zooms in on them. */
+  cluster?: { ids: string[]; points: LngLat[] }
 }
 
 /** A straight line between two pins, ready to draw. */
@@ -78,5 +80,9 @@ export type MapSurfaceProps = {
   attribution: { corner: Corner; x: number; y: number }
   /** Changes when the set (or positions) of pins changes: the camera then fits them again. */
   fitKey: string
+  /** The map's size in px (MapCanvas measures it), used to frame a tapped bubble's pins. */
+  size: { width: number; height: number }
+  /** Called with the camera zoom whenever it changes (pins are grouped by zoom). */
+  onZoom?(zoom: number): void
   reducedMotion: boolean
 }

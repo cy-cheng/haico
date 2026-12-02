@@ -87,6 +87,11 @@ test('the card store keeps bindings by message, job and candidate, and a job is 
   assert.equal(await store.cards.get({ channelId: 'other', messageId: '1' }), null)
   assert.deepEqual((await store.cards.byJob('job-9')).map(card => card.messageId), ['2'])
   assert.deepEqual((await store.cards.byCandidate('taipei', 'c1')).map(card => card.messageId), ['1'])
+  assert.deepEqual((await store.cards.byProposal('taipei', 'p')).map(card => card.messageId), ['3'])
+  assert.deepEqual(await store.cards.byProposal('taipei', 'nope'), [])
+  await store.cards.save({ ...base, messageId: '6', kind: 'summary', summaryId: 's-1' })
+  assert.deepEqual((await store.cards.bySummary('taipei', 's-1')).map(card => card.messageId), ['6'])
+  assert.deepEqual(await store.cards.bySummary('taipei', 's-2'), [])
   assert.deepEqual(store.openJobs(), ['job-9'], 'a #19 that already shows its proposal no longer waits')
   // Saving again replaces the binding and clears what it no longer waits on.
   await store.cards.save({ ...base, messageId: '2', kind: 'generate', jobId: 'job-9', by: '111', proposalId: 'p2', reviewMessageId: '5' })

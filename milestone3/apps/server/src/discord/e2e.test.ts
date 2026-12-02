@@ -24,6 +24,8 @@ const mia = '111'
 const alex = '222'
 const ben = '333'
 const log: unknown[] = []
+// Whether the scripted summary also proposes a direction poll.
+let summaryPoll: boolean | 'cjk' = true
 
 type Posted = { id: string; body: any }
 
@@ -33,6 +35,10 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 const tamsui: Place = { id: 'ChIJkf3MYFilQjQRxSE-z1AbDKQ', name: 'Tamsui Old Street', coordinates: { lat: 25.1689, lng: 121.4441 }, city: 'New Taipei', address: 'Tamsui District, New Taipei' }
 const riversideNewTaipei: Place = { id: 'place-riverside-newtaipei', name: 'Riverside café', coordinates: { lat: 25.1675, lng: 121.4430 }, city: 'New Taipei', address: 'Danshui Riverside, New Taipei' }
+// Two beef noodle shops next to each other on Yongkang Street.
+const yongkangBeef: Place = { id: 'place-yongkang-beef', name: '永康牛肉麵', coordinates: { lat: 25.0325, lng: 121.5297 }, city: 'Taipei', address: 'No. 17, Lane 31, Jinshan S. Rd, Taipei', photo: 'places/place-yongkang-beef/photos/photo-0000000001' }
+const yongkangBeefNext: Place = { id: 'place-yongkang-beef-2', name: '永康街牛肉麵館', coordinates: { lat: 25.0327, lng: 121.5299 }, city: 'Taipei', address: 'Yongkang St, Taipei' }
+const yongkangPark: Place = { id: 'place-yongkang-park', name: '永康公園', coordinates: { lat: 25.0328, lng: 121.5300 }, city: 'Taipei' }
 const riversideTaipei: Place = { id: 'place-riverside-taipei', name: 'Riverside café', coordinates: null, city: 'Taipei', address: 'Kita Ward, Taipei' }
 
 // ---------------------------------------------------------------- the scripted outside world
@@ -51,8 +57,32 @@ function world() {
           return { mentions }
         }
         case 'ground': {
+          // Two cafés of one name in two cities, and nothing to choose by: left to the group. Branches next to each other: the first.
           const { results } = JSON.parse(input.text) as { results: { placeId: string }[] }
+          if (results.some(result => result.placeId === riversideTaipei.id)) return { placeId: null }
           return { placeId: results[0]?.placeId ?? null }
+        }
+        case 'interpret': {
+          const request = /^Request \(from a member\): (.*)$/m.exec(input.text)?.[1] ?? ''
+          const saved = JSON.parse(/^savedPlaces: (.*)$/m.exec(input.text)?.[1] ?? '[]') as { id: string; name: string }[]
+          const none = { places: [], targetId: null, instruction: null, answer: null }
+          if (/^change /i.test(request)) {
+            const target = saved.find(place => request.includes(place.name))
+            return { ...none, action: 'change_place', targetId: target?.id ?? null, places: [{ label: '牛肉麵', city: null, near: '永康公園', note: null }] }
+          }
+          if (/^plan /i.test(request)) return { ...none, action: 'plan', instruction: request }
+          if (/^remove /i.test(request)) {
+            const target = saved.find(place => request.includes(place.name.slice(0, 4)))
+            return { ...none, action: 'remove_place', targetId: target?.id ?? null }
+          }
+          if (/牛肉麵/.test(request)) {
+            return { ...none, action: 'save_places', places: [{ label: '永康街牛肉麵', city: null, near: null, note: '紅燒牛肉麵很有名' }] }
+          }
+          if (/牛店/.test(request)) return { ...none, action: 'save_places', places: [{ label: '牛店', city: null, near: null, note: null }] }
+          if (/start|catch up/i.test(request)) return { ...none, action: 'collect' }
+          if (/summar/i.test(request)) return { ...none, action: 'summarize' }
+          if (/[?？]$/.test(request)) return { ...none, action: 'question', answer: 'The trip runs from 2026-11-20 to 2026-11-22.' }
+          return { ...none, action: 'other' }
         }
         case 'summarize': {
           const ids = [...input.text.matchAll(/^\[(\d+)\]/gm)].map(match => match[1])
@@ -61,7 +91,7 @@ function world() {
               { state: 'decided', text: 'Lunch at Tamsui Old Street on Day 2', sourceIds: [ids[0]] },
               { state: 'undecided', text: 'Day 2 afternoon is still open', sourceIds: [ids.at(-1)] },
             ],
-            poll: { question: 'Day 2 afternoon', options: [{ label: 'Stroll in Dadaocheng' }, { label: 'Fisherman\'s Wharf' }] },
+            poll: summaryPoll === 'cjk' ? { question: '晚上要做什麼？', options: [{ label: '象山步道看夜景' }, { label: '士林夜市吃宵夜' }] } : summaryPoll ? { question: 'Day 2 afternoon', options: [{ label: 'Stroll in Dadaocheng' }, { label: 'Fisherman\'s Wharf' }] } : null,
           }
         }
         default: throw new Error('Unexpected model task ' + input.task)
@@ -69,22 +99,37 @@ function world() {
     },
   }
   const search = async (_tripId: string, query: string): Promise<Place[]> =>
-    /danshui/i.test(query) ? [riversideNewTaipei] : /tamsui/i.test(query) ? [tamsui] : /riverside/i.test(query) ? [riversideNewTaipei, riversideTaipei] : []
+    /danshui/i.test(query) ? [riversideNewTaipei] : /tamsui/i.test(query) ? [tamsui] : /riverside/i.test(query) ? [riversideNewTaipei, riversideTaipei]
+      : /牛肉麵/.test(query) ? [yongkangBeef, yongkangBeefNext] : []
+  const photos: string[] = []
   const adapters: MemoryAdapters = {
     model: () => model,
-    places: () => ({ searchPlaces: search, facts: async placeId => ({ placeId, openingIntervals: null }) }),
+    places: () => ({
+      searchPlaces: search, facts: async placeId => ({ placeId, openingIntervals: null }),
+      // The landmark, then what is around it.
+      searchNear: async (tripId, query) => /永康公園/.test(query) ? [yongkangPark] : search(tripId, query),
+      photoUrl: async photo => { photos.push(photo); return 'https://lh3.googleusercontent.com/beef-noodles' },
+    }),
     transcription: () => ({ transcribe: async ({ sourceId }) => ({ text: 'Saving this riverside cafe for later', sourceId }) }),
     media: async url => { downloads.push(url); return Uint8Array.of(1, 2, 3) },
   }
-  return { adapters, downloads, seenImages }
+  return { adapters, downloads, seenImages, photos }
 }
 
 // A plan the "model" drafts from the trip as it stands: lunch at the one resolved place on Day 2.
 function planningModel(db: DatabaseSync): ModelPort {
   return {
-    async generate() {
+    async generate(input) {
       const view = readTrip(db, String(db.prepare('SELECT id FROM trips').get()!.id))!
       const place = view.memory.candidates.find(candidate => candidate.label === 'Tamsui Old Street')!
+      // A revision starts the second day later; everything else stays as drafted.
+      if (input.task === 'revise') {
+        return {
+          kind: 'patch', days: [], question: null, options: [], reason: null, warnings: [], sourceIds: [place.sourceIds[0]],
+          changes: [{ kind: 'retime_day', date: '2026-11-21', candidateId: null, stopId: null, start: null, end: null,
+            departAt: '2026-11-21T10:00:00+08:00', stopIds: null }],
+        }
+      }
       const day = (date: string, stops: unknown[]) => ({ date, departAt: `${date}T09:00:00+08:00`, stops, split: null })
       return {
         kind: 'drafted', changes: [], question: null, options: [], reason: null, warnings: [], sourceIds: [place.sourceIds[0]],
@@ -169,7 +214,7 @@ function interaction(kind: 'button' | 'modal', customId: string, at: { channelId
 
 type Boot = Awaited<ReturnType<typeof boot>>
 
-async function boot(db: DatabaseSync, readable: Readable, outside: ReturnType<typeof world>, discord: Channel) {
+async function boot(db: DatabaseSync, readable: Readable, outside: ReturnType<typeof world>, discord: Channel, pollIntervalMs = 0) {
   const queue = new JobQueue(db, { onError: error => log.push(error) })
   const memory = createMemoryService({ db, queue, adapters: outside.adapters })
   memory.register()
@@ -180,7 +225,7 @@ async function boot(db: DatabaseSync, readable: Readable, outside: ReturnType<ty
   registerPlanner(queue, { db, services: { model: planningModel(db) } })
   const fake = fakeClient(discord)
   const connection: DiscordConnection = await connectDiscord({
-    db, server, config, channelAccess, client: fake.client, pollIntervalMs: 0, log: (message, error) => log.push([message, error]),
+    db, server, config, channelAccess, client: fake.client, pollIntervalMs, log: (message, error) => log.push([message, error]),
   })
   await connection.reconciled
   return { db, queue, server, fake, connection, readable }
@@ -352,7 +397,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
 
   // ---- Scenario 2: a summary. #12 and its direction poll appear under the chooser when the job ends.
   await bot.say(alex, 'What about the afternoon of Day 2?')
-  await bot.say(mia, `<@${botId}> sum it up`)
+  await bot.say(mia, `<@${botId}>`)
   const chooser = bot.latest('Summarize messages')
   await bot.press(mia, chooser, 'All earlier')
   assert.match(title(chooser)!, /Summarizing/)
@@ -421,7 +466,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   await current.connection.idle()
   assert.equal((await http()).collection, 'paused')
   assert.equal(title(versionCard), 'Saved · collection paused')
-  assert.deepEqual(rows(versionCard).map(item => item.label), ['Open in app', 'Download .ics', 'Confirm', 'Unconfirm'])
+  assert.deepEqual(rows(versionCard).map(item => item.label), ['Open in app', 'Download .ics'])
 
   // Download .ics answers privately with a fresh link for the person who pressed it, and the link downloads.
   const download = await bot.press(ben, versionCard, 'Download .ics')
@@ -446,19 +491,20 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   assert.equal(denied.replies.length, 1)
   assert.equal(title(denied.replies[0]), 'You do not have access to this')
   assert.deepEqual((await http()).memory.candidates.find(candidate => candidate.id === tamsuiCandidate.id)!.votes.map(vote => vote.memberId), [alex, ben])
-  assert.equal(log.length, 1)
-  assert.match(String((log[0] as unknown[])[1]), /read this channel/)
+  // A refusal the member was told about privately is not logged as a bot error.
+  assert.deepEqual(log, [])
 })
 
 // ---------------------------------------------------------------- earlier messages, missed messages, edits and deletions
 
-async function startTrip(t: TestContext) {
+async function startTrip(t: TestContext, script?: (outside: ReturnType<typeof world>) => void, pollIntervalMs = 0) {
   log.length = 0
   const db = testDatabase()
   const readable: Readable = { [channelId]: [mia, alex, ben] }
   const outside = world()
+  script?.(outside)
   const discord = newChannel()
-  let current = await boot(db, readable, outside, discord)
+  let current = await boot(db, readable, outside, discord, pollIntervalMs)
   t.after(async () => { await stop(current).catch(() => undefined); db.close() })
   const bot = driver(() => current, discord)
   const sessions: Record<string, MobileSession> = {}
@@ -474,7 +520,7 @@ async function startTrip(t: TestContext) {
   const command = (payload: object, key: string, user = mia) => current.server.app.inject({
     method: 'POST', url: `/api/v1/trips/${tripId}/commands`, headers: { ...bearer(sessions[user]), 'idempotency-key': key }, payload,
   })
-  const restart = async () => { await stop(current); current = await boot(db, readable, outside, discord) }
+  const restart = async () => { await stop(current); current = await boot(db, readable, outside, discord, pollIntervalMs) }
   return { db, bot, http, command, tripId, discord, outside, restart, current: () => current }
 }
 
@@ -667,4 +713,412 @@ test('a collect sent from the app with a wider scope reads the channel back too,
   assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'history' } }, 'c3')).statusCode, 200)
   await bot.settle()
   assert.deepEqual((await http()).memory.sources.map(source => source.id).sort(), [earlier, anchor, later].sort())
+})
+
+test('a mention that asks for something is read: a place is saved even before collecting, a question is answered, a place is removed', async t => {
+  const trip = await startTrip(t)
+  const { bot, http } = trip
+  assert.equal((await http()).collection, 'inactive')
+
+  // "永康街牛肉麵" is one shop, not the street and the dish. Of the two shops next to each other, Waymark picks one itself.
+  const asked = await bot.say(mia, `<@${botId}> 永康街牛肉麵`)
+  await bot.settle()
+  let view = await http()
+  assert.equal(view.memory.candidates.length, 1)
+  const beef = view.memory.candidates[0]
+  assert.equal(beef.state, 'resolved')
+  assert.equal(beef.place?.id, 'place-yongkang-beef')
+  assert.equal(beef.description, '紅燒牛肉麵很有名')
+  assert.equal(beef.photoUrl, 'https://lh3.googleusercontent.com/beef-noodles')
+  assert.deepEqual(beef.sourceIds, [asked])
+  assert.deepEqual(trip.outside.photos, ['places/place-yongkang-beef/photos/photo-0000000001'])
+  const card = bot.latest('永康牛肉麵')
+  assert.equal(card.body.embeds[0].thumbnail?.url, 'https://lh3.googleusercontent.com/beef-noodles')
+  assert.match(card.body.embeds[0].description, /紅燒牛肉麵很有名/)
+  // It was a request, not collection: collection stays off and no scope card was posted.
+  assert.equal(view.collection, 'inactive')
+  assert.ok(!trip.current().fake.posted().some(message => title(message) === 'Which messages should I read?'))
+
+  // Nothing is being read yet, so a question is answered and #18 comes with it (an answer alone would leave the group with no way to start).
+  const scopeCards = () => trip.current().fake.posted().filter(message => title(message) === 'Which messages should I read?').length
+  await bot.say(alex, `<@${botId}> when is the trip?`)
+  assert.match(bot.latest('Waymark').body.embeds[0].description, /2026-11-20/)
+  assert.equal(scopeCards(), 1)
+  assert.equal(title(trip.current().fake.posted().at(-1)!), 'Which messages should I read?')
+
+  // "The one near 永康公園": the landmark is looked up, the shops around it are sorted by distance, and the saved place moves to the closer one.
+  const change = await bot.say(alex, `<@${botId}> change 永康牛肉麵 to the one next to 永康公園`)
+  await bot.settle()
+  view = await http()
+  assert.equal(view.memory.candidates.length, 1, 'the change edits the saved place instead of adding another')
+  assert.equal(view.memory.candidates[0].place?.id, 'place-yongkang-beef-2')
+  assert.equal(view.memory.candidates[0].label, '永康街牛肉麵館')
+  assert.deepEqual(view.memory.candidates[0].sourceIds, [asked, change])
+  assert.ok(bot.latest('永康街牛肉麵館'))
+
+  await bot.say(alex, `<@${botId}> remove 永康街牛肉麵館`)
+  view = await http()
+  assert.equal(view.memory.candidates[0].state, 'excluded')
+  assert.match(title(bot.latest(/^Removed/))!, /永康街牛肉麵館/)
+
+  // Words Waymark cannot act on open #18 while no scope was chosen (the scripted model wrote no answer for them).
+  const before = trip.current().fake.posted().length
+  await bot.say(alex, `<@${botId}> hello`)
+  assert.equal(trip.current().fake.posted().length, before + 1)
+  assert.equal(scopeCards(), 2)
+
+  // A vague wish ("牛店") is still a request to save a place: nothing matches it, so Waymark asks for details.
+  await bot.say(ben, `<@${botId}> 我要吃牛店`)
+  await bot.settle()
+  view = await http()
+  const vague = view.memory.candidates.find(candidate => candidate.label === '牛店')!
+  assert.equal(vague.state, 'unresolved')
+  assert.ok(bot.latest('Needs details'))
+
+  // Asking to start opens the scope card, as a bare mention does.
+  await bot.say(alex, `<@${botId}> start`)
+  assert.ok(bot.latest('Which messages should I read?'))
+})
+
+// ---------------------------------------------------------------- one place is one candidate, and what a request does to the list
+
+const xiangshan: Place = { id: 'place-xiangshan', name: '象山', coordinates: { lat: 25.027223, lng: 121.576499 }, city: 'Taipei', address: 'Xinyi District, Taipei' }
+const xiangshanCafe: Place = { id: 'place-xiangshan-cafe', name: 'Hilltop Cafe', coordinates: { lat: 25.0273, lng: 121.5767 }, city: 'Taipei' }
+const landmark101: Place = { id: 'place-101-landmark', name: 'Taipei 101', coordinates: { lat: 25.0339639, lng: 121.5644722 }, city: 'Taipei', address: 'Taipei 101, No. 7, Section 5, Xinyi Rd' }
+// The same building under a second place ID, a few steps away.
+const entrance101: Place = { id: 'place-101-entrance', name: 'Taipei 101', coordinates: { lat: 25.0336, lng: 121.5646 }, city: 'Taipei', address: '110, Taiwan, Taipei City, Xinyi District, No. 7' }
+const junk: Place = { id: 'place-junk', name: 'Taipei City Mall', coordinates: { lat: 25.0478, lng: 121.5170 }, city: 'Taipei' }
+
+// What the scripted model and Places say for one test, on top of the shared world. Anything not scripted falls through to it.
+type Script = {
+  extract?: (text: string) => { label: string; city?: string | null }[] | undefined
+  interpret?: (request: string) => object | undefined
+  search?: (query: string) => Place[] | undefined
+  searchNear?: (query: string, near: { lat: number; lng: number }, radius?: number) => Place[] | undefined
+}
+function script(rules: Script) {
+  return (outside: ReturnType<typeof world>) => {
+    const base = outside.adapters
+    const searched: string[] = []
+    outside.adapters = {
+      ...base,
+      model: observe => {
+        const model = base.model!(observe)
+        return {
+          ...model,
+          async generate(input) {
+            if (input.task === 'extract') {
+              const id = /Message ID: (\d+)/.exec(input.text)?.[1] ?? ''
+              const found = rules.extract?.(input.text)
+              if (found) return { mentions: found.map(item => ({ label: item.label, city: item.city ?? null, near: null, note: null, sourceIds: [id] })) } as never
+            }
+            if (input.task === 'interpret') {
+              const request = /^Request \(from a member\): (.*)$/m.exec(input.text)?.[1] ?? ''
+              const found = rules.interpret?.(request)
+              if (found) return { places: [], targetId: null, instruction: null, answer: null, ...found } as never
+            }
+            return model.generate(input)
+          },
+        }
+      },
+      places: observe => {
+        const places = base.places!(observe)
+        return {
+          ...places,
+          searchPlaces: async (tripId, query) => { searched.push(query); return rules.search?.(query) ?? places.searchPlaces(tripId, query) },
+          searchNear: async (tripId, query, near, radius) => {
+            searched.push(query)
+            return rules.searchNear?.(query, near, radius) ?? rules.search?.(query) ?? places.searchNear!(tripId, query, near, radius)
+          },
+        }
+      },
+    }
+    ;(outside as { searched?: string[] }).searched = searched
+  }
+}
+const searchedBy = (trip: { outside: unknown }) => (trip.outside as { searched: string[] }).searched
+
+test('a place the chat already has is not stored twice: a second Google ID for it, or the same place picked in Add place, joins the first card', async t => {
+  const trip = await startTrip(t, script({
+    extract: text => /Taipei 101 maybe/.test(text) ? [{ label: 'Taipei 101' }] : /101 我跳過/.test(text) ? [{ label: '101' }] : undefined,
+    search: query => query === 'Taipei 101' ? [landmark101] : query === '101' ? [entrance101] : undefined,
+  }))
+  const { bot, http } = trip
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+
+  await bot.say(alex, 'Taipei 101 maybe?')
+  await bot.settle()
+  let view = await http()
+  const first = view.memory.candidates[0]
+  assert.equal(first.place?.id, landmark101.id)
+  const card = bot.latest('Taipei 101')
+  await bot.press(ben, card, /heart/)
+  const postedBefore = trip.discord.order.length
+
+  // "101 我跳過欸": Google answers with the same building under another place ID. It is the same candidate, with the vote still on it.
+  const comment = await bot.say(mia, '101 我跳過欸 上去又貴又人多 外面看就好')
+  await bot.settle()
+  view = await http()
+  assert.equal(view.memory.candidates.length, 1, 'no second Taipei 101')
+  assert.deepEqual(view.memory.candidates[0].sourceIds.length, 2)
+  assert.ok(view.memory.candidates[0].sourceIds.includes(comment))
+  assert.deepEqual(view.memory.candidates[0].votes, [{ memberId: ben, value: 'heart' }])
+  assert.equal(trip.discord.order.length, postedBefore, 'the card is redrawn, not posted again')
+
+  // Add place: a share Waymark could not place (Riverside café, two cafés of that name) is matched to Taipei 101, which already has a card.
+  // The two cards become one.
+  await bot.say(ben, 'Riverside café on the way?')
+  await bot.settle()
+  view = await http()
+  const riverside = view.memory.candidates.find(candidate => candidate.label === 'Riverside café')!
+  assert.equal(riverside.state, 'unresolved')
+  const needs = bot.latest('Needs details')
+  await bot.press(ben, needs, 'Add place')
+  const submit = interaction('modal', `wm:clarify:find:${trip.tripId}:${riverside.id}`, { channelId, messageId: needs.id }, ben, { [venueField]: 'Taipei 101' })
+  trip.current().fake.emitter.emit('interactionCreate', submit.raw)
+  await trip.current().connection.idle()
+  assert.equal(title(needs), '✓ Clarified')
+  await bot.press(ben, needs, 'Add to shortlist')
+  await bot.settle()
+  view = await http()
+  assert.equal(view.memory.candidates.length, 1, 'the unresolved share joined the candidate that holds the place')
+  const kept = view.memory.candidates[0]
+  assert.equal(kept.id, first.id)
+  assert.equal(kept.sourceIds.length, 3)
+  assert.deepEqual(kept.votes, [{ memberId: ben, value: 'heart' }])
+  assert.equal(view.memory.sources.find(source => source.id === kept.sourceIds[2])?.importState?.status, 'imported', 'the share no longer needs details')
+  // The card that asked for details is the place card of the surviving candidate now; the old place card shows the same votes.
+  assert.equal(title(needs), 'Taipei 101')
+  assert.ok(buttonOf(needs, /heart/).custom_id.endsWith(kept.id))
+  assert.equal(buttonOf(card, /heart/).label, '1')
+})
+
+test('asking for a removed place again puts it back and shows its card, while chat that only mentions it leaves it removed', async t => {
+  const trip = await startTrip(t, script({
+    interpret: request => /^Tamsui/i.test(request) ? { action: 'save_places', places: [{ label: 'Tamsui Old Street', city: null, near: null, note: null }] }
+      : /google\.com\/maps/.test(request) ? { action: 'save_places' } : undefined,
+  }))
+  const { bot, http } = trip
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  const shared = await bot.say(ben, 'Tamsui Old Street is a must')
+  await bot.settle()
+  let view = await http()
+  const tamsuiId = view.memory.candidates[0].id
+  const exclude = await trip.command({ kind: 'edit_memory', memoryRevision: view.memory.revision, edit: { kind: 'exclude', candidateId: tamsuiId } }, 'x1')
+  assert.equal(exclude.statusCode, 200, exclude.body)
+
+  // Chat that mentions the removed place: the message is attached to it, the place stays removed, and no card comes back.
+  const posted = trip.discord.order.length
+  const chat = await bot.say(alex, 'Tamsui Old Street was fun last time')
+  await bot.settle()
+  view = await http()
+  assert.equal(view.memory.candidates.length, 1)
+  assert.equal(view.memory.candidates[0].state, 'excluded')
+  assert.deepEqual(view.memory.candidates[0].sourceIds, [shared, chat])
+  assert.equal(trip.discord.order.length, posted, 'nothing is posted for a removed place')
+
+  // Asking for it in so many words restores it, and Waymark answers with its card even though the place had one before.
+  const asked = await bot.say(mia, `<@${botId}> Tamsui please, add it back`)
+  await bot.settle()
+  view = await http()
+  assert.equal(view.memory.candidates.length, 1)
+  assert.equal(view.memory.candidates[0].state, 'resolved')
+  assert.deepEqual(view.memory.candidates[0].sourceIds, [shared, chat, asked])
+  assert.equal(view.memory.candidates[0].place?.id, 'ChIJkf3MYFilQjQRxSE-z1AbDKQ')
+  assert.equal(trip.discord.order.length, posted + 1, 'a card for the restored place is posted')
+  assert.equal(title(trip.current().fake.posted().at(-1)!), 'Tamsui Old Street')
+  assert.ok(view.memory.revision > 0)
+
+  // Sharing a Google Maps link to a removed place directly to the bot restores it too.
+  await trip.command({ kind: 'edit_memory', memoryRevision: view.memory.revision, edit: { kind: 'exclude', candidateId: tamsuiId } }, 'x2')
+  await bot.say(alex, `<@${botId}> https://www.google.com/maps/place/Tamsui+Old+Street/@25.1689,121.4441,17z/data=!4m5!3m4!1s0x0:0x0!8m2!3d25.1689!4d121.4441`)
+  await bot.settle()
+  assert.equal((await http()).memory.candidates[0].state, 'resolved')
+})
+
+test('an Instagram link with a few words next to the mention gets the placeholder, not a search for a label the model made up', async t => {
+  const trip = await startTrip(t, script({
+    interpret: request => /instagram/.test(request) && !/牛肉麵/.test(request) ? { action: 'save_places', places: [{ label: 'Instagram 連結地點', city: null, near: null, note: null }] } : undefined,
+    search: query => /instagram/i.test(query) ? [junk] : undefined,
+  }))
+  const { bot, http } = trip
+  const asked = await bot.say(mia, `<@${botId}> https://www.instagram.com/p/Cabc123/ 這間看起來不錯`)
+  await bot.settle()
+  assert.deepEqual(searchedBy(trip).filter(query => /instagram|連結/i.test(query)), [], 'no search for the invented label')
+  const view = await http()
+  assert.equal(view.memory.candidates.length, 1)
+  assert.equal(view.memory.candidates[0].state, 'unresolved')
+  assert.equal(view.memory.candidates[0].label, 'Place from Instagram')
+  assert.deepEqual(view.memory.candidates[0].choices, [])
+  assert.deepEqual(view.memory.candidates[0].sourceIds, [asked])
+  assert.match(bot.latest('Needs details').body.embeds[0].description, /No clear place name found/)
+
+  // A name the member typed next to the link is still searched.
+  await bot.say(ben, `<@${botId}> 永康街牛肉麵 https://www.instagram.com/p/Cxyz987/`)
+  await bot.settle()
+  assert.ok((await http()).memory.candidates.some(candidate => candidate.place?.id === 'place-yongkang-beef'))
+})
+
+test('the original post on a card shows no mention markup: the bot is dropped and a member becomes @name', async t => {
+  const trip = await startTrip(t)
+  const { bot, http } = trip
+  const asked = await bot.say(mia, `<@${botId}> 永康街牛肉麵 <@${ben}> 你說的這間？`)
+  await bot.settle()
+  const view = await http()
+  const stored = view.memory.sources.find(source => source.id === asked)!
+  const name = view.members.find(member => member.id === ben)!.name
+  assert.equal(stored.text, `永康街牛肉麵 @${name} 你說的這間？`)
+  const quote = bot.latest('永康牛肉麵').body.embeds[0].fields.find((field: { name: string }) => field.name === 'Original post').value as string
+  assert.ok(!quote.includes('<@') && !quote.includes(botId), quote)
+  assert.match(quote, new RegExp(`^永康街牛肉麵 @${name}`))
+})
+
+test('a Maps link that names the place in English is matched to the one Google result next to it, but two close results are left to the group', async t => {
+  const trip = await startTrip(t, script({
+    searchNear: query => /Elephant Mountain/.test(query) ? [xiangshan] : /Busy Hill/.test(query) ? [xiangshan, xiangshanCafe] : undefined,
+  }))
+  const { bot, http } = trip
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(alex, 'https://www.google.com/maps/place/Elephant+Mountain/@25.0272,121.5765,17z/data=!3m1!4b1')
+  await bot.settle()
+  let view = await http()
+  assert.equal(view.memory.candidates.length, 1)
+  assert.equal(view.memory.candidates[0].state, 'resolved')
+  assert.equal(view.memory.candidates[0].place?.id, xiangshan.id)
+  assert.ok(bot.latest('象山'))
+
+  await bot.say(alex, 'https://www.google.com/maps/place/Busy+Hill/@25.0272,121.5765,17z/data=!3m1!4b1')
+  await bot.settle()
+  view = await http()
+  const busy = view.memory.candidates.find(candidate => candidate.label === 'Busy Hill')!
+  assert.equal(busy.state, 'unresolved')
+  assert.deepEqual(busy.choices.map(place => place.id).sort(), [xiangshan.id, xiangshanCafe.id].sort())
+})
+
+test('Include earlier messages counts only what would be read: not the bot, other bots, system notices, empty messages, mentions or outsiders', async t => {
+  const trip = await startTrip(t)
+  const { bot } = trip
+  bot.sayQuietly(alex, 'Tamsui Old Street looks great')
+  bot.sayQuietly(ben, 'Riverside café maybe?')
+  bot.sayQuietly(alex, '', {})
+  bot.sayQuietly(botId, 'Needs details', { author: { id: botId, bot: true } })
+  bot.sayQuietly('555', 'Another bot says hi', { author: { id: '555', bot: true } })
+  bot.sayQuietly('666', 'Pinned a message', { system: true })
+  bot.sayQuietly('777', 'Somebody outside the trip')
+  bot.sayQuietly(mia, `<@${botId}> catch up`)
+  await bot.say(mia, `<@${botId}>`)
+  const chooser = bot.latest('Which messages should I read?')
+  assert.equal(buttonOf(chooser, /^Include earlier messages/).label, 'Include earlier messages · 2 messages')
+})
+
+test('All earlier still reads what was collected before a pause and a fresh From now on', async t => {
+  const trip = await startTrip(t)
+  const { bot, http, command } = trip
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  const first = await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  assert.equal((await command({ kind: 'pause' }, 'p1')).statusCode, 200)
+  await bot.say(ben, 'Riverside café while paused')
+  await bot.settle()
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c2')).statusCode, 200)
+  assert.equal((await command({ kind: 'summarize', range: { mode: 'all_earlier' } }, 's1')).statusCode, 202)
+  await bot.settle()
+  const view = await http()
+  assert.equal(view.memory.summaries.length, 1, 'the summary found the message collected before the pause')
+  assert.equal(view.memory.summaries[0].messageCount, 1)
+  assert.deepEqual(view.memory.summaries[0].notes[0].sourceIds, [first])
+})
+
+test('a summary asked by mention is posted once, with a poll in Chinese, and the chooser ends in a done state', async t => {
+  summaryPoll = 'cjk'
+  t.after(() => { summaryPoll = true })
+  // A short poll interval brings the chooser's own redraws into the same moment as the finished-job announcement.
+  const trip = await startTrip(t, undefined, 5)
+  const { bot, command, http } = trip
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  await bot.press(alex, bot.latest('Tamsui Old Street'), /heart/)
+  await bot.say(alex, `<@${botId}> summarize`)
+  await bot.settle()
+  await wait(60)
+  await bot.settle()
+  const posted = trip.current().fake.posted()
+  assert.equal(posted.filter(message => title(message) === 'Discussion summary').length, 1, posted.map(title).join(' | '))
+  const poll = bot.latest('晚上要做什麼？')
+  assert.deepEqual(rows(poll).map(item => item.label.slice(0, 2)), ['A ', 'B '])
+  const done = bot.latest(/Summarized/)
+  assert.equal(title(done), '✓ Summarized · All earlier')
+  assert.ok(buttonOf(done, 'Jump to summary').url.endsWith(`/${bot.latest('Discussion summary').id}`))
+  // The poll takes votes although the option IDs are Chinese.
+  await bot.press(mia, poll, /^A /)
+  assert.deepEqual((await http()).memory.summaries[0].poll!.options.map(option => option.voterIds), [[mia], []])
+  assert.deepEqual(log, [])
+})
+
+test('a mention with words before any scope was chosen opens #18, with the answer first when there is one, but a place is still saved', async t => {
+  const trip = await startTrip(t)
+  const { bot, http } = trip
+  const scopeCards = () => trip.current().fake.posted().filter(message => title(message) === 'Which messages should I read?').length
+  // A plan request has nothing to plan from yet: #18, not a plan job.
+  await bot.say(mia, `大家～我先開個 <@${botId}> plan Taipei three days`)
+  await bot.settle()
+  assert.equal(scopeCards(), 1)
+  assert.ok(!trip.current().fake.posted().some(message => title(message) === 'Working'))
+  assert.equal(trip.db.prepare("SELECT COUNT(*) AS n FROM job_queue WHERE kind LIKE 'plan%'").get()!.n, 0)
+  // A question is answered and #18 follows it.
+  await bot.say(alex, `<@${botId}> when is the trip?`)
+  assert.match(bot.latest('Waymark').body.embeds[0].description, /2026-11-20/)
+  assert.equal(title(trip.current().fake.posted().at(-1)!), 'Which messages should I read?')
+  assert.equal(scopeCards(), 2)
+  // A concrete place is saved as before, without #18.
+  await bot.say(ben, `<@${botId}> 永康街牛肉麵`)
+  await bot.settle()
+  assert.equal(scopeCards(), 2)
+  assert.equal((await http()).memory.candidates.length, 1)
+  assert.equal((await http()).collection, 'inactive')
+  // Once a scope is chosen the same words reach the planner.
+  const chosen = await bot.press(mia, bot.latest('Which messages should I read?'), /^From now on/)
+  assert.deepEqual(chosen.replies, [])
+  await bot.say(mia, `<@${botId}> plan Taipei three days`)
+  await bot.settle()
+  assert.equal(scopeCards(), 1, 'the chosen card was edited; the other one is still open')
+  assert.ok(bot.latest(/^Draft itinerary|^Working|^Couldn/))
+})
+
+test('a change asked by mention while a draft is pending revises that draft, so one proposal is live and the old cards close', async t => {
+  const trip = await startTrip(t)
+  const { bot, command, http } = trip
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
+  await bot.settle()
+  const first = bot.latest(/^Change proposal/)
+  const firstDraft = bot.latest('Draft itinerary')
+  let pending = (await http()).pending.filter(proposal => proposal.status === 'pending')
+  assert.equal(pending.length, 1)
+  const firstId = pending[0].id
+
+  await bot.say(ben, `<@${botId}> plan move lunch to 1pm`)
+  await bot.settle()
+  pending = (await http()).pending.filter(proposal => proposal.status === 'pending')
+  assert.equal(pending.length, 1, 'only one proposal is live')
+  assert.notEqual(pending[0].id, firstId)
+  const plans = trip.db.prepare("SELECT kind FROM job_queue WHERE kind LIKE 'plan%' ORDER BY created_at").all().map(row => row.kind)
+  assert.deepEqual(plans, ['plan.draft', 'plan.revise'])
+  // The first proposal card says it was replaced and has no live buttons; so does the first #19.
+  assert.match(first.body.embeds[0].description, /Out of date/)
+  assert.deepEqual(rows(first).map(item => item.label), ['Open in app'])
+  assert.equal(title(firstDraft), 'Draft replaced')
+  assert.ok(!rows(firstDraft).some(item => item.label === 'Edit'))
+  const live = trip.current().fake.posted().filter(message => /^Change proposal/.test(title(message) ?? '') && rows(message).some(item => item.label === 'Apply'))
+  assert.equal(live.length, 1)
+
+  // Applying the live proposal closes its #19 card as well.
+  const secondDraft = trip.current().fake.posted().filter(message => title(message) === 'Draft itinerary').at(-1)!
+  assert.ok(rows(secondDraft).some(item => item.label === 'Edit'))
+  await bot.press(alex, live[0], 'Apply')
+  assert.equal(title(secondDraft), '✓ Draft applied · Itinerary v1')
+  assert.deepEqual(rows(secondDraft).map(item => item.label), ['View proposal', 'Open in app'])
 })

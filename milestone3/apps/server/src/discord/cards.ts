@@ -3,6 +3,7 @@ import {
   appButton, appHttpsOrigin, clip, clock, colors, lines, newTripButton, plain, plural, reviewId, withLinks,
   type ActionRow, type CommandButton, type LinkButton, type ReviewButton, type ReviewEmbed, type ReviewMessage, type Style,
 } from './review-cards.js'
+import { readableMentions } from '../memory/mentions.js'
 
 // The #18, #11, #22, #12 and #19 cards. Like #20 and #21 they are pure: a trip snapshot (and a little card state) in, a message out.
 // Button IDs are `wm:{card}:{action}:{tripId}:{target}`. The trip, candidate, summary and job a card shows are looked up from the
@@ -27,6 +28,20 @@ export const cardActions = {
 } as const satisfies Record<CardKind, readonly string[]>
 
 export type CardComponent = { kind: CardKind; action: string; tripId: Id; target: string }
+
+// A button names an option by its ID, but a custom ID holds only letters, digits, `_` and `-` (up to 40), and option IDs come from a model
+// or from a label in any language ("象山步道看夜景"). An ID that does not fit is named by position instead: `_<index>`. Real IDs never
+// start with `_` (labels are slugged to letters, digits and `-`), so the two forms do not collide, and the ID wins when both match.
+export function optionTarget(options: readonly { id: Id }[], index: number): string {
+  const found = options[index]?.id
+  return found !== undefined && reviewId.test(found) && !found.startsWith('_') ? found : `_${index}`
+}
+
+export function optionByTarget<T extends { id: Id }>(options: readonly T[], target: string): T | undefined {
+  const byId = options.find(option => option.id === target)
+  if (byId) return byId
+  return /^_\d{1,3}$/.test(target) ? options[Number(target.slice(1))] : undefined
+}
 
 const kinds = new Set<string>(Object.keys(cardActions))
 
@@ -149,18 +164,38 @@ export type ScopeCardState = {
   earlier?: EarlierInfo | null
   summarizing?: { choice: SummaryChoice; by: Id }
   summarized?: SummaryChoice
+  // Where the summary card was posted, when the guild is known: the done card links to it.
+  summaryUrl?: string | null
   failure?: string | null
   // The earliest message the trip may read, or null when every earlier message is authorised.
   since: Id | null
 }
 
-export function summaryRange(choice: SummaryChoice, state: Pick<ScopeCardState, 'anchorMessageId' | 'replyMessageId'>): SummaryRange | null {
+// `here` is "Since last summary". It used to start at the mention itself, which left nothing to read when pressed right away (a
+// mention is never collected and nothing comes after it yet). Now it starts at the first collected message after the newest
+// summary, or reads everything when there is no summary yet. `view` is needed for that; without it `here` reads everything.
+export function summaryRange(choice: SummaryChoice, state: Pick<ScopeCardState, 'anchorMessageId' | 'replyMessageId'>, view?: TripView): SummaryRange | null {
   if (choice === 'all') return { mode: 'all_earlier' }
-  if (choice === 'here') return { mode: 'from_here', messageId: state.anchorMessageId }
+  if (choice === 'here') {
+    const last = view ? sinceLastSummary(view) : 'everything'
+    return last === 'everything' || last === 'nothing' ? { mode: 'all_earlier' } : { mode: 'from_here', messageId: last }
+  }
   return state.replyMessageId ? { mode: 'from_reply', messageId: state.replyMessageId } : null
 }
 
-const choiceNames: Record<SummaryChoice, string> = { reply: 'From reply', here: 'From here', all: 'All earlier' }
+// The first collected message after the newest summary: 'everything' when there is no summary, 'nothing' when nothing new came since.
+export function sinceLastSummary(view: TripView): Id | 'everything' | 'nothing' {
+  const newest = view.memory.summaries.reduce<number | null>((max, summary) => {
+    const at = Date.parse(summary.lastAt)
+    return Number.isFinite(at) && (max === null || at > max) ? at : max
+  }, null)
+  if (newest === null) return 'everything'
+  const next = view.memory.sources.filter(source => !source.deleted && source.origin !== 'app' && Date.parse(source.at) > newest)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0]
+  return next ? next.id : 'nothing'
+}
+
+const choiceNames: Record<SummaryChoice, string> = { reply: 'From reply', here: 'Since last summary', all: 'All earlier' }
 
 // Discord message IDs carry their send time.
 function sentAt(messageId: Id): string | null {
@@ -224,7 +259,7 @@ export function buildScopeCard(view: TripView, state: ScopeCardState, appOrigin:
     return card({
       title: `✓ Summarized · ${choiceNames[state.summarized]}`, color: colors.closed,
       description: 'The summary is below. Mention Waymark again for another one.',
-    }, rows([open]))
+    }, rows([...link('Jump to summary', state.summaryUrl), open]))
   }
   const replyOk = !!state.replyMessageId && !isBefore(state.replyMessageId, state.since)
   const limit = view.scope?.mode === 'history' ? 'Everything Waymark may read, including earlier messages.'
@@ -239,7 +274,8 @@ export function buildScopeCard(view: TripView, state: ScopeCardState, appOrigin:
         ? replyOk ? '**From reply** · Start at the message you replied to.'
           : '**From reply** · That message is before what Waymark may read.'
         : '**From reply** · Reply to a message when you mention Waymark to use this.',
-      '**From here** · Start at the message that mentioned Waymark.',
+      view.memory.summaries.length ? '**Since last summary** · What was said after the last summary.'
+        : '**Since last summary** · No summary yet, so everything Waymark may read.',
       '**All earlier** · Everything before it that Waymark may read.',
       '',
       `*${limit}*`,
@@ -247,7 +283,7 @@ export function buildScopeCard(view: TripView, state: ScopeCardState, appOrigin:
     ]),
   }, rows([
     button('scope', 'reply', tripId, state.replyMessageId ?? anchor, 'From reply', 2, { disabled: !replyOk }),
-    button('scope', 'here', tripId, anchor, 'From here', 1),
+    button('scope', 'here', tripId, anchor, 'Since last summary', 1),
     button('scope', 'all', tripId, anchor, 'All earlier', 2),
   ]))
 }
@@ -260,6 +296,12 @@ export function buildNoTripCard(appOrigin: string, channel: { channelId: string;
     description: 'Waymark needs the trip name, dates and time zone, which a Discord channel does not have. '
       + 'Tap Open in app to create the trip for this channel, then mention Waymark again.',
   }, rows([newTripButton(appOrigin, 'Open in app', channel)]))
+}
+
+// Waymark's answer to a mention that asked for something (a question, a removal, an error). Said in the channel, under the request.
+export function buildReplyCard(title: string, text: string | undefined, appOrigin: string, tripId: Id): ReviewMessage {
+  return card({ title: clip(title, 200), color: colors.version, ...(text ? { description: clip(plain(text, 3800), 3900) } : {}) },
+    rows([appButton(appOrigin, 'Open in app', tripId)]))
 }
 
 // ---------------------------------------------------------------- #11 Place card and #22 Clarify
@@ -299,8 +341,10 @@ function platformLine(view: TripView, source: Source | undefined): string {
   return [origin && plain(origin, 80), `Shared by ${nameOf(view, source.authorId)}`].filter(Boolean).join(' · ')
 }
 
-function sourceQuote(source: Source | undefined): string | null {
-  return source?.text.trim() ? withLinks(source.text, 300) : null
+// The post as a member wrote it, with mention markup turned into names (the bot's own mention is dropped).
+function sourceQuote(view: TripView, source: Source | undefined): string | null {
+  const text = source ? readableMentions(source.text, view.members) : ''
+  return text ? withLinks(text, 300) : null
 }
 
 // #11. A resolved candidate with its original post, sharer, map link and the four reactions (Must go, Want to, No opinion, Skip). The
@@ -315,7 +359,8 @@ export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: 
       'Removed from the trip. The original share stays in trip memory.', platformLine(view, source),
     ]) }, rows([appButton(appOrigin, 'Open in app', tripId)]))
   }
-  const thumbnail = source?.sharedPost?.thumbnailUrl
+  // The shared post's own picture first; otherwise the photo Google has of the place.
+  const thumbnail = source?.sharedPost?.thumbnailUrl ?? candidate.photoUrl
   const voters = reactions.map(reaction => ({
     ...reaction, ids: candidate.votes.filter(vote => vote.value === reaction.value).map(vote => vote.memberId),
   }))
@@ -329,16 +374,25 @@ export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: 
       candidate.place?.address && `**Address** ${plain(candidate.place.address, 160)}`,
     ]),
     fields: [
-      ...(sourceQuote(source) ? [{ name: 'Original post', value: sourceQuote(source)! }] : []),
+      ...(sourceQuote(view, source) ? [{ name: 'Original post', value: sourceQuote(view, source)! }] : []),
       { name: 'Reactions', value: fit(
         voters.map(reaction => `${reaction.emoji} ${reaction.label} · ${reaction.ids.length ? names(view, reaction.ids) : '0'}`).join('\n'),
         voters.map(reaction => `${reaction.emoji} ${reaction.label} · ${reaction.ids.length}`).join('\n')) },
     ],
-    ...(thumbnail && /^https:\/\//.test(thumbnail) && thumbnail.length <= 512 ? { thumbnail: { url: thumbnail } } : {}),
+    ...(thumbnail && /^https:\/\//.test(thumbnail) && thumbnail.length <= 1000 ? { thumbnail: { url: thumbnail } } : {}),
+    ...(thumbnail && thumbnail === candidate.photoUrl ? { footer: { text: 'Photo: Google Maps' } } : {}),
   }, rows(
     [...link('Google Maps', mapUrl(candidate)), ...link('Original post', source?.url)],
     voters.map(reaction => button('place', reaction.value, tripId, candidate.id, String(reaction.ids.length), 2, { emoji: reaction.emoji })),
   ))
+}
+
+// What a place card or a Needs details card turns into when its place was merged into another card (two cards for one place become one).
+export function buildMergedCard(view: TripView, appOrigin: string): ReviewMessage {
+  return card({
+    title: 'Merged with another card', color: colors.closed,
+    description: 'This place is on the list once. Its votes and sources are on the other card.',
+  }, rows([appButton(appOrigin, 'Open in app', view.trip.id)]))
 }
 
 // A place a member found for a share that Waymark could not place. It becomes the candidate's place once Add to shortlist is pressed.
@@ -358,14 +412,14 @@ export function buildClarifyCard(view: TripView, candidate: Candidate, appOrigin
   if (candidate.state === 'excluded') {
     return card({
       title: `− ${title} · skipped`, color: colors.closed,
-      description: lines(['Added places are remembered, no need to explain again', platformLine(view, source)]),
+      description: lines(['Left off the shortlist. The original share stays in trip memory.', platformLine(view, source)]),
     }, open)
   }
   if (pending) {
     return card({
       title: '✓ Clarified', color: colors.applied,
       description: lines([`**${title}**`, `${plain([pending.name, pending.area].filter(Boolean).join(' · '), 160)} · added by ${nameOf(view, pending.by)}`]),
-      ...(sourceQuote(source) ? { fields: [{ name: 'Source', value: sourceQuote(source)! }] } : {}),
+      ...(sourceQuote(view, source) ? { fields: [{ name: 'Source', value: sourceQuote(view, source)! }] } : {}),
     }, rows([
       button('clarify', 'accept', tripId, candidate.id, 'Add to shortlist', 1),
       button('clarify', 'skip', tripId, candidate.id, 'Not this time', 2),
@@ -381,7 +435,7 @@ export function buildClarifyCard(view: TripView, candidate: Candidate, appOrigin
       '', `**${title}**`,
       choices.length ? `Could be: ${choices.join(' · ')}` : '**No clear place name found**',
     ]),
-    ...(sourceQuote(source) ? { fields: [{ name: 'Source', value: sourceQuote(source)! }] } : {}),
+    ...(sourceQuote(view, source) ? { fields: [{ name: 'Source', value: sourceQuote(view, source)! }] } : {}),
   }, rows([
     button('clarify', 'add', tripId, candidate.id, 'Add place', 1),
     button('clarify', 'skip', tripId, candidate.id, 'Not this time', 2),
@@ -406,8 +460,8 @@ export function buildVenueModal(tripId: Id, candidate: Candidate): CardModal {
   return {
     custom_id: id('clarify', 'find', tripId, candidate.id), title: 'Add place',
     components: [{ type: 1, components: [{
-      type: 4, custom_id: venueField, label: 'Place name or address', style: 1, required: true, min_length: 2, max_length: 100,
-      placeholder: 'Taipei Ximending', ...(guess ? { value: clip(guess, 100) } : {}),
+      type: 4, custom_id: venueField, label: 'Place, or which one (e.g. near a landmark)', style: 1, required: true, min_length: 2, max_length: 100,
+      placeholder: '台北101附近的星巴克 · Starbucks near Taipei 101', ...(guess ? { value: clip(guess, 100) } : {}),
     }] }],
   }
 }
@@ -515,7 +569,7 @@ export function buildPollCard(view: TripView, summary: SavedSummary): ReviewMess
     title: plain(poll.question, 120), color: pollBlue,
     ...(extra > 0 ? { description: `+${extra} more option${extra === 1 ? '' : 's'} in the app` } : {}),
   }, shown.map(option => ({
-    type: 1 as const, components: [button('poll', 'vote', tripId, option.id,
+    type: 1 as const, components: [button('poll', 'vote', tripId, optionTarget(poll.options, poll.options.indexOf(option)),
       `${String.fromCharCode(65 + poll.options.indexOf(option))} ${clip(option.label, 50)} · ${plural(option.voterIds.length, 'vote')}`, 2)],
   })))
 }
@@ -526,8 +580,19 @@ export type GenerateState =
   | { kind: 'working'; status: 'queued' | 'running'; by: Id; summaryMessages?: number }
   | { kind: 'clarify'; question: string; options: { id: Id; label: string }[] }
   | { kind: 'ready'; proposal: Proposal; reviewUrl: string | null }
-  | { kind: 'failed'; reason: string; retryJobId: Id }
+  // `superseded`: a newer plan was applied after this request, so trying again is no longer offered.
+  | { kind: 'failed'; reason: string; retryJobId: Id; superseded?: boolean }
   | { kind: 'cancelled' }
+
+// A draft whose proposal was decided or replaced no longer asks anyone to review it.
+function closedDraft(proposal: Proposal): { title: string; footer: string } | null {
+  switch (proposal.status) {
+    case 'pending': return null
+    case 'accepted': return { title: `✓ Draft applied · Itinerary v${proposal.base.planVersion + 1}`, footer: 'Applied. This draft is closed.' }
+    case 'rejected': return { title: '✕ Draft not used · Kept original', footer: 'Original kept. This draft is closed.' }
+    case 'stale': return { title: 'Draft replaced', footer: 'A newer draft or version replaced this one.' }
+  }
+}
 
 function tripDays(view: TripView): number {
   const days = (Date.parse(view.trip.lastDate + 'T00:00:00Z') - Date.parse(view.trip.firstDate + 'T00:00:00Z')) / 86_400_000 + 1
@@ -558,7 +623,8 @@ export function buildGenerateCard(view: TripView, state: GenerateState, appOrigi
     }
     case 'clarify':
       return card({ title: 'One question first', color: colors.pending, description: plain(state.question, 300) },
-        rows(state.options.slice(0, 5).map(option => button('generate', 'answer', tripId, option.id, option.label, 2)), [open()]))
+        rows(state.options.slice(0, 5).map((option, index) => button('generate', 'answer', tripId, optionTarget(state.options, index), option.label, 2)),
+          [open()]))
     case 'ready': {
       const proposal = state.proposal
       const labels = new Map(view.memory.candidates.map(candidate => [candidate.id, candidate]))
@@ -577,22 +643,25 @@ export function buildGenerateCard(view: TripView, state: GenerateState, appOrigi
       const last = proposal.preview.days.at(-1)?.date
       const span = first && last ? ` · ${first.slice(5).replace('-', '/')} – ${last.slice(5).replace('-', '/')}` : ''
       const changes = proposal.differences.slice(0, 4).map(row => `• ${plain(row, 170)}`)
+      const closed = closedDraft(proposal)
       return card({
-        title: 'Draft itinerary', color: colors.pending,
+        title: closed?.title ?? 'Draft itinerary', color: closed ? colors.closed : colors.pending,
         description: lines([
           `${plural(proposal.preview.days.length, 'day')}${span} · ${plural(places, 'place')}`, '',
           ...(days.length ? days : changes.length ? changes : ['A draft itinerary is ready.']),
-          ...(open_.length ? ['', `${open_.length} to clarify · ${open_.slice(0, 3).map(candidate => plain(candidate.label, 40)).join(', ')}`] : []),
+          ...(!closed && open_.length ? ['', `${open_.length} to clarify · ${open_.slice(0, 3).map(candidate => plain(candidate.label, 40)).join(', ')}`] : []),
         ]),
-        footer: { text: 'Review the proposal card, then Apply or Keep original.' },
+        footer: { text: closed?.footer ?? 'Review the proposal card, then Apply or Keep original.' },
       }, rows([
-        ...link('Review proposal', state.reviewUrl), open(proposal.id),
+        ...link(closed ? 'View proposal' : 'Review proposal', state.reviewUrl), open(proposal.id),
         ...(proposal.status === 'pending' ? [button('generate', 'edit', tripId, proposal.id, 'Edit', 2)] : []),
       ]))
     }
     case 'failed':
-      return card({ title: 'Couldn’t generate a plan', color: colors.closed, description: plain(state.reason, 300) },
-        rows([button('generate', 'retry', tripId, state.retryJobId, 'Try again', 1), open()]))
+      return card({
+        title: 'Couldn’t generate a plan', color: colors.closed,
+        description: lines([plain(state.reason, 300), state.superseded ? 'A newer plan has been applied since, so this request is closed.' : null]),
+      }, rows([...(state.superseded ? [] : [button('generate', 'retry', tripId, state.retryJobId, 'Try again', 1)]), open()]))
     case 'cancelled':
       return card({ title: 'Plan generation cancelled', color: colors.closed, description: 'Collection was paused before the draft finished.' },
         rows([open()]))

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Text, View } from 'react-native'
 import { AttributionControl, Map as MapLibreMap, Marker, type GeoJSONSource, type LngLatBoundsLike } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { arrowLayer, fitTarget, hitLayer, lineFeatures, lineSource, offsetOf, overlayLayers, worldView, type FitTarget } from './mapGeo'
+import { arrowLayer, expandCamera, fitTarget, hitLayer, lineFeatures, lineSource, offsetOf, overlayLayers, worldView, type FitTarget } from './mapGeo'
 import { cachedMapStyle, loadMapStyle, offlineStyle } from './mapStyle'
 import type { LngLat, MapSurfaceProps } from './mapTypes'
 import { labelLift, PinDot, PinLabel, pinHit } from './MapPinView'
@@ -55,6 +55,7 @@ export function MapSurface(props: MapSurfaceProps) {
     // Missing tiles, glyphs or sprites (offline, blocked): the plain background stays and the pins and lines are unaffected.
     instance.on('error', () => undefined)
     instance.on('move', clampLabels)
+    instance.on('zoom', () => latest.current.onZoom?.(instance.getZoom()))
     instance.on('click', (event) => {
       const target = event.originalEvent.target
       if (target instanceof Element && target.closest('.wm-pin')) return
@@ -162,11 +163,24 @@ export function MapSurface(props: MapSurfaceProps) {
     if (!before || before.fitKey !== fitKey) {
       const target = fitTarget(latest.current.pins.map((pin): LngLat => [pin.lng, pin.lat]))
       if (target) fit(instance, target, padding, duration)
+      latest.current.onZoom?.(instance.getZoom())
     } else if (selectedId && before.selectedId !== selectedId) {
       const pin = latest.current.pins.find((entry) => entry.id === selectedId)
       if (pin) instance.easeTo({ center: [pin.lng, pin.lat], offset: offsetOf(padding), duration, essential: true })
     }
   }, [fitKey, selectedId, reducedMotion])
+
+  // A tapped bubble frames its pins (zooming in at least one step) so they come apart; a tapped pin goes to the caller.
+  function press(id: string) {
+    const instance = map.current
+    const pin = latest.current.pins.find((entry) => entry.id === id)
+    if (!pin?.cluster) return latest.current.onPin?.(id)
+    if (!instance) return
+    const { padding, reducedMotion: still } = latest.current
+    const { clientWidth, clientHeight } = instance.getContainer()
+    const { center, zoom } = expandCamera(pin.cluster.points, clientWidth, clientHeight, padding, instance.getZoom())
+    instance.easeTo({ center, zoom, offset: offsetOf(padding), duration: still ? 0 : animateMs, essential: true })
+  }
 
   // Keep name bubbles inside the map once React has put them in (and as the map moves, see the 'move' listener).
   useLayoutEffect(clampLabels)
@@ -190,7 +204,7 @@ export function MapSurface(props: MapSurfaceProps) {
   hosts.forEach((host, id) => {
     const pin = byId.get(id)
     if (!pin) return
-    portals.push(createPortal(<PinDot pin={pin} onPress={onPin ? () => onPin(id) : undefined} />, host.dot, `${id}-dot`))
+    portals.push(createPortal(<PinDot pin={pin} onPress={onPin || pin.cluster ? () => press(id) : undefined} />, host.dot, `${id}-dot`))
     if (pin.named) portals.push(createPortal(<PinLabel text={pin.label} />, host.label, `${id}-label`))
   })
 
