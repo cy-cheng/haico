@@ -65,7 +65,7 @@ export function createPlanValidator(options: ValidatorOptions): Validator<Planne
       }
       if (issues.length) return fail(issues)
       try {
-        preview = manualPreview(view, base, output.changes, { skipValidation: true }).preview
+        preview = output.changes.length ? manualPreview(view, base, output.changes, { skipValidation: true }).preview : structuredClone(base)
       } catch (error) {
         if (!(error instanceof TripError)) throw error
         return fail([{ message: error.message, conflict: error.code === 'INFEASIBLE' }])
@@ -79,7 +79,7 @@ export function createPlanValidator(options: ValidatorOptions): Validator<Planne
       if (built.errors.length) return fail(built.errors.map(message => ({ message, conflict: false })))
       preview = built.itinerary
     }
-    const checked = checkPreview(options, preview)
+    const checked = checkPreview({ ...options, allowNoChange: output.warnings.length > 0 }, preview)
     issues.push(...checked.issues)
     if (issues.length) return fail(issues)
     last = []
