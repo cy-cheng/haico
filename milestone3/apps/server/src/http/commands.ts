@@ -42,6 +42,7 @@ function memoryEdit(value: unknown): MemoryEdit {
       only(edit, ['kind', 'summaryId', 'pollId', 'optionId'])
       return { kind: edit.kind, summaryId: string(edit.summaryId, 'summaryId'), pollId: string(edit.pollId, 'pollId'), optionId: edit.optionId === null ? null : string(edit.optionId, 'optionId') }
     case 'resolve':
+    case 'switch_branch':
       only(edit, ['kind', 'candidateId', 'placeId'])
       return { kind: edit.kind, candidateId: string(edit.candidateId, 'candidateId'), placeId: string(edit.placeId, 'placeId') }
     case 'exclude':

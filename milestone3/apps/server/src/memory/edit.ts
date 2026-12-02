@@ -4,7 +4,7 @@ import type { Candidate, MemoryEdit, Source, TripView } from '@waymark/contracts
 import { TripError } from '../review/service.js'
 import { tagFromPlace } from '../places/categories.js'
 import { knownPlace } from './scope.js'
-import { findByPlace, mergeCandidates } from './same.js'
+import { branchOf, findByPlace, mergeCandidates, recordCorrection } from './same.js'
 
 function stale(view: TripView): never {
   throw new TripError(409, 'STALE_BASE', 'Refresh this trip and review the new version.',
@@ -37,7 +37,9 @@ function validUrl(value: string): boolean {
 /**
  * Applies one member's memory edit to the snapshot. Only edits that change what a plan could use raise
  * `memory.revision`: resolving, excluding, adding a place, editing a preference or a summary note. A vote, a personal
- * candidate note and a direction vote do not, so they never make a pending proposal stale.
+ * candidate note and a direction vote do not, so they never make a pending proposal stale. Switching to another branch of the
+ * same chain does: the place a plan would use changed. The candidate itself stays, so its votes, notes, sources and the stops of
+ * the accepted itinerary stay with it; the stop shows the new branch, and its travel times are made again by the next plan.
  */
 export function applyMemoryEdit(db: DatabaseSync, view: TripView, memberId: string, revision: number, edit: MemoryEdit, now = Date.now()): void {
   if (view.memory.revision !== revision) stale(view)
@@ -88,8 +90,31 @@ export function applyMemoryEdit(db: DatabaseSync, view: TripView, memberId: stri
       target.state = 'resolved'
       target.place = kept && kept !== candidate ? kept.place : place
       target.choices = []
+      // Branches found for the earlier place no longer describe this one.
+      delete target.alternatives
       tagFromPlace(target, target.place)
       settleImports(view)
+      planning = true
+      break
+    }
+    case 'switch_branch': {
+      const candidate = candidateOf(view, edit.candidateId)
+      const from = candidate.place
+      if (candidate.state !== 'resolved' || !from) throw new TripError(422, 'INVALID_INPUT', 'Only a place on the list has other branches.')
+      // A second press of the same switch (or two members choosing the same branch) leaves it as it is.
+      if (from.id === edit.placeId) return
+      const branch = candidate.alternatives?.find(item => item.id === edit.placeId)
+      const place = branch ? knownPlace(db, view, branch.id) : null
+      if (!branch || !place) throw new TripError(422, 'INVALID_INPUT', 'That is not one of this place’s other branches.')
+      const holder = findByPlace(view.memory.candidates, place, candidate)
+      if (holder) throw new TripError(422, 'INVALID_INPUT', `${holder.label} is already on the list as its own place.`)
+      recordCorrection(candidate, memberId, new Date(now).toISOString(), from, place)
+      // The branch that was left stays one tap away. Its distance to the landmark was not kept, so it goes without one.
+      candidate.alternatives = [branchOf(from), ...(candidate.alternatives ?? []).filter(item => item.id !== branch.id)]
+      candidate.place = place
+      candidate.label = place.name
+      delete candidate.photoUrl
+      tagFromPlace(candidate, place)
       planning = true
       break
     }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { ApiError, Candidate, ImportState, Outcome, Place, ScopedSource, Source, TripView } from '@waymark/contracts'
+import type { ApiError, Candidate, ImportState, Outcome, Place, PlaceBranch, ScopedSource, Source, TripView } from '@waymark/contracts'
 import { readTrip, saveTrip, transaction } from '../db/index.js'
 import { JobCancelled, JobFailure, type JobContext, type JobHandler, type JobRecord } from '../jobs/queue.js'
 import { generateValidated } from '../model/repair.js'
@@ -15,7 +15,7 @@ import {
 } from './extract.js'
 import { placeholderTag, tagFromPlace } from '../places/categories.js'
 import { currentWindow, inScope, rememberPlaces } from './scope.js'
-import { findByPlace, mergeCandidates, normalizeName } from './same.js'
+import { branchesOf, findByPlace, mergeCandidates, normalizeName, recordCorrection } from './same.js'
 import { LinkFetchError, type LinkFetcher } from '../links/fetch.js'
 import { distanceMeters, hasPlaceInfo, isMapsLink, pickPlace, resolveMapsLink } from '../links/maps.js'
 import type { PagePlace } from '../links/html.js'
@@ -34,7 +34,7 @@ type Job = JobContext<unknown, Record<string, unknown>>
 // What grounding decided for one mention.
 type Grounded =
   | { kind: 'known'; label: string; candidateId: string; note?: string | null }
-  | { kind: 'place'; label: string; place: Place; note?: string | null }
+  | { kind: 'place'; label: string; place: Place; note?: string | null; alternatives?: PlaceBranch[] }
   | { kind: 'unresolved'; label: string; choices: Place[]; note?: string | null }
   | { kind: 'placeholder'; label: string }
 
@@ -242,14 +242,15 @@ async function pickOne(deps: { model: ReturnType<NonNullable<MemoryAdapters['mod
   return options.find(item => item.id === picked) ?? null
 }
 
+// `alternatives` are the other branches of the picked place's chain among the results, kept so a member can switch to one in a tap.
 export async function groundSpec(deps: { db: DatabaseSync; model: ReturnType<NonNullable<MemoryAdapters['model']>>; places: Places },
-  tripId: string, view: TripView, spec: PlaceSpec, context: string): Promise<{ place: Place | null; choices: Place[] }> {
+  tripId: string, view: TripView, spec: PlaceSpec, context: string): Promise<{ place: Place | null; choices: Place[]; alternatives: PlaceBranch[] }> {
   const { options: found, at } = await searchSpec(deps.places, tripId, spec, tripArea(view))
   const options = found.slice(0, 5)
   rememberPlaces(deps.db, tripId, options)
-  if (!options.length) return { place: null, choices: [] }
+  if (!options.length) return { place: null, choices: [], alternatives: [] }
   const place = await pickOne(deps, spec, context, view, options, at)
-  return { place, choices: place ? [] : options }
+  return { place, choices: place ? [] : options, alternatives: place ? branchesOf(place, options, at) : [] }
 }
 
 async function ground(deps: ImportDeps, ctx: Job, claimed: Claimed, mentions: PlaceSpec[],
@@ -266,8 +267,8 @@ async function ground(deps: ImportDeps, ctx: Job, claimed: Claimed, mentions: Pl
       continue
     }
     const context = [stripMentions(claimed.source.text), claimed.transcript ?? ''].filter(Boolean).join('\n')
-    const { place, choices } = await groundSpec({ db: deps.db, model, places }, ctx.job.tripId, claimed.view, mention, context)
-    result.push(place ? { kind: 'place', label: mention.label, place, note: mention.note }
+    const { place, choices, alternatives } = await groundSpec({ db: deps.db, model, places }, ctx.job.tripId, claimed.view, mention, context)
+    result.push(place ? { kind: 'place', label: mention.label, place, note: mention.note, alternatives }
       : { kind: 'unresolved', label: mention.near ? `${mention.label} (${mention.near})` : mention.label, choices, note: mention.note })
   }
   return result
@@ -399,6 +400,9 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
   if (target && replacement) {
     const duplicate = findByPlace(candidates, replacement.place, target)
     if (target.place?.id !== replacement.place.id) {
+      // The member's request is the correction: who asked, from which place to which. The other branches of the new pick are kept too.
+      if (target.place) recordCorrection(target, source.authorId, source.at, target.place, replacement.place)
+      target.alternatives = replacement.alternatives ?? []
       target.place = replacement.place
       target.label = replacement.place.name
       target.state = 'resolved'
@@ -452,6 +456,7 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
         ?? candidates.find(candidate => sameName(candidate, item.label) && !candidate.tags?.includes(placeholderTag))
       if (!same) {
         const created = create(item.place.name, item.place, [])
+        if (item.alternatives?.length) created.alternatives = item.alternatives
         enrich(created, item.note)
         attach(created)
       } else {
@@ -459,8 +464,12 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
           same.state = 'resolved'
           same.place = item.place
           same.choices = []
+          if (item.alternatives?.length) same.alternatives = item.alternatives
           tagFromPlace(same, item.place)
           planning = true
+        } else if (item.alternatives?.length && !same.alternatives?.length && same.place?.id === item.place.id) {
+          // The same place was picked again and its other branches were not known before.
+          same.alternatives = item.alternatives
         }
         enrich(same, item.note)
         revive(same)

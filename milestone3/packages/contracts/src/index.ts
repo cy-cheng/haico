@@ -50,6 +50,12 @@ export type Place = {
   // The resource name of Google's first photo of the place (`places/{id}/photos/{ref}`), when the search returned one. Not a URL.
   photo?: string
 }
+// Another branch of the same chain that the search found beside the picked place (at most 4 on a candidate). `distanceMeters` is the
+// distance to the landmark the message named, when it named one. A switch to it is a memory edit and leaves a PlaceCorrection.
+export type PlaceBranch = { id: Id; name: string; address?: string; distanceMeters?: number }
+// A member's switch of the place a candidate points at (another branch, a more exact address). The candidate keeps its votes, sources
+// and plan references, so the original message is still the candidate's source; this says who changed it, from what and when.
+export type PlaceCorrection = { by: Id; at: string; from: PlaceBranch; to: PlaceBranch }
 export type Candidate = {
   id: Id; label: string; state: 'unresolved' | 'resolved' | 'excluded'
   place: Place | null; choices: Place[]; sourceIds: Id[]
@@ -58,6 +64,10 @@ export type Candidate = {
   tags?: string[]; description?: string
   // A photo of the place, taken from Google Places when the place was saved. An https URL that needs no key.
   photoUrl?: string
+  // Other branches of a chain found beside the picked place, nearest first (at most 4). Empty or absent when the place has no siblings.
+  alternatives?: PlaceBranch[]
+  // Every switch of this candidate's place, oldest first (the last 10 are kept).
+  corrections?: PlaceCorrection[]
 }
 export type Preference = {
   id: Id; memberId: Id; text: string; confirmed: boolean; sourceIds: Id[]
@@ -69,6 +79,7 @@ export type MemorySnapshot = {
 export type MemoryEdit =
   | { kind: 'resolve'; candidateId: Id; placeId: Id }
   | { kind: 'add_place'; label: string; url?: string; placeId?: Id }
+  | { kind: 'switch_branch'; candidateId: Id; placeId: Id } // Another branch of the same chain, one of the candidate's `alternatives`.
   | { kind: 'exclude'; candidateId: Id }
   | { kind: 'restore'; candidateId: Id } // The inverse of exclude: the place is a candidate again (resolved if it has a place, otherwise unresolved).
   | { kind: 'preference'; preferenceId: Id; text: string; confirmed: boolean }
