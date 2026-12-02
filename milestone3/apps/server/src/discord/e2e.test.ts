@@ -486,11 +486,12 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
 
 // ---------------------------------------------------------------- earlier messages, missed messages, edits and deletions
 
-async function startTrip(t: TestContext) {
+async function startTrip(t: TestContext, script?: (outside: ReturnType<typeof world>) => void) {
   log.length = 0
   const db = testDatabase()
   const readable: Readable = { [channelId]: [mia, alex, ben] }
   const outside = world()
+  script?.(outside)
   const discord = newChannel()
   let current = await boot(db, readable, outside, discord)
   t.after(async () => { await stop(current).catch(() => undefined); db.close() })
@@ -762,6 +763,24 @@ test('a mention that asks for something is read: a place is saved even before co
   // Asking to start opens the scope card, as a bare mention does.
   await bot.say(alex, `<@${botId}> start`)
   assert.ok(bot.latest('Which messages should I read?'))
+})
+
+// ---------------------------------------------------------------- one place is one candidate, and what a request does to the list
+
+test('Include earlier messages counts only what would be read: not the bot, other bots, system notices, empty messages, mentions or outsiders', async t => {
+  const trip = await startTrip(t)
+  const { bot } = trip
+  bot.sayQuietly(alex, 'Tamsui Old Street looks great')
+  bot.sayQuietly(ben, 'Riverside café maybe?')
+  bot.sayQuietly(alex, '', {})
+  bot.sayQuietly(botId, 'Needs details', { author: { id: botId, bot: true } })
+  bot.sayQuietly('555', 'Another bot says hi', { author: { id: '555', bot: true } })
+  bot.sayQuietly('666', 'Pinned a message', { system: true })
+  bot.sayQuietly('777', 'Somebody outside the trip')
+  bot.sayQuietly(mia, `<@${botId}> catch up`)
+  await bot.say(mia, `<@${botId}>`)
+  const chooser = bot.latest('Which messages should I read?')
+  assert.equal(buttonOf(chooser, /^Include earlier messages/).label, 'Include earlier messages · 2 messages')
 })
 
 test('All earlier still reads what was collected before a pause and a fresh From now on', async t => {

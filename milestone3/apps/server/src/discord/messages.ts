@@ -152,6 +152,11 @@ export function createMessageCollector(deps: { trips: Trips; memberFor: MemberRe
       if (!found) return 'ignored'
       return (await deps.trips.onMessage(message.channelId, found.source, found.media)) ? 'collected' : 'skipped'
     },
+    // Whether `collect` would read this message: a member's own words, not the bot's, another bot's, a system notice or a mention of the
+    // bot. "Include earlier messages" counts these, so the number is what would actually be read.
+    async collectable(message: IncomingMessage): Promise<boolean> {
+      return !message.mentionsBot && Boolean(await prepare(message))
+    },
     // A message that is now a mention, or empty, or by a bot is not Waymark's to read: it is left as it was.
     async edited(message: IncomingMessage): Promise<MessageOutcome> {
       if (message.mentionsBot || !deps.trips.onMessageEdited) return 'ignored'

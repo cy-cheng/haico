@@ -120,8 +120,13 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
       const channel = await client.channels.fetch(mention.channelId)
       if (!channel?.isTextBased()) return null
       const found = await channel.messages.fetch({ limit: 100, before: mention.messageId })
-      const oldest = [...found.values()].reduce<number | null>((min, message) => min === null || message.createdTimestamp < min ? message.createdTimestamp : min, null)
-      return { count: found.size, capped: found.size >= 100, since: oldest === null ? null : new Date(oldest).toISOString() }
+      // Only what would be read counts: the bot's own cards, other bots, system notices, empty messages and mentions are in the page too.
+      const readable: Message[] = []
+      for (const message of found.values()) {
+        if (await collector.collectable(toIncoming(message, client.user!.id))) readable.push(message)
+      }
+      const oldest = readable.reduce<number | null>((min, message) => min === null || message.createdTimestamp < min ? message.createdTimestamp : min, null)
+      return { count: readable.length, capped: found.size >= 100, since: oldest === null ? null : new Date(oldest).toISOString() }
     }),
   })
   const inflight = new Set<Promise<unknown>>()
