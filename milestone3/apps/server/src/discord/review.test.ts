@@ -10,7 +10,7 @@ import { seedReviewDemo } from '../review/seed-proposal.js'
 import { getAccepted, getProposal, memberTrip, runCommand, TripError } from '../review/service.js'
 import { createReviewAdapter, type AuthenticatedReviewInteraction, type ReviewAdapterOptions, type ReviewMessageAddress } from './review-adapter.js'
 import { createDiscordStore } from './store.js'
-import { buildChangeProposalCard, parseReviewComponent, type ReviewMessage } from './review-cards.js'
+import { buildCalendarLinkNote, buildChangeProposalCard, buildVersionCard, parseReviewComponent, type ReviewMessage } from './review-cards.js'
 
 const appOrigin = 'https://waymark.example.test'
 const tripId = 'taipei'
@@ -397,7 +397,7 @@ test('Save & finish previews what is saved, can be cancelled, then pauses collec
     description: 'Itinerary v2 · `1 / 4` confirmed\n\n✓ Mia ○ Alex ○ Ben ○ Yuki',
   }])
   // Download .ics is a button that answers privately with a fresh signed link, not a link to a route that needs a login.
-  assert.deepEqual(labels(saved.message), [['Open in app', 5], ['Download .ics', 2], ['Confirm', 3], ['Unconfirm', 2]])
+  assert.deepEqual(labels(saved.message), [['Open in app', 5], ['Download .ics', 2]])
   assert.deepEqual(buttons(saved.message).slice(0, 2).map(button => 'url' in button ? button.url : button.custom_id),
     [`${appOrigin}/trips/taipei`, 'wm:review:download:taipei:2'])
   assert.deepEqual(updates.at(-1)!.message.embeds, [{
@@ -415,10 +415,9 @@ test('Save & finish previews what is saved, can be cancelled, then pauses collec
   assert.deepEqual(replies[2].message.components, [])
   assert.deepEqual(runCalls.filter(call => call.kind === 'pause').map(call => call.key), [save.id, save.id])
 
-  // Members can still confirm the saved version.
-  await adapter.handle(event(alex, clickId(saved.message, 'Confirm'), version.address))
-  assert.deepEqual((await readHttp()).accepted?.confirmedBy, ['mia', 'alex'])
-  assert.match(description(edits.at(-1)!.message), /^Itinerary v2 · `2 \/ 4` confirmed\n/)
+  // Saved is final on the card: the confirmations stay as a record, with no Confirm or Unconfirm left to press.
+  assert.deepEqual(buttons(edits.at(-1)!.message).map(button => button.label), ['Open in app', 'Download .ics'])
+  assert.deepEqual((await readHttp()).accepted?.confirmedBy, ['mia'])
 })
 
 test('copied buttons, revoked access, foreign plans and malformed commands cannot write', async t => {
@@ -591,4 +590,34 @@ test('registered cards and open Save & finish dialogs come back from the store a
   assert.equal((await ctx.readHttp()).collection, 'active')
   // A message that was never a dialog is still refused outright.
   await assert.rejects(restarted.handle(ctx.event(alex, clickId(dialog.message, 'Cancel'), { channelId: dialog.address.channelId, messageId: snowflake() })), forbidden)
+})
+
+test('#21 says a place moved to another day once, not as a move plus an addition', () => {
+  const stop = (id: string, candidateId: string, day: string, start: string) => ({
+    id, candidateId, start: `${day}T${start}:00+08:00`, end: `${day}T${start.replace(/^\d\d/, h => String(Number(h) + 1).padStart(2, '0'))}:00+08:00`, sourceIds: [],
+  })
+  const day = (date: string, stops: ReturnType<typeof stop>[]) => ({ date, departAt: `${date}T09:00:00+08:00`, stops, legs: [], split: null })
+  const base = { days: [day('2026-11-20', [stop('a', 'lunch', '2026-11-20', '12:00'), stop('b', 'mountain', '2026-11-20', '19:00')]), day('2026-11-21', [])] }
+  const preview = { days: [day('2026-11-20', [stop('a', 'lunch', '2026-11-20', '13:00')]), day('2026-11-21', [stop('c', 'mountain', '2026-11-21', '19:00')])] }
+  const view = {
+    trip: { id: tripId, name: 'T', channelId: 'c', timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-21' },
+    members: [{ id: 'mia', name: 'Mia' }], collection: 'active', epoch: 1, scope: null,
+    memory: { revision: 4, preferences: [], sources: [], summaries: [], candidates: [
+      { id: 'lunch', label: 'Din Tai Fung', state: 'resolved', place: null, choices: [], sourceIds: [], votes: [] },
+      { id: 'mountain', label: 'Elephant Mountain', state: 'resolved', place: null, choices: [], sourceIds: [], votes: [] },
+    ] },
+    accepted: { version: 2, itinerary: preview, confirmedBy: [] }, pending: [],
+  } as unknown as TripView
+  const proposal = { id: 'p', base: { planVersion: 1, memoryRevision: 4 }, status: 'accepted' as const, preview, differences: [], warnings: [], sourceIds: [] }
+  const card = buildVersionCard(view, proposal, appOrigin, base)
+  assert.equal(card.embeds[0].title, 'Itinerary v2')
+  const summary = card.embeds[0].description!.split('\n')[0]
+  assert.equal(summary, 'Din Tai Fung now 13:00–14:00 · Elephant Mountain moved to Day 2')
+  assert.doesNotMatch(summary, /added/)
+})
+
+test('the Download .ics reply tells the member to press again when the link runs out', () => {
+  const note = buildCalendarLinkNote(2, { url: 'https://waymark.example.test/calendar/taipei.ics?x=1', expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() })
+  assert.match(note.embeds[0].description!, /^This link is only for you and works for about 15 minutes\. When it runs out, press Download \.ics again for a new link\.$/)
+  assert.doesNotMatch(note.embeds[0].description!, /again for a new one/)
 })

@@ -28,6 +28,20 @@ export const cardActions = {
 
 export type CardComponent = { kind: CardKind; action: string; tripId: Id; target: string }
 
+// A button names an option by its ID, but a custom ID holds only letters, digits, `_` and `-` (up to 40), and option IDs come from a model
+// or from a label in any language ("象山步道看夜景"). An ID that does not fit is named by position instead: `_<index>`. Real IDs never
+// start with `_` (labels are slugged to letters, digits and `-`), so the two forms do not collide, and the ID wins when both match.
+export function optionTarget(options: readonly { id: Id }[], index: number): string {
+  const found = options[index]?.id
+  return found !== undefined && reviewId.test(found) && !found.startsWith('_') ? found : `_${index}`
+}
+
+export function optionByTarget<T extends { id: Id }>(options: readonly T[], target: string): T | undefined {
+  const byId = options.find(option => option.id === target)
+  if (byId) return byId
+  return /^_\d{1,3}$/.test(target) ? options[Number(target.slice(1))] : undefined
+}
+
 const kinds = new Set<string>(Object.keys(cardActions))
 
 export function parseCardComponent(customId: unknown): CardComponent | null {
@@ -149,6 +163,8 @@ export type ScopeCardState = {
   earlier?: EarlierInfo | null
   summarizing?: { choice: SummaryChoice; by: Id }
   summarized?: SummaryChoice
+  // Where the summary card was posted, when the guild is known: the done card links to it.
+  summaryUrl?: string | null
   failure?: string | null
   // The earliest message the trip may read, or null when every earlier message is authorised.
   since: Id | null
@@ -242,7 +258,7 @@ export function buildScopeCard(view: TripView, state: ScopeCardState, appOrigin:
     return card({
       title: `✓ Summarized · ${choiceNames[state.summarized]}`, color: colors.closed,
       description: 'The summary is below. Mention Waymark again for another one.',
-    }, rows([open]))
+    }, rows([...link('Jump to summary', state.summaryUrl), open]))
   }
   const replyOk = !!state.replyMessageId && !isBefore(state.replyMessageId, state.since)
   const limit = view.scope?.mode === 'history' ? 'Everything Waymark may read, including earlier messages.'
@@ -385,7 +401,7 @@ export function buildClarifyCard(view: TripView, candidate: Candidate, appOrigin
   if (candidate.state === 'excluded') {
     return card({
       title: `− ${title} · skipped`, color: colors.closed,
-      description: lines(['Added places are remembered, no need to explain again', platformLine(view, source)]),
+      description: lines(['Left off the shortlist. The original share stays in trip memory.', platformLine(view, source)]),
     }, open)
   }
   if (pending) {
@@ -542,7 +558,7 @@ export function buildPollCard(view: TripView, summary: SavedSummary): ReviewMess
     title: plain(poll.question, 120), color: pollBlue,
     ...(extra > 0 ? { description: `+${extra} more option${extra === 1 ? '' : 's'} in the app` } : {}),
   }, shown.map(option => ({
-    type: 1 as const, components: [button('poll', 'vote', tripId, option.id,
+    type: 1 as const, components: [button('poll', 'vote', tripId, optionTarget(poll.options, poll.options.indexOf(option)),
       `${String.fromCharCode(65 + poll.options.indexOf(option))} ${clip(option.label, 50)} · ${plural(option.voterIds.length, 'vote')}`, 2)],
   })))
 }
@@ -553,8 +569,19 @@ export type GenerateState =
   | { kind: 'working'; status: 'queued' | 'running'; by: Id; summaryMessages?: number }
   | { kind: 'clarify'; question: string; options: { id: Id; label: string }[] }
   | { kind: 'ready'; proposal: Proposal; reviewUrl: string | null }
-  | { kind: 'failed'; reason: string; retryJobId: Id }
+  // `superseded`: a newer plan was applied after this request, so trying again is no longer offered.
+  | { kind: 'failed'; reason: string; retryJobId: Id; superseded?: boolean }
   | { kind: 'cancelled' }
+
+// A draft whose proposal was decided or replaced no longer asks anyone to review it.
+function closedDraft(proposal: Proposal): { title: string; footer: string } | null {
+  switch (proposal.status) {
+    case 'pending': return null
+    case 'accepted': return { title: `✓ Draft applied · Itinerary v${proposal.base.planVersion + 1}`, footer: 'Applied. This draft is closed.' }
+    case 'rejected': return { title: '✕ Draft not used · Kept original', footer: 'Original kept. This draft is closed.' }
+    case 'stale': return { title: 'Draft replaced', footer: 'A newer draft or version replaced this one.' }
+  }
+}
 
 function tripDays(view: TripView): number {
   const days = (Date.parse(view.trip.lastDate + 'T00:00:00Z') - Date.parse(view.trip.firstDate + 'T00:00:00Z')) / 86_400_000 + 1
@@ -585,7 +612,8 @@ export function buildGenerateCard(view: TripView, state: GenerateState, appOrigi
     }
     case 'clarify':
       return card({ title: 'One question first', color: colors.pending, description: plain(state.question, 300) },
-        rows(state.options.slice(0, 5).map(option => button('generate', 'answer', tripId, option.id, option.label, 2)), [open()]))
+        rows(state.options.slice(0, 5).map((option, index) => button('generate', 'answer', tripId, optionTarget(state.options, index), option.label, 2)),
+          [open()]))
     case 'ready': {
       const proposal = state.proposal
       const labels = new Map(view.memory.candidates.map(candidate => [candidate.id, candidate]))
@@ -604,22 +632,25 @@ export function buildGenerateCard(view: TripView, state: GenerateState, appOrigi
       const last = proposal.preview.days.at(-1)?.date
       const span = first && last ? ` · ${first.slice(5).replace('-', '/')} – ${last.slice(5).replace('-', '/')}` : ''
       const changes = proposal.differences.slice(0, 4).map(row => `• ${plain(row, 170)}`)
+      const closed = closedDraft(proposal)
       return card({
-        title: 'Draft itinerary', color: colors.pending,
+        title: closed?.title ?? 'Draft itinerary', color: closed ? colors.closed : colors.pending,
         description: lines([
           `${plural(proposal.preview.days.length, 'day')}${span} · ${plural(places, 'place')}`, '',
           ...(days.length ? days : changes.length ? changes : ['A draft itinerary is ready.']),
-          ...(open_.length ? ['', `${open_.length} to clarify · ${open_.slice(0, 3).map(candidate => plain(candidate.label, 40)).join(', ')}`] : []),
+          ...(!closed && open_.length ? ['', `${open_.length} to clarify · ${open_.slice(0, 3).map(candidate => plain(candidate.label, 40)).join(', ')}`] : []),
         ]),
-        footer: { text: 'Review the proposal card, then Apply or Keep original.' },
+        footer: { text: closed?.footer ?? 'Review the proposal card, then Apply or Keep original.' },
       }, rows([
-        ...link('Review proposal', state.reviewUrl), open(proposal.id),
+        ...link(closed ? 'View proposal' : 'Review proposal', state.reviewUrl), open(proposal.id),
         ...(proposal.status === 'pending' ? [button('generate', 'edit', tripId, proposal.id, 'Edit', 2)] : []),
       ]))
     }
     case 'failed':
-      return card({ title: 'Couldn’t generate a plan', color: colors.closed, description: plain(state.reason, 300) },
-        rows([button('generate', 'retry', tripId, state.retryJobId, 'Try again', 1), open()]))
+      return card({
+        title: 'Couldn’t generate a plan', color: colors.closed,
+        description: lines([plain(state.reason, 300), state.superseded ? 'A newer plan has been applied since, so this request is closed.' : null]),
+      }, rows([...(state.superseded ? [] : [button('generate', 'retry', tripId, state.retryJobId, 'Try again', 1)]), open()]))
     case 'cancelled':
       return card({ title: 'Plan generation cancelled', color: colors.closed, description: 'Collection was paused before the draft finished.' },
         rows([open()]))

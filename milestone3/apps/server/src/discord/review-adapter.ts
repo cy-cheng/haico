@@ -33,6 +33,8 @@ export type ReviewAdapterOptions = {
   // How long a Save & finish dialog works. Discord's private messages stop answering after 15 minutes anyway.
   dialogTtlMs?: number
   now?: () => number
+  // Called after Apply or Keep original went through, so other cards that show the proposal (the #19 draft card) can close.
+  onProposalChanged?: (actor: Actor, tripId: Id, proposalId: Id) => Promise<void>
 }
 
 // The transport has already authenticated the event and resolved the clicker's member ID.
@@ -273,6 +275,13 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     })
   }
 
+  // Redraws every #20 and #21 card of a proposal, for when something else changed it (a revision replaced it).
+  async function refreshProposal(actor: Actor, tripId: Id, proposalId: Id): Promise<void> {
+    for (const card of [...bindings.values()].filter(item => item.tripId === tripId && item.proposalId === proposalId)) {
+      await refresh(actor, card).catch(() => undefined)
+    }
+  }
+
   async function handle(event: AuthenticatedReviewInteraction): Promise<boolean> {
     const component = parseReviewComponent(event.customId)
     if (!component || !/^[1-9]\d{0,19}$/.test(event.id)) return false
@@ -282,7 +291,7 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     if (component.tripId !== card.tripId || !cardActions[card.card].has(component.action)
       || ('proposalId' in component && component.proposalId !== card.proposalId)) return wrongCard()
     const id = event.id
-    return inMessageOrder(card.messageId, async () => {
+    const handled = await inMessageOrder(card.messageId, async () => {
       await checkChannel(actor, card)
       if ('proposalId' in component) {
         await run(actor, card, { kind: 'decide', proposalId: card.proposalId, action: component.action }, id)
@@ -308,7 +317,10 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
       await repaint(actor, card)
       return true
     })
+    // After the card's own redraw and outside its queue, so the other cards can read the committed state.
+    if ('proposalId' in component) await options.onProposalChanged?.(actor, card.tripId, card.proposalId).catch(() => undefined)
+    return handled
   }
 
-  return { register, restore, refresh, handle }
+  return { register, restore, refresh, refreshProposal, handle }
 }

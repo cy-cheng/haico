@@ -107,6 +107,14 @@ export function createDiscordStore(db: DatabaseSync, now: () => number = Date.no
     async byCandidate(tripId, candidateId) {
       return db.prepare('SELECT binding FROM discord_cards WHERE trip_id = ? AND candidate_id = ?').all(tripId, candidateId).map(row => parse(row)!)
     },
+    async bySummary(tripId, summaryId) {
+      return db.prepare(`SELECT binding FROM discord_cards WHERE trip_id = ? AND kind = 'summary' AND json_extract(binding, '$.summaryId') = ? ORDER BY rowid`)
+        .all(tripId, summaryId).map(row => parse(row)!)
+    },
+    async byProposal(tripId, proposalId) {
+      return db.prepare(`SELECT binding FROM discord_cards WHERE trip_id = ? AND kind = 'generate' AND json_extract(binding, '$.proposalId') = ?`)
+        .all(tripId, proposalId).map(row => parse(row)!)
+    },
   }
 
   const reviews: ReviewStore = {
