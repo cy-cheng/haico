@@ -333,7 +333,7 @@ test('#22 Needs details: Add place opens the dialog, a search shows Clarified, A
   assert.equal(sent.modals.length, 1)
   assert.equal(sent.modals[0].modal.custom_id, `wm:clarify:find:${tripId}:riverside`)
   assert.equal(sent.modals[0].modal.title, 'Add place')
-  assert.equal(sent.modals[0].modal.components[0].components[0].label, 'Place name or address')
+  assert.equal(sent.modals[0].modal.components[0].components[0].label, 'Place, or which one (e.g. near a landmark)')
   assert.deepEqual(buildVenueModal(tripId, trips.view.memory.candidates[1]).components[0].components[0].custom_id, 'query')
 
   // No match and an empty query are told privately.

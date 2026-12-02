@@ -143,7 +143,16 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
 
   client.on(Events.MessageCreate, message => {
     if (!client.user) return
-    track(handleMessage(toIncoming(message, client.user.id)).catch(error => log(`Waymark could not handle message ${message.id}.`, error)))
+    const botId = client.user.id
+    track((async () => {
+      const incoming = toIncoming(message, botId)
+      // "@Waymark save this" as a reply: the request is about the replied message, so it is read too.
+      if (incoming.mentionsBot && message.reference?.messageId) {
+        const replied = await message.fetchReference().catch(() => null)
+        incoming.replied = replied ? toIncoming(replied, botId) : null
+      }
+      await handleMessage(incoming)
+    })().catch(error => log(`Waymark could not handle message ${message.id}.`, error)))
   })
   // A message that is edited or deleted after it was collected: memory follows it.
   client.on(Events.MessageUpdate, (_before, after) => {

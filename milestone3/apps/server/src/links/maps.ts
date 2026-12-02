@@ -241,7 +241,8 @@ export function pickPlace(results: Place[], name: string | undefined, at: LatLng
   } else {
     const matches = pool.filter(named)
     const same = pool.filter(place => name && squash(place.name) === squash(name))
-    pick = name && matches.length === 1 ? matches[0] : same.length === 1 ? same[0] : undefined
+    // Several places with the name (branches of a chain, neighbours): Google's first match is taken rather than asking the group.
+    pick = name ? same[0] ?? matches[0] : undefined
   }
   return pick ? { kind: 'place', place: pick } : { kind: 'unresolved', choices: pool.slice(0, 5) }
 }

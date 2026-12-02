@@ -83,6 +83,19 @@ export function discordTrips(db: DatabaseSync, base: ServerTrips, access: Channe
       if (row) await mustRead(actor, String(row.channel_id), true)
       return (base.run as (...args: unknown[]) => Promise<unknown>)(actor, tripId, command, key, discordSource)
     },
+    ...(base.interpret && {
+      interpret: (actor: Actor, tripId: Id, input: Parameters<NonNullable<typeof base.interpret>>[2]) =>
+        guarded(actor, tripId, () => base.interpret!(actor, tripId, input), true),
+    }),
+    ...(base.requestPlaces && {
+      // A write: the channel is checked first, like a command.
+      async requestPlaces(actor: Actor, tripId: Id, share: Parameters<NonNullable<typeof base.requestPlaces>>[2],
+        request: Parameters<NonNullable<typeof base.requestPlaces>>[3]) {
+        const row = channelOf.get(tripId)
+        if (row) await mustRead(actor, String(row.channel_id), true)
+        return base.requestPlaces!(actor, tripId, share, request)
+      },
+    }),
     onMessage: base.onMessage.bind(base),
     // A gateway event, not a person's request: there is no one to check, and the memory service only follows messages it collected.
     onMessageEdited: base.onMessageEdited?.bind(base),

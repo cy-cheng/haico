@@ -33,6 +33,10 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 const tamsui: Place = { id: 'ChIJkf3MYFilQjQRxSE-z1AbDKQ', name: 'Tamsui Old Street', coordinates: { lat: 25.1689, lng: 121.4441 }, city: 'New Taipei', address: 'Tamsui District, New Taipei' }
 const riversideNewTaipei: Place = { id: 'place-riverside-newtaipei', name: 'Riverside café', coordinates: { lat: 25.1675, lng: 121.4430 }, city: 'New Taipei', address: 'Danshui Riverside, New Taipei' }
+// Two beef noodle shops next to each other on Yongkang Street.
+const yongkangBeef: Place = { id: 'place-yongkang-beef', name: '永康牛肉麵', coordinates: { lat: 25.0325, lng: 121.5297 }, city: 'Taipei', address: 'No. 17, Lane 31, Jinshan S. Rd, Taipei', photo: 'places/place-yongkang-beef/photos/photo-0000000001' }
+const yongkangBeefNext: Place = { id: 'place-yongkang-beef-2', name: '永康街牛肉麵館', coordinates: { lat: 25.0327, lng: 121.5299 }, city: 'Taipei', address: 'Yongkang St, Taipei' }
+const yongkangPark: Place = { id: 'place-yongkang-park', name: '永康公園', coordinates: { lat: 25.0328, lng: 121.5300 }, city: 'Taipei' }
 const riversideTaipei: Place = { id: 'place-riverside-taipei', name: 'Riverside café', coordinates: null, city: 'Taipei', address: 'Kita Ward, Taipei' }
 
 // ---------------------------------------------------------------- the scripted outside world
@@ -51,8 +55,29 @@ function world() {
           return { mentions }
         }
         case 'ground': {
+          // Two cafés of one name in two cities, and nothing to choose by: left to the group. Branches next to each other: the first.
           const { results } = JSON.parse(input.text) as { results: { placeId: string }[] }
+          if (results.some(result => result.placeId === riversideTaipei.id)) return { placeId: null }
           return { placeId: results[0]?.placeId ?? null }
+        }
+        case 'interpret': {
+          const request = /^Request \(from a member\): (.*)$/m.exec(input.text)?.[1] ?? ''
+          const saved = JSON.parse(/^savedPlaces: (.*)$/m.exec(input.text)?.[1] ?? '[]') as { id: string; name: string }[]
+          const none = { places: [], targetId: null, instruction: null, answer: null }
+          if (/^change /i.test(request)) {
+            const target = saved.find(place => request.includes(place.name))
+            return { ...none, action: 'change_place', targetId: target?.id ?? null, places: [{ label: '牛肉麵', city: null, near: '永康公園', note: null }] }
+          }
+          if (/^remove /i.test(request)) {
+            const target = saved.find(place => request.includes(place.name.slice(0, 4)))
+            return { ...none, action: 'remove_place', targetId: target?.id ?? null }
+          }
+          if (/牛肉麵/.test(request)) {
+            return { ...none, action: 'save_places', places: [{ label: '永康街牛肉麵', city: null, near: null, note: '紅燒牛肉麵很有名' }] }
+          }
+          if (/summar/i.test(request)) return { ...none, action: 'summarize' }
+          if (/[?？]$/.test(request)) return { ...none, action: 'question', answer: 'The trip runs from 2026-11-20 to 2026-11-22.' }
+          return { ...none, action: 'other' }
         }
         case 'summarize': {
           const ids = [...input.text.matchAll(/^\[(\d+)\]/gm)].map(match => match[1])
@@ -69,14 +94,21 @@ function world() {
     },
   }
   const search = async (_tripId: string, query: string): Promise<Place[]> =>
-    /danshui/i.test(query) ? [riversideNewTaipei] : /tamsui/i.test(query) ? [tamsui] : /riverside/i.test(query) ? [riversideNewTaipei, riversideTaipei] : []
+    /danshui/i.test(query) ? [riversideNewTaipei] : /tamsui/i.test(query) ? [tamsui] : /riverside/i.test(query) ? [riversideNewTaipei, riversideTaipei]
+      : /牛肉麵/.test(query) ? [yongkangBeef, yongkangBeefNext] : []
+  const photos: string[] = []
   const adapters: MemoryAdapters = {
     model: () => model,
-    places: () => ({ searchPlaces: search, facts: async placeId => ({ placeId, openingIntervals: null }) }),
+    places: () => ({
+      searchPlaces: search, facts: async placeId => ({ placeId, openingIntervals: null }),
+      // The landmark, then what is around it.
+      searchNear: async (tripId, query) => /永康公園/.test(query) ? [yongkangPark] : search(tripId, query),
+      photoUrl: async photo => { photos.push(photo); return 'https://lh3.googleusercontent.com/beef-noodles' },
+    }),
     transcription: () => ({ transcribe: async ({ sourceId }) => ({ text: 'Saving this riverside cafe for later', sourceId }) }),
     media: async url => { downloads.push(url); return Uint8Array.of(1, 2, 3) },
   }
-  return { adapters, downloads, seenImages }
+  return { adapters, downloads, seenImages, photos }
 }
 
 // A plan the "model" drafts from the trip as it stands: lunch at the one resolved place on Day 2.
@@ -667,4 +699,69 @@ test('a collect sent from the app with a wider scope reads the channel back too,
   assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'history' } }, 'c3')).statusCode, 200)
   await bot.settle()
   assert.deepEqual((await http()).memory.sources.map(source => source.id).sort(), [earlier, anchor, later].sort())
+})
+
+test('a mention that asks for something is read: a place is saved even before collecting, a question is answered, a place is removed', async t => {
+  const trip = await startTrip(t)
+  const { bot, http } = trip
+  assert.equal((await http()).collection, 'inactive')
+
+  // "永康街牛肉麵" is one shop, not the street and the dish. Of the two shops next to each other, Waymark picks one itself.
+  const asked = await bot.say(mia, `<@${botId}> 永康街牛肉麵`)
+  await bot.settle()
+  let view = await http()
+  assert.equal(view.memory.candidates.length, 1)
+  const beef = view.memory.candidates[0]
+  assert.equal(beef.state, 'resolved')
+  assert.equal(beef.place?.id, 'place-yongkang-beef')
+  assert.equal(beef.description, '紅燒牛肉麵很有名')
+  assert.equal(beef.photoUrl, 'https://lh3.googleusercontent.com/beef-noodles')
+  assert.deepEqual(beef.sourceIds, [asked])
+  assert.deepEqual(trip.outside.photos, ['places/place-yongkang-beef/photos/photo-0000000001'])
+  const card = bot.latest('永康牛肉麵')
+  assert.equal(card.body.embeds[0].thumbnail?.url, 'https://lh3.googleusercontent.com/beef-noodles')
+  assert.match(card.body.embeds[0].description, /紅燒牛肉麵很有名/)
+  // It was a request, not collection: collection stays off and no scope card was posted.
+  assert.equal(view.collection, 'inactive')
+  assert.ok(!trip.current().fake.posted().some(message => title(message) === 'Which messages should I read?'))
+
+  await bot.say(alex, `<@${botId}> when is the trip?`)
+  assert.match(bot.latest('Waymark').body.embeds[0].description, /2026-11-20/)
+
+  // "The one near 永康公園": the landmark is looked up, the shops around it are sorted by distance, and the saved place moves to the closer one.
+  const change = await bot.say(alex, `<@${botId}> change 永康牛肉麵 to the one next to 永康公園`)
+  await bot.settle()
+  view = await http()
+  assert.equal(view.memory.candidates.length, 1, 'the change edits the saved place instead of adding another')
+  assert.equal(view.memory.candidates[0].place?.id, 'place-yongkang-beef-2')
+  assert.equal(view.memory.candidates[0].label, '永康街牛肉麵館')
+  assert.deepEqual(view.memory.candidates[0].sourceIds, [asked, change])
+  assert.ok(bot.latest('永康街牛肉麵館'))
+
+  await bot.say(alex, `<@${botId}> remove 永康街牛肉麵館`)
+  view = await http()
+  assert.equal(view.memory.candidates[0].state, 'excluded')
+  assert.match(title(bot.latest(/^Removed/))!, /永康街牛肉麵館/)
+
+  // A mention that asks for nothing Waymark does still opens the scope card.
+  await bot.say(alex, `<@${botId}> hello`)
+  assert.ok(bot.latest('Which messages should I read?'))
+})
+
+test('All earlier still reads what was collected before a pause and a fresh From now on', async t => {
+  const trip = await startTrip(t)
+  const { bot, http, command } = trip
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  const first = await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  assert.equal((await command({ kind: 'pause' }, 'p1')).statusCode, 200)
+  await bot.say(ben, 'Riverside café while paused')
+  await bot.settle()
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c2')).statusCode, 200)
+  assert.equal((await command({ kind: 'summarize', range: { mode: 'all_earlier' } }, 's1')).statusCode, 202)
+  await bot.settle()
+  const view = await http()
+  assert.equal(view.memory.summaries.length, 1, 'the summary found the message collected before the pause')
+  assert.equal(view.memory.summaries[0].messageCount, 1)
+  assert.deepEqual(view.memory.summaries[0].notes[0].sourceIds, [first])
 })

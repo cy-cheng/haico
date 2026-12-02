@@ -7,7 +7,7 @@ import { createLinkFetcher, type LinkFetcher } from '../links/fetch.js'
 
 // `getPlace` and `searchNear` are what reading a Google Maps link needs. A places adapter without them still imports messages; its
 // Maps links are then looked up by name alone.
-type PlacesPort = Pick<MemoryPort, 'searchPlaces' | 'facts'> & Partial<Pick<GooglePlaces, 'getPlace' | 'searchNear'>>
+type PlacesPort = Pick<MemoryPort, 'searchPlaces' | 'facts'> & Partial<Pick<GooglePlaces, 'getPlace' | 'searchNear' | 'photoUrl'>>
 
 /**
  * The outside services the memory module calls. Each is a factory taking the job's `observe` callback, so the adapter built

@@ -10,9 +10,10 @@ const requestTimeoutMs = 10_000
 
 // All of these are Text Search Pro fields: `primaryType` and `types` sit in the same SKU as displayName, formattedAddress, addressComponents
 // and location, so asking for them does not move a search into a more expensive tier (opening hours, rating and the like would: Enterprise).
-const searchFields = 'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location,places.primaryType,places.types'
+// `photos` is a Pro field too: it only names the photos. Fetching one (`photoUrl`) is a separate Place Photos request.
+const searchFields = 'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location,places.primaryType,places.types,places.photos'
 // The same fields as one result of a text search, for Place Details by ID (same Pro tier, no `places.` prefix).
-const detailFields = 'id,displayName,formattedAddress,addressComponents,location,primaryType,types'
+const detailFields = 'id,displayName,formattedAddress,addressComponents,location,primaryType,types,photos'
 const factsFields = 'id,timeZone,businessStatus,currentOpeningHours.periods'
 // Which address component names the city, in order of preference. Google's levels mean different things in different countries:
 // in Taiwan level 1 is the city or county ("Taipei City", "New Taipei City"), while level 3 is a village or a district, so level 3 would
@@ -28,6 +29,8 @@ export type GooglePlaces = Pick<MemoryPort, 'searchPlaces' | 'facts'> & {
   getPlace(placeId: string): Promise<Place | null>
   /** A text search whose results are biased to a circle around a point (a place a link pointed at). */
   searchNear(tripId: string, query: string, near: { lat: number; lng: number }, radiusMeters?: number): Promise<Place[]>
+  /** A key-free https URL for a photo a search named (`Place.photo`), or null when Google has none. One Place Photos request. */
+  photoUrl(photo: string): Promise<string | null>
 }
 
 export function createGooglePlaces({ fetch, now = () => new Date(), observe }: {
@@ -75,6 +78,24 @@ export function createGooglePlaces({ fetch, now = () => new Date(), observe }: {
       })
     },
 
+    async photoUrl(photo) {
+      if (!photoName.test(photo)) return null
+      return providerAttempt({ provider: 'google_places', operation: 'photo' }, observe, async (details) => {
+        try {
+          // skipHttpRedirect answers with the googleusercontent URL instead of the image, so the API key never ends up in a link.
+          const payload = record(await fetchProviderJson('google_places', fetch,
+            `https://places.googleapis.com/v1/${photo}/media?maxWidthPx=800&skipHttpRedirect=true`, {
+              method: 'GET', signal: AbortSignal.timeout(requestTimeoutMs),
+            }, details))
+          const uri = nonEmptyString(payload?.photoUri)
+          return uri && /^https:\/\//.test(uri) && uri.length <= 1000 ? uri : null
+        } catch (error) {
+          if (error instanceof ProviderError && error.httpStatus !== undefined && [400, 404].includes(error.httpStatus)) return null
+          throw error
+        }
+      })
+    },
+
     async facts(placeId, date, timezone) {
       const window = tripDayWindow(date, timezone)
       if (!placeId || placeId === '.' || placeId === '..') throw new RangeError('Expected a Google place ID')
@@ -89,6 +110,8 @@ export function createGooglePlaces({ fetch, now = () => new Date(), observe }: {
     },
   }
 }
+
+const photoName = /^places\/[\w-]{10,}\/photos\/[\w-]{10,}$/
 
 function parsePlaces(value: unknown): Place[] {
   const payload = record(value)
@@ -121,9 +144,11 @@ function parsePlace(value: unknown): Place | undefined {
   const city = cityOf(components)
   const primaryType = nonEmptyString(item?.primaryType)
   const types = Array.isArray(item?.types) ? item.types.flatMap(type => nonEmptyString(type) ?? []).slice(0, 12) : []
+  const firstPhoto = Array.isArray(item?.photos) ? nonEmptyString(record(item.photos[0])?.name) : undefined
+  const photo = firstPhoto && photoName.test(firstPhoto) ? firstPhoto : undefined
   return {
     id, name, coordinates, ...(address ? { address } : {}), ...(city ? { city } : {}),
-    ...(primaryType ? { primaryType } : {}), ...(types.length ? { types } : {}),
+    ...(primaryType ? { primaryType } : {}), ...(types.length ? { types } : {}), ...(photo ? { photo } : {}),
   }
 }
 

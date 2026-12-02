@@ -262,6 +262,12 @@ export function buildNoTripCard(appOrigin: string, channel: { channelId: string;
   }, rows([newTripButton(appOrigin, 'Open in app', channel)]))
 }
 
+// Waymark's answer to a mention that asked for something (a question, a removal, an error). Said in the channel, under the request.
+export function buildReplyCard(title: string, text: string | undefined, appOrigin: string, tripId: Id): ReviewMessage {
+  return card({ title: clip(title, 200), color: colors.version, ...(text ? { description: clip(plain(text, 3800), 3900) } : {}) },
+    rows([appButton(appOrigin, 'Open in app', tripId)]))
+}
+
 // ---------------------------------------------------------------- #11 Place card and #22 Clarify
 
 export type Reaction = 'heart' | 'check' | 'minus' | 'cross'
@@ -315,7 +321,8 @@ export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: 
       'Removed from the trip. The original share stays in trip memory.', platformLine(view, source),
     ]) }, rows([appButton(appOrigin, 'Open in app', tripId)]))
   }
-  const thumbnail = source?.sharedPost?.thumbnailUrl
+  // The shared post's own picture first; otherwise the photo Google has of the place.
+  const thumbnail = source?.sharedPost?.thumbnailUrl ?? candidate.photoUrl
   const voters = reactions.map(reaction => ({
     ...reaction, ids: candidate.votes.filter(vote => vote.value === reaction.value).map(vote => vote.memberId),
   }))
@@ -334,7 +341,8 @@ export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: 
         voters.map(reaction => `${reaction.emoji} ${reaction.label} · ${reaction.ids.length ? names(view, reaction.ids) : '0'}`).join('\n'),
         voters.map(reaction => `${reaction.emoji} ${reaction.label} · ${reaction.ids.length}`).join('\n')) },
     ],
-    ...(thumbnail && /^https:\/\//.test(thumbnail) && thumbnail.length <= 512 ? { thumbnail: { url: thumbnail } } : {}),
+    ...(thumbnail && /^https:\/\//.test(thumbnail) && thumbnail.length <= 1000 ? { thumbnail: { url: thumbnail } } : {}),
+    ...(thumbnail && thumbnail === candidate.photoUrl ? { footer: { text: 'Photo: Google Maps' } } : {}),
   }, rows(
     [...link('Google Maps', mapUrl(candidate)), ...link('Original post', source?.url)],
     voters.map(reaction => button('place', reaction.value, tripId, candidate.id, String(reaction.ids.length), 2, { emoji: reaction.emoji })),
@@ -406,8 +414,8 @@ export function buildVenueModal(tripId: Id, candidate: Candidate): CardModal {
   return {
     custom_id: id('clarify', 'find', tripId, candidate.id), title: 'Add place',
     components: [{ type: 1, components: [{
-      type: 4, custom_id: venueField, label: 'Place name or address', style: 1, required: true, min_length: 2, max_length: 100,
-      placeholder: 'Taipei Ximending', ...(guess ? { value: clip(guess, 100) } : {}),
+      type: 4, custom_id: venueField, label: 'Place, or which one (e.g. near a landmark)', style: 1, required: true, min_length: 2, max_length: 100,
+      placeholder: '台北101附近的星巴克 · Starbucks near Taipei 101', ...(guess ? { value: clip(guess, 100) } : {}),
     }] }],
   }
 }

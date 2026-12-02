@@ -8,7 +8,7 @@ import { ProviderError } from '../model/provider.js'
 import { TripError } from '../review/service.js'
 import { recordProviderAttempts } from '../usage/index.js'
 import type { MemoryAdapters } from './adapters.js'
-import { compareMessageIds, currentWindow, inScope } from './scope.js'
+import { compareMessageIds } from './scope.js'
 import { summarizeInstruction, summarizeSchema, summarizeValidator } from './extract.js'
 
 export type SummarizePayload = { kind: 'summarize'; range: SummaryRange }
@@ -23,11 +23,13 @@ function slug(label: string, taken: Set<string>): string {
   return id
 }
 
-// The collected messages a range selects. Only messages that were authorised for the current epoch are ever read.
+// The collected messages a range selects. Only collected messages are read: a message is stored only when it was inside the range the
+// members authorised at the time, so everything stored was authorised in some epoch. Earlier epochs count too. Pausing and resuming
+// "from now on" starts a new epoch whose window begins at the resume, and a summary of "all earlier" messages must still see what
+// was collected before the pause (it used to see nothing). Messages posted while collection was paused were never stored, so they stay out.
 export function selectSources(db: DatabaseSync, view: TripView, range: SummaryRange, requestedAt: number): Source[] {
-  const window = currentWindow(db, view)
   const stored = new Set(db.prepare('SELECT source_id FROM memory_sources WHERE trip_id = ?').all(view.trip.id).map(row => String(row.source_id)))
-  const pool = view.memory.sources.filter(source => !source.deleted && stored.has(source.id) && (!window || inScope(view, window, source)))
+  const pool = view.memory.sources.filter(source => !source.deleted && stored.has(source.id))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   const anchorTime = range.mode === 'all_earlier' ? null : Date.parse(view.memory.sources.find(source => source.id === range.messageId)?.at ?? '')
   const chosen = pool.filter(source => {

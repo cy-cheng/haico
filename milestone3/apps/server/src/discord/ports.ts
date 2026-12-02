@@ -2,6 +2,7 @@ import type { Actor, AsyncCommand, Id, JobRef, Source, SyncCommand, TripPort, Tr
 import type { AuthenticatedReviewInteraction, ReviewCardBinding, ReviewMessageAddress, ReviewMessageTransport } from './review-adapter.js'
 import type { CardModal, ClarifyPending, EarlierInfo, SummaryChoice, SummaryDecision } from './cards.js'
 import type { ReviewMessage } from './review-cards.js'
+import type { RequestPort } from '../memory/index.js'
 
 // Everything the #18, #11, #22, #12 and #19 cards need from the rest of the server. A later package connects these.
 
@@ -14,6 +15,8 @@ export type BotRun = {
   (actor: Actor, tripId: Id, command: AsyncCommand, key: Id, discordSource?: Source): Promise<JobRef>
 }
 export type CardTrips = Pick<TripPort, 'forChannel' | 'view' | 'proposal' | 'job' | 'searchPlaces'> & { run: BotRun }
+  // Reading an @mention that asks for something (memory/assist.ts), and saving the places it asks for. Absent without a model or Places.
+  & Partial<RequestPort>
 
 // The slice of the #20/#21 adapter the generate card needs, so a finished draft shows up as a #20 card the review adapter owns.
 export interface ReviewCards {
