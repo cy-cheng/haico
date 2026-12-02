@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="650" height="148" viewBox="0 0 650 148" role="img" aria-labelledby="title desc">
+<title id="title">A manual split on Day 2 of the Taipei Fall Trip</title>
+<desc id="desc">The group parts after lunch at Tamsui Old Street. Mia and Alex visit Bopiliao and Ben and Yuki visit Dihua Street. The four meet at Taipei Main Station at 16:00, local time.</desc>
+<g font-family="Arial, Helvetica, sans-serif">
+<path d="M161 74 H175 Q181 74 181 68 V40 Q181 34 187 34 H204 M199 30 L204 34 L199 38" fill="none" stroke="#3a62d6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M161 74 H175 Q181 74 181 80 V108 Q181 114 187 114 H204 M199 110 L204 114 L199 118" fill="none" stroke="#a6316f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M420 34 H438 Q444 34 444 40 V68 Q444 74 450 74 H465" fill="none" stroke="#3a62d6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M420 114 H438 Q444 114 444 108 V80 Q444 74 450 74 H465" fill="none" stroke="#a6316f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M450 74 H465 M460 70 L465 74 L460 78" fill="none" stroke="#11766f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1" y="41" width="158" height="66" rx="4" stroke="#11766f" stroke-width="1.5" fill="white"/><text x="12" y="59" font-size="13.5" font-weight="600" fill="#11766f">Split after lunch</text><text x="12" y="79" font-size="16" font-weight="700" fill="#202124">Tamsui Old Street</text><text x="12" y="99" font-size="14.5" font-weight="400" fill="#202124">12:00–13:15</text>
+<rect x="206" y="1" width="212" height="66" rx="4" stroke="#3a62d6" stroke-width="1.5" fill="white"/><text x="217" y="19" font-size="13.5" font-weight="600" fill="#3a62d6">Mia and Alex</text><text x="217" y="39" font-size="16" font-weight="700" fill="#202124">Bopiliao Historic Block</text><text x="217" y="59" font-size="14.5" font-weight="400" fill="#202124">14:00–14:40</text>
+<rect x="206" y="81" width="212" height="66" rx="4" stroke="#a6316f" stroke-width="1.5" fill="white"/><text x="217" y="99" font-size="13.5" font-weight="600" fill="#a6316f">Ben and Yuki</text><text x="217" y="119" font-size="16" font-weight="700" fill="#202124">Dihua Street</text><text x="217" y="139" font-size="14.5" font-weight="400" fill="#202124">14:00–14:45</text>
+<rect x="467" y="41" width="182" height="66" rx="4" stroke="#11766f" stroke-width="1.5" fill="white"/><text x="478" y="59" font-size="13.5" font-weight="600" fill="#11766f">Meet as a group</text><text x="478" y="79" font-size="16" font-weight="700" fill="#202124">Taipei Main Station</text><text x="478" y="99" font-size="14.5" font-weight="400" fill="#202124">16:00–16:15</text>
+</g></svg>
