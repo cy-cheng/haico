@@ -10,7 +10,8 @@ export type ServerConfig = {
   allowLocalOrigins: boolean
   // Issue the in-memory demo tokens and skip Discord channel checks. For local preview and tests only.
   devSessions: boolean
-  discord: { clientId: string | null; clientSecret: string | null; botToken: string | null }
+  // `personaBots`: Discord user IDs of extra bot accounts whose messages count as members' (test guilds only, see discord/README.md).
+  discord: { clientId: string | null; clientSecret: string | null; botToken: string | null; personaBots?: string[] }
   // A directory with the Expo web export (index.html, _expo/, assets/). When set, the server also serves the web app from the public origin.
   webDir: string | null
   // HMAC key for signed calendar links. Null means the server keeps a random one in SQLite.
@@ -59,6 +60,12 @@ function origin(value: string, name: string): string {
   return url.origin
 }
 
+function personaBots(env: Env): string[] {
+  const ids = list(env, 'WAYMARK_TEST_PERSONA_BOTS')
+  for (const id of ids) if (!/^\d{1,25}$/.test(id)) throw new Error('WAYMARK_TEST_PERSONA_BOTS needs comma-separated Discord user IDs (digits only).')
+  return [...new Set(ids)]
+}
+
 export function loadConfig(env: Env = process.env): ServerConfig {
   const host = text(env, 'WAYMARK_HOST') ?? '127.0.0.1'
   // PORT is the name hosting platforms inject.
@@ -83,7 +90,7 @@ export function loadConfig(env: Env = process.env): ServerConfig {
     devSessions: flag(env, 'WAYMARK_DEV_SESSIONS') ?? local,
     discord: {
       clientId: text(env, 'DISCORD_CLIENT_ID'), clientSecret: text(env, 'DISCORD_CLIENT_SECRET'),
-      botToken: text(env, 'DISCORD_BOT_TOKEN'),
+      botToken: text(env, 'DISCORD_BOT_TOKEN'), personaBots: personaBots(env),
     },
     webDir: text(env, 'WAYMARK_WEB_DIR'),
     signingSecret: text(env, 'WAYMARK_SIGNING_SECRET'),

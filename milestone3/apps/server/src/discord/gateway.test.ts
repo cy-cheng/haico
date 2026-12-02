@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
 import type { Client } from 'discord.js'
+import { loadConfig } from '../config.js'
 import { TripError } from '../review/service.js'
 import { startDiscordBot, toIncoming } from './bot.js'
 import { createCardAdapter } from './card-adapter.js'
@@ -249,5 +250,43 @@ test('startDiscordBot needs a token from DISCORD_BOT_TOKEN and wires mentions an
   await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(((stale.calls.find(call => call[0] === 'followUp')![1] as { embeds: { title: string }[] }).embeds[0]).title, 'This button no longer works')
   assert.equal(errors.length, 0)
+  await bot.close()
+})
+
+test('WAYMARK_TEST_PERSONA_BOTS: listed bot accounts are read as members, everyone else who is a bot still is not', async () => {
+  assert.deepEqual(loadConfig({}).discord.personaBots, [])
+  assert.deepEqual(loadConfig({ WAYMARK_TEST_PERSONA_BOTS: ' 111, 222 ,,111' }).discord.personaBots, ['111', '222'])
+  assert.throws(() => loadConfig({ WAYMARK_TEST_PERSONA_BOTS: 'mia' }), /WAYMARK_TEST_PERSONA_BOTS/)
+
+  const raw = (id: string, bot: boolean, extra: Record<string, unknown> = {}) => ({
+    id: snowflake(), channelId, guildId, content: 'hi', url: 'u', createdTimestamp: 1, system: false, author: { id, bot },
+    reference: null, attachments: new Map(), embeds: [], ...extra,
+  }) as never
+  const personas = new Set(['111', botId])
+  // Off by default: a bot author is a bot.
+  assert.equal(toIncoming(raw('111', true), botId).fromBot, true)
+  assert.equal(toIncoming(raw('111', true), botId, new Set()).fromBot, true)
+  // Listed bot: a member. Unlisted bot, the Waymark bot even when listed, and system messages: still not members.
+  assert.equal(toIncoming(raw('111', true), botId, personas).fromBot, false)
+  assert.equal(toIncoming(raw('222', true), botId, personas).fromBot, true)
+  assert.equal(toIncoming(raw(botId, true), botId, personas).fromBot, true)
+  assert.equal(toIncoming(raw('111', true, { system: true }), botId, personas).fromBot, true)
+  assert.equal(toIncoming(raw('111', false), botId, personas).fromBot, false)
+
+  // Through the gateway: a persona's message is collected, and its mention opens #18; an unlisted bot's is ignored.
+  const collected: string[] = []
+  const trips = fakeTrips(demoView())
+  const { client, emitter, sends } = fakeClient()
+  const deps = { trips: { ...trips.port, onMessage: async (_channel: string, source: { authorId: string }) => { collected.push(source.authorId); return { jobId: 'j' } },
+    acceptedVersion: async () => { throw new TripError(404, 'NOT_FOUND', 'none') } } as never, appOrigin, pollIntervalMs: 0, client, personaBots: ['111', botId] }
+  const bot = await startDiscordBot(deps)
+  emitter.emit('messageCreate', raw('111', true, { content: 'ramen tonight?' }))
+  emitter.emit('messageCreate', raw('222', true, { content: 'spam' }))
+  emitter.emit('messageCreate', raw(botId, true, { content: 'my own card' }))
+  await bot.idle()
+  assert.deepEqual(collected, ['111'])
+  emitter.emit('messageCreate', raw('111', true, { content: `<@${botId}> let's plan` }))
+  await bot.idle()
+  assert.equal(sends.length, 1)
   await bot.close()
 })

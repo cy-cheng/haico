@@ -55,6 +55,8 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
   }
   const log = options.log ?? ((message, error) => console.error(message, error ?? ''))
   const now = options.now ?? Date.now
+  const personaBots = config.discord.personaBots ?? []
+  if (personaBots.length) log(`WAYMARK_TEST_PERSONA_BOTS is on: ${personaBots.length} bot account(s) are read as members. Test guilds only.`)
   const store = createDiscordStore(db, now)
   const trips = discordTrips(db, server.trips, options.channelAccess, now)
   const scopeFloor = scopeStart(db)
@@ -76,7 +78,7 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
     activeChannels,
     trips, appOrigin: config.publicUrl, store: store.cards, reviewStore: store.reviews, memberFor: memberFor(db), scopeStart: scopeStart(db),
     calendarLinks: calendarLinks(db, config),
-    token: config.discord.botToken, client: options.client, pollIntervalMs: options.pollIntervalMs, log,
+    personaBots, token: config.discord.botToken, client: options.client, pollIntervalMs: options.pollIntervalMs, log,
   })
   const announcing = new Set<Promise<void>>()
   const announceNow = createAnnouncer({ trips, cards: bot.cards, store, guildOf: channelId => bot.guildOf(channelId), log })

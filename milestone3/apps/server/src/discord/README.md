@@ -53,6 +53,7 @@ The server also uses the bot token for REST calls that decide whether a person m
 | `DISCORD_BOT_TOKEN` | Starts the bot and checks channel access when creating or joining a trip. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | "Sign in with Discord" in the app. |
 | `WAYMARK_PUBLIC_URL` | The public **https** origin. Card links, calendar downloads and the OAuth redirect use it. The bot does not connect with an `http://` origin (it logs the reason and keeps retrying), because Discord only accepts https links on buttons. |
+| `WAYMARK_TEST_PERSONA_BOTS` | Optional, test guilds only. Comma-separated Discord user IDs of extra bot accounts whose messages are read as ordinary members' messages. See below. |
 | `WAYMARK_SIGNING_SECRET` | Optional. Signs calendar links. Otherwise a random key is kept in SQLite. |
 | `OPENROUTER_API_KEY`, `WAYMARK_MODEL_EXTRACTION` | Importing shares and summaries. |
 | `WAYMARK_MODEL_PLANNING` | Generate plan and Edit. |
@@ -84,6 +85,19 @@ The server also uses the bot token for REST calls that decide whether a person m
 6. In the channel, mention the bot, pick **From now on**, share a place, and watch the cards appear.
 
 `npm test` runs the same path with a fake Discord, model and Places (`e2e.test.ts`); no live calls are made.
+
+## Persona bots (live testing)
+
+The gateway ignores every message whose author is a bot, so scripted test accounts cannot talk to Waymark. To let AI agents play group
+members in a real test channel, create one extra Discord bot application per persona and list their user IDs (a bot's user ID is its
+application ID) in `WAYMARK_TEST_PERSONA_BOTS`, comma separated. Messages from those accounts, and replies to them, are then handled
+exactly like a person's: collected, mentions open the cards or are read as requests. Unset or empty, nothing changes.
+
+- The Waymark bot's own ID is never a persona, even when listed. Other bots, and system messages, are still ignored.
+- A persona is still a trip member by the usual rules: it must have joined the trip (and passes the same channel-read check, which works
+  for any guild member that can see the channel, bots included). `tools/discord-live/seed-personas.ts` does the joining.
+- Bots cannot press buttons, so personas "click" through Waymark's HTTP API with their own session (`tools/discord-live/README.md`).
+- Keep this off in a real guild: anyone who controls a listed bot can write as a member. The server logs a line at start when it is on.
 
 ## Roles, archived and deleted trips
 

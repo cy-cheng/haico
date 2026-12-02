@@ -29,6 +29,9 @@ export type DiscordBotDeps = {
   calendarLinks?: ReviewAdapterOptions['calendarLinks']
   // Persists the #20/#21 registrations and the Save & finish dialogs. Registered cards are restored when the bot starts.
   reviewStore?: ReviewAdapterOptions['store']
+  // Discord user IDs of persona bots (config.discord.personaBots): messages from these bot accounts are read as members' messages.
+  // For test guilds only. The Waymark bot's own ID never counts, even when listed. Empty by default.
+  personaBots?: readonly string[]
   // Overrides the token (config.discord.botToken). Otherwise `env.DISCORD_BOT_TOKEN`, then process.env.
   token?: string | null
   env?: Record<string, string | undefined>
@@ -67,11 +70,15 @@ export type DiscordBot = {
   close(): Promise<void>
 }
 
-// What the gateway needs from a discord.js message.
-export function toIncoming(message: Message, botId: string): IncomingMessage {
+const noPersonas: ReadonlySet<string> = new Set()
+
+// What the gateway needs from a discord.js message. `personaBots` are bot accounts that play members (test guilds); the Waymark bot
+// itself is never one.
+export function toIncoming(message: Message, botId: string, personaBots: ReadonlySet<string> = noPersonas): IncomingMessage {
+  const persona = message.author.bot && message.author.id !== botId && personaBots.has(message.author.id)
   return {
     id: message.id, channelId: message.channelId, ...(message.guildId ? { guildId: message.guildId } : {}), authorId: message.author.id,
-    fromBot: message.author.bot || message.system, content: message.content, createdAt: message.createdTimestamp, url: message.url,
+    fromBot: (message.author.bot && !persona) || message.system, content: message.content, createdAt: message.createdTimestamp, url: message.url,
     // A reply ping (`<@id>` is absent from the text) must not count; only a typed mention does.
     mentionsBot: message.content.includes(`<@${botId}>`) || message.content.includes(`<@!${botId}>`),
     replyToMessageId: message.reference?.messageId ?? null,
@@ -90,6 +97,7 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
   if (!token && !deps.client) throw new Error(`${botTokenVariable} is not set, so the Discord bot cannot log in.`)
   const log = deps.log ?? ((message, error) => console.error(message, error ?? ''))
   const memberFor: MemberResolver = deps.memberFor ?? (userId => userId)
+  const personas: ReadonlySet<string> = new Set(deps.personaBots ?? [])
   const client = deps.client ?? new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
     // Without partial messages, Discord does not report the edit or deletion of a message this process never saw (anything from before a restart).
@@ -97,7 +105,7 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
   })
   const { transport, dispatch } = createDiscordTransport(client)
   const collector = createMessageCollector({ trips: deps.trips, memberFor })
-  const backfill = createBackfill({ client, collect: collector.collect, toIncoming: message => toIncoming(message, client.user!.id), log })
+  const backfill = createBackfill({ client, collect: collector.collect, toIncoming: message => toIncoming(message, client.user!.id, personas), log })
   // A summary or a wider scope reads messages the bot never saw live. `connectDiscord` hooks these into the server's `run`: the earlier
   // messages are fetched before a summary job starts, and right after a collect widens the scope. Both are bounded and safe to repeat.
   async function readForSummary(actor: { memberId: Id }, tripId: Id, range: SummaryRange): Promise<void> {
@@ -156,11 +164,11 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
     if (!client.user) return
     const botId = client.user.id
     track((async () => {
-      const incoming = toIncoming(message, botId)
+      const incoming = toIncoming(message, botId, personas)
       // "@Waymark save this" as a reply: the request is about the replied message, so it is read too.
       if (incoming.mentionsBot && message.reference?.messageId) {
         const replied = await message.fetchReference().catch(() => null)
-        incoming.replied = replied ? toIncoming(replied, botId) : null
+        incoming.replied = replied ? toIncoming(replied, botId, personas) : null
       }
       await handleMessage(incoming)
     })().catch(error => log(`Waymark could not handle message ${message.id}.`, error)))
@@ -178,7 +186,7 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
   async function editedMessage(updated: Message | PartialMessage): Promise<void> {
     if (!client.user) return
     const message = updated.partial ? await updated.fetch() : updated
-    await collector.edited(toIncoming(message, client.user.id))
+    await collector.edited(toIncoming(message, client.user.id, personas))
   }
 
   let catching: Promise<void> | null = null
