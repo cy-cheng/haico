@@ -3,6 +3,7 @@ import {
   appButton, appHttpsOrigin, clip, clock, colors, lines, newTripButton, plain, plural, reviewId, withLinks,
   type ActionRow, type CommandButton, type LinkButton, type ReviewButton, type ReviewEmbed, type ReviewMessage, type Style,
 } from './review-cards.js'
+import { readableMentions } from '../memory/mentions.js'
 
 // The #18, #11, #22, #12 and #19 cards. Like #20 and #21 they are pure: a trip snapshot (and a little card state) in, a message out.
 // Button IDs are `wm:{card}:{action}:{tripId}:{target}`. The trip, candidate, summary and job a card shows are looked up from the
@@ -324,8 +325,10 @@ function platformLine(view: TripView, source: Source | undefined): string {
   return [origin && plain(origin, 80), `Shared by ${nameOf(view, source.authorId)}`].filter(Boolean).join(' · ')
 }
 
-function sourceQuote(source: Source | undefined): string | null {
-  return source?.text.trim() ? withLinks(source.text, 300) : null
+// The post as a member wrote it, with mention markup turned into names (the bot's own mention is dropped).
+function sourceQuote(view: TripView, source: Source | undefined): string | null {
+  const text = source ? readableMentions(source.text, view.members) : ''
+  return text ? withLinks(text, 300) : null
 }
 
 // #11. A resolved candidate with its original post, sharer, map link and the four reactions (Must go, Want to, No opinion, Skip). The
@@ -355,7 +358,7 @@ export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: 
       candidate.place?.address && `**Address** ${plain(candidate.place.address, 160)}`,
     ]),
     fields: [
-      ...(sourceQuote(source) ? [{ name: 'Original post', value: sourceQuote(source)! }] : []),
+      ...(sourceQuote(view, source) ? [{ name: 'Original post', value: sourceQuote(view, source)! }] : []),
       { name: 'Reactions', value: fit(
         voters.map(reaction => `${reaction.emoji} ${reaction.label} · ${reaction.ids.length ? names(view, reaction.ids) : '0'}`).join('\n'),
         voters.map(reaction => `${reaction.emoji} ${reaction.label} · ${reaction.ids.length}`).join('\n')) },
@@ -392,7 +395,7 @@ export function buildClarifyCard(view: TripView, candidate: Candidate, appOrigin
     return card({
       title: '✓ Clarified', color: colors.applied,
       description: lines([`**${title}**`, `${plain([pending.name, pending.area].filter(Boolean).join(' · '), 160)} · added by ${nameOf(view, pending.by)}`]),
-      ...(sourceQuote(source) ? { fields: [{ name: 'Source', value: sourceQuote(source)! }] } : {}),
+      ...(sourceQuote(view, source) ? { fields: [{ name: 'Source', value: sourceQuote(view, source)! }] } : {}),
     }, rows([
       button('clarify', 'accept', tripId, candidate.id, 'Add to shortlist', 1),
       button('clarify', 'skip', tripId, candidate.id, 'Not this time', 2),
@@ -408,7 +411,7 @@ export function buildClarifyCard(view: TripView, candidate: Candidate, appOrigin
       '', `**${title}**`,
       choices.length ? `Could be: ${choices.join(' · ')}` : '**No clear place name found**',
     ]),
-    ...(sourceQuote(source) ? { fields: [{ name: 'Source', value: sourceQuote(source)! }] } : {}),
+    ...(sourceQuote(view, source) ? { fields: [{ name: 'Source', value: sourceQuote(view, source)! }] } : {}),
   }, rows([
     button('clarify', 'add', tripId, candidate.id, 'Add place', 1),
     button('clarify', 'skip', tripId, candidate.id, 'Not this time', 2),

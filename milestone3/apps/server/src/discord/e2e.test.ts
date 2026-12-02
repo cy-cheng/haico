@@ -819,6 +819,20 @@ function script(rules: Script) {
 }
 const searchedBy = (trip: { outside: unknown }) => (trip.outside as { searched: string[] }).searched
 
+test('the original post on a card shows no mention markup: the bot is dropped and a member becomes @name', async t => {
+  const trip = await startTrip(t)
+  const { bot, http } = trip
+  const asked = await bot.say(mia, `<@${botId}> 永康街牛肉麵 <@${ben}> 你說的這間？`)
+  await bot.settle()
+  const view = await http()
+  const stored = view.memory.sources.find(source => source.id === asked)!
+  const name = view.members.find(member => member.id === ben)!.name
+  assert.equal(stored.text, `永康街牛肉麵 @${name} 你說的這間？`)
+  const quote = bot.latest('永康牛肉麵').body.embeds[0].fields.find((field: { name: string }) => field.name === 'Original post').value as string
+  assert.ok(!quote.includes('<@') && !quote.includes(botId), quote)
+  assert.match(quote, new RegExp(`^永康街牛肉麵 @${name}`))
+})
+
 test('a Maps link that names the place in English is matched to the one Google result next to it, but two close results are left to the group', async t => {
   const trip = await startTrip(t, script({
     searchNear: query => /Elephant Mountain/.test(query) ? [xiangshan] : /Busy Hill/.test(query) ? [xiangshan, xiangshanCafe] : undefined,

@@ -14,6 +14,7 @@ import {
   interpretInstruction, interpretSchema, interpretValidator, nearWords, requestText, searchInstruction, searchSchema, searchValidator,
   type Interpretation, type RequestInput,
 } from './assist.js'
+import { readableMentions } from './mentions.js'
 import { summarizeHandler } from './summarize.js'
 
 export { memoryMigration } from './schema.js'
@@ -171,7 +172,8 @@ export function createMemoryService({ db, queue, adapters, importTimeoutMs }: {
       const { jobId } = queue.enqueue<IngestPayload>({
         tripId, memberId: actor.memberId, kind: 'ingest', payload: { sourceId: source.id, epoch: view.epoch, request }, key: 'request:' + source.id,
       })
-      view.memory.sources.push({ ...source, importState: { status: 'queued', jobId } })
+      // What is kept (and shown as the original post) has no mention markup: the bot's own mention is dropped, a member's becomes @name.
+      view.memory.sources.push({ ...source, text: readableMentions(source.text, view.members), importState: { status: 'queued', jobId } })
       saveTrip(db, view)
       db.prepare('INSERT INTO memory_sources (trip_id, source_id, epoch, media) VALUES (?, ?, ?, ?)')
         .run(tripId, source.id, view.epoch, JSON.stringify(media.slice(0, maxMedia)))
