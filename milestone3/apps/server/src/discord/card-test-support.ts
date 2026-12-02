@@ -111,6 +111,17 @@ export function fakeTrips(initial: TripView) {
           if (!place) throw new TripError(422, 'INVALID_INPUT', 'Unknown place.')
           candidate.state = 'resolved'
           candidate.place = place
+        } else if (edit.kind === 'switch_branch' && candidate?.place) {
+          const branch = candidate.alternatives?.find(item => item.id === edit.placeId)
+          const place = hooks.places.find(item => item.id === edit.placeId)
+          if (!branch || !place) throw new TripError(422, 'INVALID_INPUT', 'That is not one of this place’s other branches.')
+          const from = candidate.place
+          candidate.corrections = [...(candidate.corrections ?? []), {
+            by: memberId, at: '2026-11-19T08:00:00.000Z', from: { id: from.id, name: from.name }, to: { id: place.id, name: place.name },
+          }]
+          candidate.alternatives = [{ id: from.id, name: from.name }, ...candidate.alternatives!.filter(item => item.id !== branch.id)]
+          candidate.place = place
+          candidate.label = place.name
         } else {
           throw new TripError(422, 'UNSUPPORTED_COMMAND', 'Not in the fake.')
         }

@@ -20,6 +20,7 @@ import { appleMapsUrl, googleDirectionsUrl, googleMapsUrl, isAppleMapsUrl } from
 import { AddPlaceSheet } from './AddPlaceSheet'
 import { ExcludedList } from './ExcludedList'
 import { emptyPlaces, excludedPlaces, removePrompt } from './excluded'
+import { correctionLines } from './corrections'
 
 const popoverShadow = shadow(8, 22, 0.18)
 const sheetShadow = shadow(-8, 24, 0.14)
@@ -594,6 +595,15 @@ export function PlaceScreen({
         </View>
       </Panel>}
     </>
+  // Who switched this place to another branch, and when. The original message stays in the sources below it.
+  const corrections = correctionLines(view, candidate)
+  const correctionBlock = corrections.length > 0 && <View accessibilityLabel="Correction" style={{ paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12,
+      borderWidth: stroke, borderColor: p.ink, backgroundColor: p.hl, gap: 4 }}>
+      <Heading>Correction</Heading>
+      {corrections.map((entry) => <Copy key={entry.at} size={14} style={{ lineHeight: 21 }}>
+        {entry.text} · <Meta>{formatSourceDate(entry.at, view.trip.timezone)}</Meta>
+      </Copy>)}
+    </View>
   const sourcesBlock = <View style={{ borderWidth: stroke, borderColor: p.ink, borderRadius: 14, backgroundColor: p.card, overflow: 'hidden' }}>
       {sources.length === 0 && <View style={{ paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: p.line }}>
         <Meta>No source is attached to this place.</Meta>
@@ -693,9 +703,9 @@ export function PlaceScreen({
     <ScrollView style={twoColumns ? { flex: 1, width: '100%' } : common.screen} keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ paddingHorizontal: twoColumns ? 28 : 16, paddingTop: twoColumns ? 20 : sheet ? 0 : 4, paddingBottom: 20, gap: 14 }}>
       {twoColumns ? <View style={{ width: '100%', maxWidth: wideSize.content + 16, alignSelf: 'center', flexDirection: 'row', alignItems: 'flex-start', gap: 28 }}>
-        <View style={{ flex: 1, minWidth: 0, gap: 14 }}>{photo}{sourcesBlock}{matchBlock}</View>
+        <View style={{ flex: 1, minWidth: 0, gap: 14 }}>{photo}{correctionBlock}{sourcesBlock}{matchBlock}</View>
         <View style={{ flex: 1, minWidth: 0, gap: 14 }}>{titleBlock}{votesBlock}{descBlock}{noteBlock}{scheduleBlock}{removeBlock}</View>
-      </View> : <>{photo}{titleBlock}{votesBlock}{descBlock}{matchBlock}{sourcesBlock}{noteBlock}{scheduleBlock}{removeBlock}</>}
+      </View> : <>{photo}{titleBlock}{votesBlock}{descBlock}{matchBlock}{correctionBlock}{sourcesBlock}{noteBlock}{scheduleBlock}{removeBlock}</>}
     </ScrollView>
 
     {votesOpen && <VotesSheet view={view} candidate={candidate} onClose={() => setVotesOpen(false)} />}

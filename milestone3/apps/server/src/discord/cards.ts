@@ -1,4 +1,4 @@
-import type { Candidate, Id, Proposal, ReadScope, SavedSummary, Source, SummaryRange, TripView } from '@waymark/contracts'
+import type { Candidate, Id, PlaceBranch, PlaceCorrection, Proposal, ReadScope, SavedSummary, Source, SummaryRange, TripView } from '@waymark/contracts'
 import {
   appButton, appHttpsOrigin, clip, clock, colors, lines, newTripButton, plain, plural, reviewId, withLinks,
   type ActionRow, type CommandButton, type LinkButton, type ReviewButton, type ReviewEmbed, type ReviewMessage, type Style,
@@ -13,14 +13,15 @@ export type CardKind = 'scope' | 'place' | 'clarify' | 'summary' | 'poll' | 'gen
 
 // scope: now / history / later start or defer collection (#18 first mention), change reopens the choice; reply / here / all pick a one-off
 // summary range.
-// place: heart / check / minus / cross are the reactions and target the candidate.
+// place: heart / check / minus / cross are the reactions and target the candidate. branches opens the private list of the place's other
+// branches (the candidate), and switch is a button of that list: it picks one by index into the list.
 // clarify: add opens the place dialog, find is that dialog's submit, pick chooses a search result by index, accept is Add to shortlist,
 // skip is Not this time.
 // summary: memory and plan target the summary. poll: vote targets a direction option (the blue-bar message under the summary).
 // generate: answer targets a planning option, retry the failed job, edit opens the edit dialog and revise is its submit.
 export const cardActions = {
   scope: ['now', 'history', 'later', 'change', 'reply', 'here', 'all'],
-  place: ['heart', 'check', 'minus', 'cross'],
+  place: ['heart', 'check', 'minus', 'cross', 'branches', 'switch'],
   clarify: ['add', 'find', 'pick', 'accept', 'skip'],
   summary: ['memory', 'plan'],
   poll: ['vote'],
@@ -375,6 +376,7 @@ export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: 
     ]),
     fields: [
       ...(sourceQuote(view, source) ? [{ name: 'Original post', value: sourceQuote(view, source)! }] : []),
+      ...(correctionLine(view, candidate) ? [{ name: 'Changed', value: correctionLine(view, candidate)! }] : []),
       { name: 'Reactions', value: fit(
         voters.map(reaction => `${reaction.emoji} ${reaction.label} · ${reaction.ids.length ? names(view, reaction.ids) : '0'}`).join('\n'),
         voters.map(reaction => `${reaction.emoji} ${reaction.label} · ${reaction.ids.length}`).join('\n')) },
@@ -384,7 +386,31 @@ export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: 
   }, rows(
     [...link('Google Maps', mapUrl(candidate)), ...link('Original post', source?.url)],
     voters.map(reaction => button('place', reaction.value, tripId, candidate.id, String(reaction.ids.length), 2, { emoji: reaction.emoji })),
+    // Only a place that has other branches of its chain can be switched.
+    candidate.alternatives?.length ? [button('place', 'branches', tripId, candidate.id, `Other branches · ${candidate.alternatives.length}`, 2)] : [],
   ))
+}
+
+// "Ben changed this from A to B · 3 minutes ago": the newest switch of the candidate's place, as it is shown on the place card.
+function correctionLine(view: TripView, candidate: Candidate): string | null {
+  const last: PlaceCorrection | undefined = candidate.corrections?.at(-1)
+  if (!last) return null
+  return fit(`${nameOf(view, last.by)} changed this from ${plain(last.from.name, 100)} to ${plain(last.to.name, 100)}${timeTag(last.at)}`,
+    `${nameOf(view, last.by)} changed the branch${timeTag(last.at)}`)
+}
+
+const away = (meters: number) => meters < 1000 ? `${meters} m` : `${(meters / 1000).toFixed(1)} km`
+
+// The private list of a place's other branches. The buttons are `wm:place:switch:{tripId}:{index}` into this list.
+export function buildBranchPicker(tripId: Id, candidate: Candidate, branches: PlaceBranch[]): ReviewMessage {
+  const shown = branches.slice(0, 4)
+  return card({
+    title: `Other branches of ${plain(candidate.place?.name ?? candidate.label, 80)}`, description: lines([
+      candidate.place?.address ? `Now: ${plain(candidate.place.address, 120)}` : 'Pick the branch you meant. Everyone sees the change.',
+      ...shown.map((branch, index) => `${index + 1}. **${plain(branch.name, 80)}**${branch.address ? ` · ${plain(branch.address, 80)}` : ''}`
+        + (branch.distanceMeters !== undefined ? ` · ${away(branch.distanceMeters)} from the landmark` : '')),
+    ]),
+  }, rows(shown.map((branch, index) => button('place', 'switch', tripId, index, `${index + 1}. ${clip(branch.name, 60)}`, 2))), true)
 }
 
 // What a place card or a Needs details card turns into when its place was merged into another card (two cards for one place become one).

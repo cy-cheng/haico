@@ -1,8 +1,8 @@
-import type { Actor, AsyncCommand, Candidate, Id, JobRef, MemoryEdit, Place, Proposal, SavedSummary, ScopedSource, Source, SyncCommand, TripView } from '@waymark/contracts'
+import type { Actor, AsyncCommand, Candidate, Id, JobRef, MemoryEdit, Place, PlaceBranch, Proposal, SavedSummary, ScopedSource, Source, SyncCommand, TripView } from '@waymark/contracts'
 import { TripError } from '../review/service.js'
 import { explainGone } from './gone.js'
 import {
-  buildClarifyCard, buildEditModal, buildMergedCard, buildErrorNote, buildReplyCard, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
+  buildBranchPicker, buildClarifyCard, buildEditModal, buildMergedCard, buildErrorNote, buildReplyCard, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
   buildSummaryCard, buildVenueModal, instructionField, isBefore, optionByTarget, parseCardComponent, pollOf, sinceLastSummary, summaryRange, venueField, type CardComponent,
   type EarlierInfo, type GenerateState, type Reaction, type ScopeCardState, type SummaryChoice,
 } from './cards.js'
@@ -62,6 +62,8 @@ export function createCardAdapter(options: CardAdapterOptions) {
   const maxPolls = options.maxPolls ?? 100
   const queues = new Map<Id, Promise<void>>()
   const pickers = new Map<Id, { cardMessageId: Id; channelId: Id; tripId: Id; candidateId: Id; memberId: Id; places: Place[] }>()
+  // The private list of a place's other branches, by the message that shows it. Like `pickers`, it lives in memory for a while only.
+  const branchLists = new Map<Id, { cardMessageId: Id; channelId: Id; tripId: Id; candidateId: Id; memberId: Id; branches: PlaceBranch[] }>()
   const sent = new Map<Id, SyncCommand | AsyncCommand>()
   const decided = new Map<Id, unknown>() // interaction ID → the value a toggle chose, so a replay sends the same command
   const timers = new Map<Id, ReturnType<typeof setTimeout>>()
@@ -556,6 +558,18 @@ export function createCardAdapter(options: CardAdapterOptions) {
       await repaint(actor, binding)
       return note(event, 'This place is no longer on the list', 'The card now shows its current state.')
     }
+    if (component.action === 'branches') {
+      const branches = candidate.alternatives ?? []
+      if (!branches.length) {
+        await repaint(actor, binding)
+        return note(event, 'No other branches', 'This place has no other branch to switch to.')
+      }
+      const reply = await transport.replyPrivately(event, buildBranchPicker(binding.tripId, candidate, branches))
+      branchLists.set(reply.messageId, { cardMessageId: binding.messageId, channelId: binding.channelId, tripId: binding.tripId,
+        candidateId: candidate.id, memberId: actor.memberId, branches: [...branches] })
+      if (branchLists.size > 200) branchLists.delete(branchLists.keys().next().value!)
+      return
+    }
     const value = component.action as Reaction
     const mine = candidate.votes.find(vote => vote.memberId === actor.memberId)?.value
     // Pressing your current reaction again clears it. A replay of the same click must not flip it back.
@@ -644,6 +658,46 @@ export function createCardAdapter(options: CardAdapterOptions) {
       pickers.delete(event.messageId)
       await clarified(actor, binding, place)
       await transport.updateReply(event, buildNote('✓ Place picked', 'The card above shows it. Press Add to shortlist there.'))
+    })
+  }
+
+  // A button of the private branch list: the place switches to that branch for everyone, as a correction by the member who pressed it,
+  // and the public card is redrawn. The votes, notes and sources stay on the candidate.
+  async function switchClick(event: CardInteraction, actor: Actor, component: CardComponent) {
+    const list = branchLists.get(event.messageId)
+    if (!list) return note(event, 'That list has expired', 'Press Other branches on the card again.')
+    if (list.channelId !== event.channelId || list.tripId !== component.tripId || list.memberId !== actor.memberId) wrongCard()
+    const branch = list.branches[Number(component.target)] ?? wrongCard()
+    const first = await store.get({ channelId: list.channelId, messageId: list.cardMessageId })
+    if (first?.kind !== 'place') return wrongCard()
+    await inMessageOrder(first.messageId, async () => {
+      const binding = (await store.get(first)) as Binding<'place'>
+      await checkChannel(actor, binding)
+      const view = await readView(actor, binding)
+      const candidate = view.memory.candidates.find(item => item.id === list.candidateId)
+      if (candidate?.state !== 'resolved') {
+        await repaint(actor, binding)
+        return transport.updateReply(event, buildNote('This place is no longer on the list', 'The card shows its current state.'))
+      }
+      if (candidate.place?.id === branch.id) {
+        branchLists.delete(event.messageId)
+        return transport.updateReply(event, buildNote('Already on this branch', 'Someone switched to it first.'))
+      }
+      if (!candidate.alternatives?.some(item => item.id === branch.id)) {
+        await repaint(actor, binding)
+        return transport.updateReply(event, buildNote('That list is out of date', 'Press Other branches on the card for the current ones.'))
+      }
+      await editMemory(actor, view, { kind: 'switch_branch', candidateId: candidate.id, placeId: branch.id }, event.id)
+      branchLists.delete(event.messageId)
+      for (const other of await store.byCandidate(binding.tripId, candidate.id)) {
+        if (other.messageId !== binding.messageId) await refresh(actor, other).catch(() => undefined)
+      }
+      await repaint(actor, binding)
+      // The itinerary keeps the stop on this place, which now shows the new branch. Its travel times are made again by the next plan.
+      const planned = JSON.stringify(view.accepted ?? null).includes(candidate.id)
+      await transport.updateReply(event, buildNote(`✓ Switched to ${branch.name}`, planned
+        ? 'This place is in the plan, so the plan now shows this branch. Ask for a plan change to update the travel times.'
+        : 'The card above shows it. Anyone can switch it back from Other branches.'))
     })
   }
 
@@ -744,6 +798,10 @@ export function createCardAdapter(options: CardAdapterOptions) {
     const actor = { memberId: event.memberId }
     if (component.kind === 'clarify' && component.action === 'pick') {
       await pickClick(event, actor, component)
+      return true
+    }
+    if (component.kind === 'place' && component.action === 'switch') {
+      await switchClick(event, actor, component)
       return true
     }
     // No card is known for this message (copied elsewhere, or posted before a restart without a persistent store).
