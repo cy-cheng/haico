@@ -1,9 +1,9 @@
-import type { Actor, AsyncCommand, Candidate, Id, JobRef, MemoryEdit, Place, Proposal, SavedSummary, Source, SyncCommand, TripView } from '@waymark/contracts'
+import type { Actor, AsyncCommand, Candidate, Id, JobRef, MemoryEdit, Place, Proposal, SavedSummary, ScopedSource, Source, SyncCommand, TripView } from '@waymark/contracts'
 import { TripError } from '../review/service.js'
 import { explainGone } from './gone.js'
 import {
-  buildClarifyCard, buildEditModal, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
-  buildSummaryCard, buildVenueModal, instructionField, isBefore, parseCardComponent, pollOf, summaryRange, venueField, type CardComponent,
+  buildClarifyCard, buildEditModal, buildErrorNote, buildReplyCard, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
+  buildSummaryCard, buildVenueModal, instructionField, isBefore, parseCardComponent, pollOf, sinceLastSummary, summaryRange, venueField, type CardComponent,
   type EarlierInfo, type GenerateState, type Reaction, type ScopeCardState, type SummaryChoice,
 } from './cards.js'
 import {
@@ -11,11 +11,18 @@ import {
 } from './ports.js'
 import type { ReviewMessageAddress } from './review-adapter.js'
 import { appHttpsOrigin, buildChangeProposalCard, type ReviewMessage } from './review-cards.js'
+import { similarNames } from '../links/maps.js'
 
 export type Mention = {
   channelId: Id; messageId: Id; guildId?: string; memberId: Id
   // The message the mention replied to, if it was a reply.
   replyToMessageId?: Id | null
+  // Set when the mention said something beyond the bot's name (see `requestOf` in messages.ts): it is read and acted on.
+  request?: {
+    text: string; repliedText: string | null; hasLinks: boolean
+    // The mention as a message to import, with the replied message's words, links and files.
+    share: { source: Source; media: ScopedSource['media'] }
+  }
 }
 
 export type CardAdapterOptions = {
@@ -331,11 +338,96 @@ export function createCardAdapter(options: CardAdapterOptions) {
   }
 
   // First mention: #18, or a Create-the-trip-in-the-app note when this channel has no trip. While collecting, a mention asks for a summary.
-  async function onMention(mention: Mention): Promise<ReviewMessageAddress> {
+  // A mention that says something is read first (`onRequest`) and only falls back to #18 when it asks for nothing Waymark can do.
+  // Returns null when the answer comes later (the place card of a saved place is posted when its import finishes).
+  function onMention(mention: Mention & { request?: undefined }): Promise<ReviewMessageAddress>
+  function onMention(mention: Mention): Promise<ReviewMessageAddress | null>
+  async function onMention(mention: Mention): Promise<ReviewMessageAddress | null> {
     const actor = { memberId: mention.memberId }
     const trip = await trips.forChannel(actor, mention.channelId)
     if (!trip) return transport.postMessage(mention.channelId, buildNoTripCard(origin, { channelId: mention.channelId, ...(mention.guildId && { guildId: mention.guildId }) }))
-    const view = await trips.view(actor, trip.id)
+    let view = await trips.view(actor, trip.id)
+    if (mention.request && trips.interpret) {
+      try {
+        const handled = await onRequest(actor, view, mention, mention.request)
+        if (handled !== undefined) return handled
+      } catch (error) {
+        // Said in the channel, not privately: a message has no private reply. Server errors keep their details to themselves.
+        const { flags: _private, ...note } = buildErrorNote(error)
+        return transport.postMessage(mention.channelId, note)
+      }
+      view = await trips.view(actor, trip.id)
+    }
+    return scopeCard(actor, view, mention)
+  }
+
+  // What a mention asked for, done the way the matching button would do it. Undefined: show #18 (asked to collect, or to summarize
+  // before collection is on).
+  async function onRequest(actor: Actor, view: TripView, mention: Mention, request: NonNullable<Mention['request']>):
+    Promise<ReviewMessageAddress | null | undefined> {
+    const tripId = view.trip.id
+    const key = mention.messageId
+    const source: Source = {
+      id: mention.messageId, authorId: actor.memberId, text: request.text || 'Request to Waymark', origin: 'discord',
+      url: discordLink(mention.guildId, mention), at: new Date().toISOString(),
+    }
+    const reply = (title: string, text?: string) => transport.postMessage(mention.channelId, buildReplyCard(title, text, origin, tripId))
+    const intent = await trips.interpret!(actor, tripId, { text: request.text, repliedText: request.repliedText, hasLinks: request.hasLinks })
+    switch (intent.action) {
+      case 'save_places':
+      case 'change_place': {
+        if (!trips.requestPlaces) return reply('Saving places is not available', 'This server has no map service set up.')
+        await trips.requestPlaces(actor, tripId, request.share, {
+          places: intent.places, targetCandidateId: intent.action === 'change_place' ? intent.targetId : null,
+        })
+        // The #11 or #22 card follows when the place is looked up (jobs.ts).
+        return null
+      }
+      case 'remove_place': {
+        const candidate = view.memory.candidates.find(item => item.id === intent.targetId)
+        if (!candidate) return undefined
+        await editMemory(actor, view, { kind: 'exclude', candidateId: candidate.id }, key)
+        for (const card of await store.byCandidate(tripId, candidate.id)) await refresh(actor, card).catch(() => undefined)
+        return reply(`Removed ${candidate.place?.name ?? candidate.label}`, 'It is off the shortlist. Restore it in the app if that was a mistake.')
+      }
+      case 'summarize': {
+        if (view.collection !== 'active') return undefined
+        let choice: SummaryChoice = mention.replyToMessageId ? 'reply' : 'all'
+        if (choice === 'reply' && isBefore(mention.replyToMessageId!, await startOfScope(actor, view))) choice = 'all'
+        const anchors = { anchorMessageId: mention.messageId, replyMessageId: mention.replyToMessageId ?? null }
+        const range = summaryRange(choice, anchors)!
+        const job = await trips.run(actor, tripId, { kind: 'summarize', range }, key, { ...source, text: request.text || 'Summarize' })
+        // The same chooser a button press would leave behind: it shows the summary below itself when the job is done.
+        const binding: NewCardBinding & { kind: 'scope' } = {
+          kind: 'scope', tripId, guildId: mention.guildId, mode: 'summary', ...anchors, earlier: null,
+          summarizing: { choice, by: actor.memberId, jobId: job.jobId, key },
+        }
+        const posted = await post(actor, mention.channelId, binding, buildScopeCard(view,
+          scopeState({ ...binding, channelId: mention.channelId, messageId: '0', actorId: actor.memberId }, null), origin))
+        // The job may already be done; a redraw now catches that, and the job-finished event catches the rest.
+        await refresh(actor, posted).catch(() => undefined)
+        return posted
+      }
+      case 'plan': {
+        const job = await send(actor, view, key, current => ({
+          kind: 'plan', base: { planVersion: current.accepted?.version ?? 0, memoryRevision: current.memory.revision },
+          request: current.accepted ? { kind: 'revise', instruction: intent.instruction } : { kind: 'draft', instruction: intent.instruction },
+        }) as AsyncCommand, { ...source, text: intent.instruction })
+        return postGenerateCard(actor, tripId, mention.channelId, job.jobId, undefined, mention.guildId)
+      }
+      case 'question':
+        return reply('Waymark', intent.answer)
+      case 'collect':
+        return undefined
+      case 'other':
+        // Words Waymark could not act on get an answer, not the summary chooser: the chooser is for a bare mention.
+        return reply('Waymark', intent.answer ?? 'I am not sure what you would like. Mention me with a place to save it, a question, '
+          + '"summarize", or a change to the plan. Mention me on its own for the reading and summary options.')
+    }
+  }
+
+  async function scopeCard(actor: Actor, view: TripView, mention: Mention): Promise<ReviewMessageAddress> {
+    const trip = view.trip
     const mode = view.collection === 'active' ? 'summary' : 'first'
     const binding: NewCardBinding & { kind: 'scope' } = {
       kind: 'scope', tripId: trip.id, guildId: mention.guildId, mode,
@@ -388,14 +480,17 @@ export function createCardAdapter(options: CardAdapterOptions) {
       }
       return repaint(actor, binding).then(() => undefined)
     }
-    const range = summaryRange(choice, binding)
+    if (choice === 'here' && sinceLastSummary(view) === 'nothing') {
+      return note(event, 'Nothing new since the last summary', 'Use All earlier to sum up everything again.')
+    }
+    const range = summaryRange(choice, binding, view)
     if (!range) return note(event, 'Reply to a message first', 'Mention Waymark as a reply to the message the summary should start from.')
     if (choice === 'reply' && component.target !== binding.replyMessageId) wrongCard()
     if (choice !== 'reply' && component.target !== binding.anchorMessageId) wrongCard()
-    if ('messageId' in range && isBefore(range.messageId, await startOfScope(actor, view))) {
+    if (choice === 'reply' && 'messageId' in range && isBefore(range.messageId, await startOfScope(actor, view))) {
       return note(event, 'Before what Waymark may read', 'Pick a later message, or use All earlier to summarize what was authorised.')
     }
-    const text = choice === 'all' ? 'Summarize all earlier messages' : choice === 'reply' ? 'Summarize from the replied message' : 'Summarize from this message'
+    const text = choice === 'all' ? 'Summarize all earlier messages' : choice === 'reply' ? 'Summarize from the replied message' : 'Summarize since the last summary'
     const job = await trips.run(actor, binding.tripId, { kind: 'summarize', range }, event.id, requestSource(event, text))
     const next = await save({ ...binding, failure: null, summarizing: { choice, by: actor.memberId, jobId: job.jobId, key: event.id } })
     await repaint(actor, next)
@@ -448,7 +543,9 @@ export function createCardAdapter(options: CardAdapterOptions) {
     if (!places.length) {
       return note(event, 'No place found', `Nothing matched “${query.slice(0, 60)}”. Try the venue name with its area, or add it in the app.`)
     }
-    if (places.length === 1) return clarified(actor, binding, places[0])
+    // One result, or results that are all the same place under one name (branches of a chain, neighbours): Waymark picks the first
+    // (closest to the landmark the search named, or Google's best match). The card shows it and Add to shortlist still has to be pressed.
+    if (places.length === 1 || places.every(place => similarNames(place.name, places[0].name))) return clarified(actor, binding, places[0])
     const reply = await transport.replyPrivately(event, buildPlacePicker(binding.tripId, query, places))
     pickers.set(reply.messageId, { cardMessageId: binding.messageId, channelId: binding.channelId, tripId: binding.tripId,
       candidateId: candidate.id, memberId: actor.memberId, places })

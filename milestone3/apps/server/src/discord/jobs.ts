@@ -21,7 +21,7 @@ export type AnnouncerDeps = {
   log: (message: string, error?: unknown) => void
 }
 
-type Payload = { sourceId?: unknown }
+type Payload = { sourceId?: unknown; request?: unknown }
 
 export function createAnnouncer(deps: AnnouncerDeps) {
   const { trips, cards, store, log } = deps
@@ -46,14 +46,13 @@ export function createAnnouncer(deps: AnnouncerDeps) {
       const view = await trips.view(actor, event.tripId)
       const guildId = await deps.guildOf?.(view.trip.channelId)
       const found = view.memory.candidates.filter(candidate => candidate.state !== 'excluded' && candidate.sourceIds.includes(sourceId))
+      // Someone who asked Waymark directly gets the answer under their request, even for a place that already has a card.
+      const asked = Boolean((event.payload as Payload | null)?.request)
       for (const candidate of found) {
         const earlier = await store.cards.byCandidate(event.tripId, candidate.id)
         // A place that already has a card gets that card redrawn (it now lists one more source), not a second card.
-        if (earlier.length) {
-          for (const card of earlier) await cards.refresh(actor, card).catch(error => log(`Waymark could not redraw card ${card.messageId}.`, error))
-        } else {
-          await cards.postCandidateCard(actor, event.tripId, candidate.id, view.trip.channelId, guildId)
-        }
+        for (const card of earlier) await cards.refresh(actor, card).catch(error => log(`Waymark could not redraw card ${card.messageId}.`, error))
+        if (!earlier.length || asked) await cards.postCandidateCard(actor, event.tripId, candidate.id, view.trip.channelId, guildId)
       }
     })
   }

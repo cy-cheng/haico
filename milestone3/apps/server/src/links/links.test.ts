@@ -360,9 +360,10 @@ test('the place a link meant is picked from search results by distance and name,
   // Only the middle of a map: the nearest result with the name, within 3 km.
   assert.deepEqual(pickPlace([far, a], 'Taipei 101', { lat: 25.04, lng: 121.57 }, false), { kind: 'place', place: a })
   assert.equal(pickPlace([far], 'Taipei 101', here, false)?.kind, 'unresolved')
-  // No coordinates: one match is the place, two are a choice.
+  // No coordinates: one match is the place, and of several with the name (branches, neighbours) Google's first is taken.
   assert.deepEqual(pickPlace([a, b], 'Taipei 101 Mall', undefined, undefined), { kind: 'place', place: b })
-  assert.deepEqual(pickPlace([a, far], 'Taipei 101', undefined, undefined), { kind: 'unresolved', choices: [a, far] })
+  assert.deepEqual(pickPlace([a, far], 'Taipei 101', undefined, undefined), { kind: 'place', place: a })
+  assert.equal(pickPlace([b], 'Shilin Night Market', undefined, undefined)?.kind, 'unresolved')
   assert.equal(pickPlace([], 'x', here, true), null)
 })
 

@@ -495,7 +495,8 @@ export function PlaceScreen({
   const area = placeArea(candidate)
   const sources = candidate.sourceIds.map((id) => ({ id, source: view.memory.sources.find((entry) => entry.id === id) }))
   const original = sources.find(({ source }) => source?.sharedPost?.url)?.source
-  const thumbnail = sources.map(({ source }) => source?.sharedPost?.thumbnailUrl).find((url): url is string => !!url) ?? null
+  // The shared post's picture first, then the photo Google has of the place (saved with it by the server).
+  const thumbnail = sources.map(({ source }) => source?.sharedPost?.thumbnailUrl).find((url): url is string => !!url) ?? candidate.photoUrl ?? null
   const isTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
   const sheet = !!onCollapse || !!onClose
   const canRemove = !!onRemove && candidate.state === 'resolved'
