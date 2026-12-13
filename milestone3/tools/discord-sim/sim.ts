@@ -531,7 +531,10 @@ function pickButton(body: Body, wanted: string): any {
   const buttons = buttonsOf(body).flat()
   if (!buttons.length) throw new HttpError(409, 'That message has no buttons.')
   const list = buttons.map(button => `${renderButton(button)}${button.custom_id ? ` (${button.custom_id})` : ''}`).join(' ')
-  const exact = buttons.filter(button => button.label === wanted || button.custom_id === wanted || shown(button) === wanted || button.emoji?.name === wanted)
+  // A vote button reads "Must go 2" (emoji + word + count): the bare word ("Must go", any case) and the emoji press it too.
+  const word = (button: any): string => String(button.label ?? '').replace(/\s+\d+$/, '')
+  const exact = buttons.filter(button => button.label === wanted || button.custom_id === wanted || shown(button) === wanted || button.emoji?.name === wanted
+    || (button.emoji && word(button).toLowerCase() === wanted.toLowerCase()))
   let found = exact
   if (!found.length) {
     const literal = /^\/(.*)\/([a-z]*)$/s.exec(wanted)

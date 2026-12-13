@@ -2,7 +2,7 @@ import type { Actor, AsyncCommand, Candidate, Id, JobRef, MemoryEdit, Place, Pla
 import { TripError } from '../review/service.js'
 import { explainGone } from './gone.js'
 import {
-  buildBranchPicker, buildClarifyCard, buildEditModal, buildMergedCard, buildErrorNote, buildReplyCard, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
+  buildBranchPicker, buildClarifyCard, buildEditModal, buildMergedCard, buildRestoreCard, earlierVersions, buildErrorNote, buildReplyCard, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
   buildSummaryCard, buildVenueModal, instructionField, isBefore, optionByTarget, parseCardComponent, pollOf, sinceLastSummary, summaryRange, venueField, type CardComponent,
   type EarlierInfo, type GenerateState, type Reaction, type ScopeCardState, type SummaryChoice,
 } from './cards.js'
@@ -207,18 +207,25 @@ export function createCardAdapter(options: CardAdapterOptions) {
     }
   }
 
+  // #20 for a proposal, posted once and registered with the review adapter (which owns its buttons from then on).
+  async function postProposalCard(actor: Actor, tripId: Id, channelId: Id, proposalId: Id): Promise<ReviewMessageAddress> {
+    if (!options.review) throw new Error('No review adapter to own the proposal card.')
+    const view = await trips.view(actor, tripId)
+    const proposal = await trips.proposal(actor, tripId, proposalId)
+    const posted = await transport.postMessage(channelId, buildChangeProposalCard(view, proposal, origin))
+    if (posted.channelId !== channelId) throw new Error('Discord posted the proposal card in another channel.')
+    options.review.register({ ...posted, tripId, proposalId })
+    // Redraw with the exact base version; the first draw only had what the trip view holds.
+    await options.review.refresh(actor, posted).catch(() => undefined)
+    return posted
+  }
+
   async function ensureProposalCard(actor: Actor, binding: Binding<'generate'>, proposalId: Id): Promise<Binding<'generate'>> {
     if (binding.proposalId === proposalId && binding.reviewMessageId) return binding
     if (!options.review) return binding.proposalId === proposalId ? binding : await save({ ...binding, proposalId })
-    const view = await trips.view(actor, binding.tripId)
-    const proposal = await trips.proposal(actor, binding.tripId, proposalId)
-    const posted = await transport.postMessage(binding.channelId, buildChangeProposalCard(view, proposal, origin))
-    if (posted.channelId !== binding.channelId) throw new Error('Discord posted the proposal card in another channel.')
+    const posted = await postProposalCard(actor, binding.tripId, binding.channelId, proposalId)
     const { revises, ...rest } = binding
     const next = await save({ ...rest, proposalId, reviewMessageId: posted.messageId })
-    options.review.register({ ...posted, tripId: binding.tripId, proposalId })
-    // Redraw with the exact base version; the first draw only had what the trip view holds.
-    await options.review.refresh(actor, posted).catch(() => undefined)
     if (revises && revises.proposalId !== proposalId) await closeReplaced(actor, binding.tripId, revises.proposalId, binding.messageId)
     return next
   }
@@ -236,6 +243,8 @@ export function createCardAdapter(options: CardAdapterOptions) {
         const proposal: Proposal = await trips.proposal(actor, binding.tripId, result.proposalId)
         state = { kind: 'ready', proposal, reviewUrl: binding.reviewMessageId
           ? discordLink(binding.guildId, { channelId: binding.channelId, messageId: binding.reviewMessageId }) : null }
+      } else if (result.kind === 'answer') {
+        state = { kind: 'answered', notes: result.notes }
       } else if (result.kind === 'clarify') {
         state = { kind: 'clarify', question: result.question, options: (result.options ?? []).map(({ id, label }) => ({ id, label })) }
       } else {
@@ -271,6 +280,10 @@ export function createCardAdapter(options: CardAdapterOptions) {
         return { message, binding, waiting: false }
       }
       case 'generate': return renderGenerate(actor, binding, view)
+      case 'restore': {
+        const versions = await trips.versions?.(actor, binding.tripId) ?? []
+        return { message: buildRestoreCard(view, versions, origin, binding.lead), binding, waiting: false }
+      }
     }
   }
 
@@ -415,7 +428,7 @@ export function createCardAdapter(options: CardAdapterOptions) {
     const intent = await trips.interpret!(actor, tripId, { text: request.text, repliedText: request.repliedText, hasLinks: request.hasLinks })
     // Until a scope was chosen Waymark reads nothing, so the first thing it has to offer is #18. Saving, changing and removing places
     // work without it. Anything else gets #18 too, with the answer first when the model wrote one.
-    if (!view.scope && view.collection === 'inactive' && !['save_places', 'change_place', 'remove_place'].includes(intent.action)) {
+    if (!view.scope && view.collection === 'inactive' && !['save_places', 'change_place', 'remove_place', 'restore'].includes(intent.action)) {
       const answer = intent.action === 'question' ? intent.answer : intent.action === 'other' ? intent.answer : null
       if (answer) await reply('Waymark', answer)
       return undefined
@@ -457,17 +470,30 @@ export function createCardAdapter(options: CardAdapterOptions) {
       }
       case 'plan': {
         // A change asked while a draft is waiting revises that draft (as Edit does) instead of starting a second proposal.
+        // The planner gets the member's own words next to the restatement: the restatement can lose a day number or a place.
+        // The source keeps the member's message as written.
+        const instruction = request.text.trim()
+          ? `${intent.instruction}\nMember's words: "${request.text.trim().slice(0, 900)}"` : intent.instruction
         let revises: { proposalId: Id; instruction: string } | undefined
         const job = await send(actor, view, key, current => {
           const pending = current.pending.filter(proposal => proposal.status === 'pending').at(-1)
-          revises = pending ? { proposalId: pending.id, instruction: intent.instruction } : undefined
+          revises = pending ? { proposalId: pending.id, instruction } : undefined
           return {
             kind: 'plan', base: { planVersion: current.accepted?.version ?? 0, memoryRevision: current.memory.revision },
-            request: pending || current.accepted ? { kind: 'revise', instruction: intent.instruction } : { kind: 'draft', instruction: intent.instruction },
+            request: pending || current.accepted ? { kind: 'revise', instruction } : { kind: 'draft', instruction },
             ...(pending ? { replacesProposalId: pending.id } : {}),
           } as AsyncCommand
-        }, { ...source, text: intent.instruction })
+        }, source)
         return postGenerateCard(actor, tripId, mention.channelId, job.jobId, undefined, mention.guildId, revises)
+      }
+      case 'restore': {
+        // "Go back to the previous version": the planner only sees the current version, so this is not a plan request. The member picks the
+        // version on a card; a press asks for a restore proposal, which goes through Apply / Keep original like any other change.
+        if (!trips.versions || !options.review) return reply('Going back is not available', 'Open Version history in the app and restore a version there.')
+        const versions = await trips.versions(actor, tripId)
+        const message = buildRestoreCard(view, versions, origin, intent.answer)
+        if (!earlierVersions(versions).length) return transport.postMessage(mention.channelId, message)
+        return post(actor, mention.channelId, { kind: 'restore', tripId, guildId: mention.guildId, lead: intent.answer }, message)
       }
       case 'question':
         return reply('Waymark', intent.answer)
@@ -741,6 +767,38 @@ export function createCardAdapter(options: CardAdapterOptions) {
     await save({ ...next, generateMessageId: generated.messageId })
   }
 
+  // Propose restoring vN: the same restore_version command the app's "Restore this version" sends, run as the member who pressed. It makes a
+  // pending proposal; a pending one is replaced, so only one change is live. The proposal gets a #20 card like any other change.
+  async function restoreClick(event: CardInteraction, actor: Actor, binding: Binding<'restore'>, component: CardComponent) {
+    const version = Number(component.target)
+    const view = await readView(actor, binding)
+    const versions = await trips.versions?.(actor, binding.tripId) ?? []
+    if (!Number.isSafeInteger(version) || version < 1 || !options.review) wrongCard()
+    const wanted = versions.find(item => item.version === version)
+    if (!wanted || wanted.current) {
+      await repaint(actor, binding)
+      return note(event, wanted ? `v${version} is the current version` : `v${version} is not available`, 'The card shows the versions that can be restored.')
+    }
+    let replaced: Id | undefined
+    const ref = await send(actor, view, event.id, current => {
+      const pending = current.pending.filter(proposal => proposal.status === 'pending').at(-1)
+      replaced = pending?.id
+      return {
+        kind: 'plan', base: { planVersion: current.accepted?.version ?? 0, memoryRevision: current.memory.revision },
+        request: { kind: 'manual', changes: [{ kind: 'restore_version', version }] }, ...(pending ? { replacesProposalId: pending.id } : {}),
+      } as AsyncCommand
+    }, requestSource(event, `Restore version ${version}`))
+    const job = await trips.job(actor, binding.tripId, ref.jobId)
+    if (job.status === 'failed') return note(event, `Could not restore v${version}`, job.error.message)
+    if (job.status !== 'succeeded' || job.result.kind !== 'proposal') {
+      return note(event, `Restoring v${version}`, 'The proposal is being prepared. It appears in the channel when it is ready.')
+    }
+    // A replayed press finds the proposal's card already posted.
+    if (options.review?.hasProposalCard?.(binding.tripId, job.result.proposalId)) return
+    await postProposalCard(actor, binding.tripId, binding.channelId, job.result.proposalId)
+    if (replaced && replaced !== job.result.proposalId) await closeReplaced(actor, binding.tripId, replaced, '')
+  }
+
   async function generateClick(event: CardInteraction, actor: Actor, binding: Binding<'generate'>, component: CardComponent) {
     const view = await readView(actor, binding)
     if (component.action === 'edit' || component.action === 'revise') return editDraft(event, actor, binding, component, view)
@@ -819,6 +877,7 @@ export function createCardAdapter(options: CardAdapterOptions) {
         case 'summary': return summaryClick(event, actor, current, component)
         case 'poll': return pollClick(event, actor, current, component)
         case 'generate': return generateClick(event, actor, current, component)
+        case 'restore': return restoreClick(event, actor, current, component)
       }
     })
     return true

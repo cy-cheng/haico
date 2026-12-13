@@ -1,4 +1,4 @@
-import type { Candidate, Id, PlaceBranch, PlaceCorrection, Proposal, ReadScope, SavedSummary, Source, SummaryRange, TripView } from '@waymark/contracts'
+import type { Candidate, Id, PlaceBranch, PlaceCorrection, Proposal, ReadScope, SavedSummary, Source, SummaryRange, TripView, VersionSummary } from '@waymark/contracts'
 import {
   appButton, appHttpsOrigin, clip, clock, colors, lines, newTripButton, plain, plural, reviewId, withLinks,
   type ActionRow, type CommandButton, type LinkButton, type ReviewButton, type ReviewEmbed, type ReviewMessage, type Style,
@@ -9,7 +9,7 @@ import { readableMentions } from '../memory/mentions.js'
 // Button IDs are `wm:{card}:{action}:{tripId}:{target}`. The trip, candidate, summary and job a card shows are looked up from the
 // message the button sits on, and the operator is the member who clicked, so IDs are only used to pick the action and to catch copies.
 
-export type CardKind = 'scope' | 'place' | 'clarify' | 'summary' | 'poll' | 'generate'
+export type CardKind = 'scope' | 'place' | 'clarify' | 'summary' | 'poll' | 'generate' | 'restore'
 
 // scope: now / history / later start or defer collection (#18 first mention), change reopens the choice; reply / here / all pick a one-off
 // summary range.
@@ -19,6 +19,7 @@ export type CardKind = 'scope' | 'place' | 'clarify' | 'summary' | 'poll' | 'gen
 // skip is Not this time.
 // summary: memory and plan target the summary. poll: vote targets a direction option (the blue-bar message under the summary).
 // generate: answer targets a planning option, retry the failed job, edit opens the edit dialog and revise is its submit.
+// restore: propose targets an earlier accepted version and asks for a proposal that restores it.
 export const cardActions = {
   scope: ['now', 'history', 'later', 'change', 'reply', 'here', 'all'],
   place: ['heart', 'check', 'minus', 'cross', 'branches', 'switch'],
@@ -26,6 +27,7 @@ export const cardActions = {
   summary: ['memory', 'plan'],
   poll: ['vote'],
   generate: ['answer', 'retry', 'edit', 'revise'],
+  restore: ['propose'],
 } as const satisfies Record<CardKind, readonly string[]>
 
 export type CardComponent = { kind: CardKind; action: string; tripId: Id; target: string }
@@ -116,6 +118,11 @@ export function buildErrorNote(error: unknown): ReviewMessage {
   const code = typeof error === 'object' && error && 'code' in error && typeof error.code === 'string' ? error.code : 'INTERNAL'
   const message = error instanceof Error ? error.message : ''
   if (code === 'INTERNAL' || !errorTitles[code]) return buildNote('Something went wrong', 'Try again in a moment.')
+  // The server's words ("Refresh this trip and review the new version") promise a new version, and often there is none: the card is out of
+  // date because something was removed or replaced.
+  if (code === 'STALE_BASE') {
+    return buildNote(errorTitles[code], 'The trip changed after this card was posted. Open the app for the current version, or mention Waymark to ask for a new proposal.')
+  }
   return buildNote(errorTitles[code], message)
 }
 
@@ -299,10 +306,51 @@ export function buildNoTripCard(appOrigin: string, channel: { channelId: string;
   }, rows([newTripButton(appOrigin, 'Open in app', channel)]))
 }
 
+// The one-time hello when a trip is linked to a channel. The bot reads nothing here until someone mentions it, and says so.
+export function buildWelcomeCard(tripName: string, botId?: Id): ReviewMessage {
+  const me = botId && /^\d{1,25}$/.test(botId) ? `<@${botId}>` : '@Waymark'
+  return card({
+    title: 'Hi, I\u2019m Waymark', color: colors.version,
+    description: `I\u2019m the trip planner for **${plain(tripName, 100)}**. I don\u2019t read this channel until someone mentions ${me} and chooses which messages I may read.\n\n`
+      + `Mention me with a place, a question, \u201csummarize\u201d, or a change to the plan.`,
+  })
+}
+
 // Waymark's answer to a mention that asked for something (a question, a removal, an error). Said in the channel, under the request.
 export function buildReplyCard(title: string, text: string | undefined, appOrigin: string, tripId: Id): ReviewMessage {
   return card({ title: clip(title, 200), color: colors.version, ...(text ? { description: clip(plain(text, 3800), 3900) } : {}) },
     rows([appButton(appOrigin, 'Open in app', tripId)]))
+}
+
+// The reply to "go back to the previous version". It lists the earlier accepted versions (newest first, the current one left out) with one
+// button per version; a press asks for a proposal that restores it, which then goes through Apply / Keep original like any change.
+// Whole versions only, so the card says so. `lead` is the model's one sentence in the members' language, when it wrote one.
+export const restoreChoices = 4
+export function earlierVersions(versions: readonly VersionSummary[]): VersionSummary[] {
+  return versions.filter(item => !item.current).sort((a, b) => b.version - a.version).slice(0, restoreChoices)
+}
+
+export function buildRestoreCard(view: TripView, versions: readonly VersionSummary[], appOrigin: string, lead?: string | null): ReviewMessage {
+  const tripId = view.trip.id
+  const earlier = earlierVersions(versions)
+  const history = appButton(appOrigin, 'Open version history', tripId)
+  if (!earlier.length) {
+    return card({ title: 'No earlier version to go back to', color: colors.version,
+      description: clip(lead ? `${plain(lead, 300)}\n\n` : '', 400) + 'The trip has only one version so far.' }, rows([history]))
+  }
+  const names = new Map(view.members.map(member => [member.id, member.name]))
+  const described = earlier.map(item => {
+    const who = item.acceptedBy ? `applied by ${plain(names.get(item.acceptedBy) ?? 'a member', 40)}` : null
+    const when = item.acceptedAt ? timeTag(item.acceptedAt).replace(/^ · /, '') : null
+    const what = item.differences[0] ? plain(item.differences[0], 70) : null
+    return `**v${item.version}** · ${[who, when, what].filter(Boolean).join(' · ') || 'applied earlier'}`
+  })
+  const current = versions.find(item => item.current)
+  return card({ title: 'Go back to an earlier version', color: colors.version, description: lines([
+    lead ? plain(lead, 300) : `Pick a version to bring back${current ? ` in place of v${current.version}` : ''}. It becomes a proposal the group can apply or keep.`,
+    '', ...described, '',
+    'Restores every day of the version you pick; ask Waymark for a change to one day instead.',
+  ]) }, rows([...earlier.map(item => button('restore', 'propose', tripId, item.version, `Propose restoring v${item.version}`, 2)), history]))
 }
 
 // ---------------------------------------------------------------- #11 Place card and #22 Clarify
@@ -349,7 +397,7 @@ function sourceQuote(view: TripView, source: Source | undefined): string | null 
 }
 
 // #11. A resolved candidate with its original post, sharer, map link and the four reactions (Must go, Want to, No opinion, Skip). The
-// buttons show the counts; the field names who reacted. Counts come from the trip, so the card can be redrawn from any surface.
+// buttons carry the emoji, the word and the count ("Must go 2"); the field names who reacted. Counts come from the trip, so the card can be redrawn from any surface.
 export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: string): ReviewMessage {
   if (candidate.state === 'unresolved') return buildClarifyCard(view, candidate, appOrigin)
   const tripId = view.trip.id
@@ -385,7 +433,7 @@ export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: 
     ...(thumbnail && thumbnail === candidate.photoUrl ? { footer: { text: 'Photo: Google Maps' } } : {}),
   }, rows(
     [...link('Google Maps', mapUrl(candidate)), ...link('Original post', source?.url)],
-    voters.map(reaction => button('place', reaction.value, tripId, candidate.id, String(reaction.ids.length), 2, { emoji: reaction.emoji })),
+    voters.map(reaction => button('place', reaction.value, tripId, candidate.id, `${reaction.label} ${reaction.ids.length}`, 2, { emoji: reaction.emoji })),
     // Only a place that has other branches of its chain can be switched.
     candidate.alternatives?.length ? [button('place', 'branches', tripId, candidate.id, `Other branches · ${candidate.alternatives.length}`, 2)] : [],
   ))
@@ -631,6 +679,8 @@ export type GenerateState =
   // `superseded`: a newer plan was applied after this request, so trying again is no longer offered.
   | { kind: 'failed'; reason: string; retryJobId: Id; superseded?: boolean }
   | { kind: 'cancelled' }
+  // The planner found nothing to change; `notes` say what stays as it is and why. No proposal exists, so the card has no buttons.
+  | { kind: 'answered'; notes: string[] }
 
 // A draft whose proposal was decided or replaced no longer asks anyone to review it.
 function closedDraft(proposal: Proposal): { title: string; footer: string } | null {
@@ -710,6 +760,13 @@ export function buildGenerateCard(view: TripView, state: GenerateState, appOrigi
         title: 'Couldn’t generate a plan', color: colors.closed,
         description: lines([plain(state.reason, 300), state.superseded ? 'A newer plan has been applied since, so this request is closed.' : null]),
       }, rows([...(state.superseded ? [] : [button('generate', 'retry', tripId, state.retryJobId, 'Try again', 1)]), open()]))
+    case 'answered': {
+      // Up to 6 notes, 300 characters each before escaping: far under the 4096 of an embed description.
+      const notes = state.notes.filter(note => note.trim())
+      const shown = notes.slice(0, 6).map(note => notes.length === 1 ? plain(note, 300) : `• ${plain(note, 300)}`)
+      if (notes.length > shown.length) shown.push(`+${notes.length - shown.length} more notes in the app`)
+      return card({ title: 'Nothing to change', color: colors.closed, description: shown.length ? lines(shown) : undefined })
+    }
     case 'cancelled':
       return card({ title: 'Plan generation cancelled', color: colors.closed, description: 'Collection was paused before the draft finished.' },
         rows([open()]))

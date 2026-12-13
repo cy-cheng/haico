@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { Source, TripView } from '@waymark/contracts'
 import { TripError } from '../review/service.js'
 import {
-  buildClarifyCard, buildGenerateCard, buildNoTripCard, buildPlaceCard, buildPollCard, buildScopeCard, buildSummaryCard, buildVenueModal,
+  buildClarifyCard, buildErrorNote, buildGenerateCard, buildRestoreCard, buildNoTripCard, buildWelcomeCard, buildPlaceCard, buildPollCard, buildScopeCard, buildSummaryCard, buildVenueModal,
   parseCardComponent,
 } from './cards.js'
 import {
@@ -255,8 +255,8 @@ test('#11 shows the post, sharer, map link and reactions, and each reaction sets
     { name: 'Original post', value: 'How about this for Day 2 lunch? <https://www.instagram.com/reel/C9x2kQ>' },
     { name: 'Reactions', value: '❤️ Must go · Mia\n✅ Want to · Alex\n➖ No opinion · 0\n❌ Skip · 0' },
   ])
-  // Links first, then the four reactions in the artboard's order. The reaction buttons show their counts.
-  assert.deepEqual(card.components.map(row => row.components.map(item => item.label)), [['Google Maps', 'Original post'], ['1', '1', '0', '0']])
+  // Links first, then the four reactions in the artboard's order. Each reaction button reads emoji + word + count.
+  assert.deepEqual(card.components.map(row => row.components.map(item => item.label)), [['Google Maps', 'Original post'], ['Must go 1', 'Want to 1', 'No opinion 0', 'Skip 0']])
   assert.deepEqual(card.components[1].components.map(item => 'emoji' in item && item.emoji?.name), ['❤️', '✅', '➖', '❌'])
   assert.deepEqual(card.components[1].components.map(item => 'custom_id' in item && item.custom_id),
     ['heart', 'check', 'minus', 'cross'].map(react))
@@ -273,7 +273,7 @@ test('#11 shows the post, sharer, map link and reactions, and each reaction sets
     ['ben', vote.id, { kind: 'edit_memory', memoryRevision: 4, edit: { kind: 'vote', candidateId: 'tamsui', value: 'heart' } }],
   ])
   assert.match(sent.edits.at(-1)!.message.embeds[0].fields![1].value, /^❤️ Must go · Mia, Ben\n/)
-  assert.deepEqual(sent.edits.at(-1)!.message.components[1].components.map(item => item.label), ['2', '1', '0', '0'])
+  assert.deepEqual(sent.edits.at(-1)!.message.components[1].components.map(item => item.label), ['Must go 2', 'Want to 1', 'No opinion 0', 'Skip 0'])
   // Replaying the same interaction sends the same command again and does not flip the vote back.
   await cards.handle(vote)
   assert.deepEqual(trips.view.memory.candidates[0].votes.find(item => item.memberId === 'ben'), { memberId: 'ben', value: 'heart' })
@@ -919,4 +919,79 @@ test('#19 a failed request closes once a later plan was applied, and Try again r
   await cards.handle(click(mia, idOf(failed, 'Try again'), generate))
   assert.equal(trips.calls.length, calls)
   assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'A newer plan was applied')
+})
+
+test('#11 reaction buttons say what they mean (emoji, word, count), keep their custom IDs, and the count follows the votes', () => {
+  const view = demoView()
+  const candidate = view.memory.candidates.find(item => item.id === 'tamsui')!
+  candidate.votes = [{ memberId: 'mia', value: 'heart' }, { memberId: 'alex', value: 'heart' }, { memberId: 'ben', value: 'cross' }]
+  const card = buildPlaceCard(view, candidate, appOrigin)
+  const votes = card.components.flatMap(row => row.components).filter(item => 'custom_id' in item && item.custom_id.startsWith('wm:place:') && !/branches|switch/.test(item.custom_id))
+  assert.deepEqual(votes.map(item => [item.label, 'emoji' in item ? item.emoji?.name : null, 'custom_id' in item ? item.custom_id : null]), [
+    ['Must go 2', '❤️', react('heart')], ['Want to 0', '✅', react('check')], ['No opinion 0', '➖', react('minus')], ['Skip 1', '❌', react('cross')],
+  ])
+  // The two that testers mixed up can no longer be told apart only by their symbol.
+  assert.notEqual(votes[2].label, votes[3].label)
+  limits(card)
+})
+
+test('the welcome card names the trip, says the bot reads nothing until mentioned, and is public and buttonless', () => {
+  const welcome = buildWelcomeCard('Taipei <b>Fall</b> Trip', '123456789')
+  assert.equal(welcome.embeds[0].title, 'Hi, I\u2019m Waymark')
+  assert.match(welcome.embeds[0].description!, /trip planner for \*\*Taipei .*Fall.* Trip\*\*/)
+  assert.match(welcome.embeds[0].description!, /don.t read this channel until someone mentions <@123456789> and chooses which messages I may read/)
+  assert.match(welcome.embeds[0].description!, /a place, a question, .summarize., or a change to the plan/)
+  assert.deepEqual(welcome.components, [])
+  assert.equal(welcome.flags, undefined)
+  assert.deepEqual(welcome.allowed_mentions, { parse: [] })
+  assert.match(buildWelcomeCard('Trip').embeds[0].description!, /mentions @Waymark/)
+  assert.match(buildWelcomeCard('Trip', 'not-an-id').embeds[0].description!, /mentions @Waymark/)
+  assert.ok(buildWelcomeCard('x'.repeat(5000)).embeds[0].description!.length < 4096)
+})
+
+test('#19 a planner answer that changes nothing closes the card with "Nothing to change" and the notes, and offers no buttons', async () => {
+  const { cards, sent, trips, click } = setupCards()
+  const summary = await cards.postSummaryCard(alex, tripId, 's1', channelId, guildId)
+  await cards.handle(click(alex, idOf(sent.shown.get(summary.messageId)!, 'Generate plan'), summary))
+  trips.finish('job1', { status: 'succeeded', result: { kind: 'answer', notes: ['Day 2 already has lunch at 12:00, so nothing moves.', 'Ben\'s pick stays on the shortlist.'] } })
+  await cards.onJobFinished('job1')
+  const answered = sent.edits.at(-1)!.message
+  assert.equal(answered.embeds[0].title, 'Nothing to change')
+  assert.equal(description(answered), '• Day 2 already has lunch at 12:00, so nothing moves.\n• Ben\'s pick stays on the shortlist.')
+  assert.deepEqual(answered.components, [])
+  assert.doesNotMatch(JSON.stringify(answered), /without a proposal|Try again/)
+  // A single note is plain text; a long list is capped, with the rest left to the app.
+  assert.equal(description(buildGenerateCard(trips.view, { kind: 'answered', notes: ['Stays as it is.'] }, appOrigin)), 'Stays as it is.')
+  const long = buildGenerateCard(trips.view, { kind: 'answered', notes: Array.from({ length: 9 }, () => '<'.repeat(1000)) }, appOrigin)
+  limits(long)
+  assert.match(description(long), /\n\+3 more notes in the app$/)
+})
+
+test('a stale button answers privately without promising a new version', () => {
+  const note = buildErrorNote(new TripError(409, 'STALE_BASE', 'Refresh this trip and review the new version.'))
+  assert.equal(note.embeds[0].title, 'Out of date')
+  assert.doesNotMatch(note.embeds[0].description!, /Refresh this trip|review the new version/)
+  assert.match(note.embeds[0].description!, /mention Waymark to ask for a new proposal/)
+  assert.equal(note.flags, 64)
+})
+
+test('the restore card lists the earlier versions with one button each, says it restores whole versions, and links to the version history', () => {
+  const view = demoView()
+  const version = (n: number, extra: object = {}) => ({ version: n, differences: [`Change ${n}`], confirmedBy: [], current: false, ...extra })
+  const versions = [version(6, { current: true }), version(5, { acceptedBy: 'mia', acceptedAt: '2026-11-19T08:00:00.000Z' }), version(4), version(3), version(2), version(1)]
+  const card = buildRestoreCard(view, versions, appOrigin, '我可以幫你改回舊版本，請選一個。')
+  limits(card)
+  assert.equal(card.embeds[0].title, 'Go back to an earlier version')
+  const text = description(card)
+  assert.match(text, /^我可以幫你改回舊版本，請選一個。\n\n\*\*v5\*\* · applied by Mia · <t:\d+:R> · Change 5\n\*\*v4\*\* · Change 4\n\*\*v3\*\* · Change 3\n\*\*v2\*\* · Change 2\n\n/)
+  assert.match(text, /Restores every day of the version you pick; ask Waymark for a change to one day instead\.$/)
+  assert.doesNotMatch(text, /v6|v1\b/)
+  assert.deepEqual(labels(card).map(([label]) => label), ['Propose restoring v5', 'Propose restoring v4', 'Propose restoring v3', 'Propose restoring v2', 'Open version history'])
+  assert.equal(idOf(card, 'Propose restoring v4'), `wm:restore:propose:${tripId}:4`)
+  assert.deepEqual(parseCardComponent(idOf(card, 'Propose restoring v4')), { kind: 'restore', action: 'propose', tripId, target: '4' })
+  assert.equal((buttons(card).at(-1) as { url: string }).url, `${appOrigin}/trips/${tripId}`)
+  // Nothing earlier: no buttons to press, only the link.
+  const only = buildRestoreCard(view, [version(1, { current: true })], appOrigin)
+  assert.equal(only.embeds[0].title, 'No earlier version to go back to')
+  assert.deepEqual(labels(only).map(([label]) => label), ['Open version history'])
 })

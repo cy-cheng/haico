@@ -2,6 +2,8 @@ import type { Day, Itinerary, PlanRequest, PlaceFacts, Stop, TripView, Warning }
 import { canonical } from '../jobs/canonical.js'
 import { validateDay } from '../review/manual.js'
 import { TripError } from '../review/service.js'
+import type { MemberLanguage } from './language.js'
+import { planMessages } from './messages.js'
 import { localClock, localDate } from './time.js'
 
 // A conflict is a real-world impossibility (overlap, closed, too little travel time). Other issues are the model
@@ -9,7 +11,9 @@ import { localClock, localDate } from './time.js'
 export type Issue = { message: string; conflict: boolean }
 
 // `placeId|date` to the intervals Places reported. null: unknown. A missing key: not looked up.
-export type FactsMap = Map<string, PlaceFacts['openingIntervals']>
+// `regular` holds the keys whose intervals come from the usual weekly hours (Google's dated hours do not reach that date), so a conflict
+// can say that a holiday may differ.
+export type FactsMap = Map<string, PlaceFacts['openingIntervals']> & { regular?: Set<string> }
 export const factsKey = (placeId: string, date: string) => placeId + '|' + date
 
 export type CheckContext = {
@@ -20,9 +24,32 @@ export type CheckContext = {
   sourceIds: ReadonlySet<string>
   // The model said, with a warning, that nothing has to change (the time is left free on purpose). The plan may then equal the base.
   allowNoChange?: boolean
+  // The members' language for the warnings and conflicts written here. English when absent.
+  language?: MemberLanguage
 }
 
 const MINUTE = 60_000
+
+// A request about one day may still move a place between that day and another one (the members look at Day 2 and ask to bring
+// the night market over from Day 3). The other day may then only lose the places that moved to the request's day, or gain the
+// ones that moved away from it; every other stop keeps its place and time. Split days are never changed this way.
+function movedOnly(earlier: Day | undefined, day: Day, contextBefore: Day | undefined, contextAfter: Day | undefined): boolean {
+  if (!earlier || earlier.split || day.split) return false
+  const candidates = (item: Day | undefined) => new Set(item ? stopsOf(item).map(stop => stop.candidateId) : [])
+  const before = candidates(contextBefore)
+  const after = candidates(contextAfter)
+  const movedIn = new Set([...after].filter(id => !before.has(id)))
+  const movedOut = new Set([...before].filter(id => !after.has(id)))
+  const ids = (stops: Stop[]) => new Set(stops.map(stop => stop.id))
+  const removed = earlier.stops.filter(stop => !ids(day.stops).has(stop.id))
+  const added = day.stops.filter(stop => !ids(earlier.stops).has(stop.id))
+  if (removed.length + added.length === 0) return false
+  if (!removed.every(stop => movedIn.has(stop.candidateId)) || !added.every(stop => movedOut.has(stop.candidateId))) return false
+  const key = (stop: Stop) => `${stop.candidateId}@${Date.parse(stop.start)}-${Date.parse(stop.end)}`
+  const kept = earlier.stops.filter(stop => !removed.includes(stop)).map(key)
+  const still = day.stops.filter(stop => !added.includes(stop)).map(key)
+  return kept.length === still.length && kept.every((item, index) => item === still[index])
+}
 
 function stopsOf(day: Day): Stop[] {
   return [...day.stops, ...(day.split?.branches.flatMap(branch => branch.stops) ?? [])]
@@ -38,23 +65,28 @@ function splitSignature(day: Day | undefined, view: TripView): string | null {
   })
 }
 
-export function checkPreview({ view, base, request, facts, sourceIds, allowNoChange }: CheckContext, preview: Itinerary): { issues: Issue[]; warnings: Warning[] } {
+export function checkPreview({ view, base, request, facts, sourceIds, allowNoChange, language }: CheckContext, preview: Itinerary): { issues: Issue[]; warnings: Warning[] } {
   const issues: Issue[] = []
   const warnings: Warning[] = []
   const zone = view.trip.timezone
+  const text = planMessages(language)
   const label = (candidateId: string) => view.memory.candidates.find(item => item.id === candidateId)?.label ?? candidateId
   const clock = (iso: string) => localClock(iso, zone)
   const fail = (message: string, conflict = false) => issues.push({ message, conflict })
   const context = request.context
   let changedDays = 0
+  // One warning for the whole proposal lists the places whose hours are not known, instead of one per stop.
+  const unknownHours = new Map<string, { label: string; dates: Set<string> }>()
 
+  const contextBefore = context ? base?.days.find(item => item.date === context.date) : undefined
+  const contextAfter = context ? preview.days.find(item => item.date === context.date) : undefined
   for (const day of preview.days) {
     const earlier = base?.days.find(item => item.date === day.date)
     const changed = !earlier || canonical(earlier) !== canonical(day)
     if (!changed) continue
     changedDays++
-    if (base && context && day.date !== context.date) {
-      fail(`${day.date} must stay as it is: the request is only about ${context.date}.`)
+    if (base && context && day.date !== context.date && !movedOnly(earlier, day, contextBefore, contextAfter)) {
+      fail(`${day.date} must stay as it is: the request is only about ${context.date}. Another day may change only by losing a place that moves to ${context.date}, or gaining one that moves away from it.`)
       continue
     }
     for (const stop of stopsOf(day)) {
@@ -75,19 +107,22 @@ export function checkPreview({ view, base, request, facts, sourceIds, allowNoCha
       if (window && (Date.parse(stop.start) < window.start || Date.parse(stop.end) > window.end)) {
         fail(`${label(stop.candidateId)} (${clock(stop.start)}–${clock(stop.end)}) is outside the requested window ${clock(context!.window!.start)}–${clock(context!.window!.end)}.`)
       }
-      const placeId = view.memory.candidates.find(item => item.id === stop.candidateId)?.place?.id
+      const candidate = view.memory.candidates.find(item => item.id === stop.candidateId)
+      const placeId = candidate?.place?.id
       const key = placeId ? factsKey(placeId, day.date) : undefined
       if (!key || !facts.has(key)) continue
       const intervals = facts.get(key)
       const when = `${clock(stop.start)}–${clock(stop.end)}`
+      const usual = facts.regular?.has(key) === true
       if (intervals === null || intervals === undefined) {
-        warnings.push({ code: 'HOURS_UNKNOWN', stopId: stop.id,
-          message: `Opening hours for ${label(stop.candidateId)} on ${day.date} are not known. Check them before you go.` })
+        const entry = unknownHours.get(candidate!.id) ?? { label: label(stop.candidateId), dates: new Set<string>() }
+        entry.dates.add(day.date)
+        unknownHours.set(candidate!.id, entry)
       } else if (intervals.length === 0) {
-        fail(`${label(stop.candidateId)} is closed on ${day.date}.`, true)
+        fail(text.closed({ name: label(stop.candidateId), date: day.date, usual }), true)
       } else if (!intervals.some(item => Date.parse(item.start) <= Date.parse(stop.start) && Date.parse(stop.end) <= Date.parse(item.end))) {
         const open = intervals.map(item => `${clock(item.start)}–${clock(item.end)}`).join(', ')
-        fail(`${label(stop.candidateId)} is open ${open} on ${day.date}, not ${when}.`, true)
+        fail(text.openOnly({ name: label(stop.candidateId), date: day.date, usual, open, when }), true)
       }
     }
     // Stops outside the window stay exactly as accepted.
@@ -115,6 +150,12 @@ export function checkPreview({ view, base, request, facts, sourceIds, allowNoCha
       if (!(error instanceof TripError)) throw error
       fail(`${day.date}: ${error.message}`, true)
     }
+  }
+  if (unknownHours.size > 0) {
+    const places = [...unknownHours.values()]
+    const dates = new Set(places.flatMap(place => [...place.dates]))
+    warnings.push({ code: 'HOURS_UNKNOWN', ...(dates.size === 1 ? { date: [...dates][0] } : {}),
+      message: text.hoursUnknown({ names: places.map(place => place.label), date: dates.size === 1 ? [...dates][0] : null }) })
   }
   if (base && changedDays === 0 && issues.length === 0 && !allowNoChange) {
     fail('The plan changes nothing. Make the change that was asked for. If nothing has to change because the members want the time left free, answer with a patch with no changes and one warning that says so.')

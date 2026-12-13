@@ -23,7 +23,7 @@ Flags: `--port 4100` `--trip-name "Taipei Fall Trip"` `--timezone Asia/Taipei` `
 `data/waymark.sqlite` is refused). Startup takes a few seconds; `GET /health` answers when ready. Starting again overwrites the
 transcript. After `/stop` the process needs a few seconds to exit, but the port is free at once.
 
-The sim creates the trip (bound to a fake `#taipei-trip` channel) with four members, all signed in and joined:
+The sim creates the trip (bound to a fake `#taipei-trip` channel; linking it makes the bot post its one-time "Hi, I'm Waymark" welcome as the first channel message) with four members, all signed in and joined:
 
 | key | name | role | Discord ID |
 |---|---|---|---|
@@ -63,7 +63,7 @@ bot logged), so a job that finished between two calls is not lost. Errors are `{
   has handled it (for an @mention that includes the model reading the request, so it can take several seconds; `wait:false` to not wait).
   Returns `messageId`. Links in `text` are normal content; the real server fetches Google Maps links itself.
 - `POST /press {as, messageId, button, fields?}` clicks a button on a channel message or on a private reply that `as` received. `button` is
-  matched by exact label / custom_id / rendered text (`❤️ 0`) / emoji, else as a regex. Link buttons and disabled buttons cannot be pressed
+  matched by exact label / custom_id / rendered text (`❤️ Must go 0`) / emoji / the word of a vote button (`Must go`, any case), else as a regex. Link buttons and disabled buttons cannot be pressed
   (409). If the click opens a dialog the response has `modal: {customId, title, fields: [{customId, label, style, required, minLength, maxLength, placeholder, value}]}`.
   Passing `fields` presses and submits in one call.
 - `POST /submit {as, messageId, customId?, fields}` submits the dialog the last `press` opened on that message (`customId` defaults to the open

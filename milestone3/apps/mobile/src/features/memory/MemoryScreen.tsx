@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { personLabel } from '../trip/people'
-import { noteSourcesLabel } from './sources'
+import { noteSourcesLabel, readableSourceText } from './sources'
 import type { Candidate, MemoryEdit, Place, SavedSummary, Source, TripView } from '@waymark/contracts'
 import { FadeIn, SlideIn } from '../../ui/motion'
 import { useWide } from '../../ui/layout'

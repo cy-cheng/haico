@@ -2,13 +2,15 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Client } from 'discord.js'
 import type { ChannelAccess } from '../auth/discord.js'
 import type { ServerConfig } from '../config.js'
-import type { RunHook, WaymarkServer } from '../http/server.js'
+import type { LinkHook, RunHook, WaymarkServer } from '../http/server.js'
 import type { JobFinished } from '../jobs/queue.js'
 import type { SummaryRange, TripView } from '@waymark/contracts'
 import { compareMessageIds } from '../memory/scope.js'
 import { calendarLinks } from '../trip/calendar-link.js'
 import { startDiscordBot, type DiscordBot } from './bot.js'
+import { buildWelcomeCard } from './cards.js'
 import { createAnnouncer } from './jobs.js'
+import { discordDoor } from './ports.js'
 import { discordTrips, memberFor, scopeStart } from './server-ports.js'
 import { createDiscordStore } from './store.js'
 
@@ -23,7 +25,7 @@ export type DiscordConnection = {
 
 export type ConnectOptions = {
   db: DatabaseSync
-  server: Pick<WaymarkServer, 'trips' | 'queue'> & Partial<Pick<WaymarkServer, 'runHooks'>>
+  server: Pick<WaymarkServer, 'trips' | 'queue'> & Partial<Pick<WaymarkServer, 'runHooks' | 'linkHooks'>>
   config: ServerConfig
   // The same ChannelAccess the server uses to let people create and join trips.
   channelAccess: ChannelAccess
@@ -82,12 +84,48 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
   })
   const announcing = new Set<Promise<void>>()
   const announceNow = createAnnouncer({ trips, cards: bot.cards, store, guildOf: channelId => bot.guildOf(channelId), log })
+  // What the channel's #20 and #21 cards must say after something changed the trip (a command from either door, a finished job): the ones
+  // that went out of date or were replaced close, without buttons. A failure is logged and never reaches the command or the job.
+  async function settleNow(actor: { memberId: string }, tripId: string): Promise<void> {
+    await bot.review.settle(actor, tripId).catch(error => {
+      // Someone who just left, or a trip that was deleted, has nothing to redraw.
+      const code = (error as { code?: string } | null)?.code
+      if (code !== 'FORBIDDEN' && code !== 'NOT_FOUND') log(`Waymark could not close the out-of-date cards of trip ${tripId}.`, error)
+    })
+  }
   const announce = (event: JobFinished) => {
-    const work = announceNow(event).finally(() => announcing.delete(work))
+    const work = announceNow(event).then(() => settleNow({ memberId: event.memberId }, event.tripId)).finally(() => announcing.delete(work))
     announcing.add(work)
     return work
   }
   const unsubscribe = server.queue.onFinished(announce)
+
+  // The one-time welcome: the bot reads nothing until it is mentioned, so it introduces itself once when a trip is linked to a channel.
+  // The claim in SQLite makes it once per trip and channel, across restarts and reconnects; a failed post gives the claim back, so the
+  // next start tries again, and nothing here can fail the trip creation that triggered it.
+  const tripOf = db.prepare(`SELECT json_extract(snapshot, '$.trip.name') AS name, json_extract(snapshot, '$.trip.channelId') AS channel_id,
+    json_extract(snapshot, '$.trip.archived') AS archived,
+    json_extract(snapshot, '$.trip.creatorId') AS creator_id FROM trips WHERE id = ?`)
+  async function welcomeNow(tripId: string): Promise<void> {
+    const row = tripOf.get(tripId)
+    if (!row || row.archived) return
+    const channelId = String(row.channel_id)
+    if (!store.claimWelcome(tripId, channelId)) return
+    try {
+      await bot.post(channelId, buildWelcomeCard(String(row.name ?? 'this trip'), bot.userId()))
+      store.markWelcomed(tripId, channelId)
+    } catch (error) {
+      store.releaseWelcome(tripId, channelId)
+      log(`Waymark could not post its welcome in channel ${channelId}.`, error)
+    }
+  }
+  const welcome = (tripId: string) => {
+    const work = welcomeNow(tripId).catch(error => log('Waymark could not post its welcome.', error)).finally(() => announcing.delete(work))
+    announcing.add(work)
+    return work
+  }
+  const onLinked: LinkHook = ({ tripId }) => welcome(tripId)
+  server.linkHooks?.add(onLinked)
 
   // Commands that read messages from before the bot was looking: a summary range, and a collect that widens the scope. This is
   // the one place both doors (the app's HTTP API and the bot's buttons) meet.
@@ -102,6 +140,42 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
   hooks?.before.add(beforeRun)
   hooks?.after.add(afterRun)
 
+  // What the channel learns about a version that was applied or confirmed in the app. The after hooks fire for both doors; a command
+  // that ran through the bot's own port (a button) is marked by `discordDoor`, and its card is already redrawn by the button's handler.
+  // Applying: the proposal's #20 is redrawn as applied, otherwise the version card is posted once (claim, post, mark, as for jobs and
+  // the welcome). Confirming or unconfirming: the version card is edited in place. A failure is logged and never reaches the app's command.
+  async function announceVersion(actor: { memberId: string }, tripId: string, proposalId: string, appliedBy: string): Promise<void> {
+    await bot.review.versionApplied(actor, tripId, proposalId, appliedBy, version => ({
+      take: () => store.claimVersion(tripId, version, proposalId, appliedBy),
+      done: () => store.markVersionPosted(tripId, version),
+      release: () => store.releaseVersion(tripId, version),
+    }))
+    // The #19 draft card closes, as it does when Apply is pressed on the #20.
+    await bot.cards.refreshProposal(actor, tripId, proposalId)
+  }
+  const versionHook: RunHook = ({ actor, tripId, command }) => {
+    if (discordDoor.getStore()) return Promise.resolve()
+    let work: Promise<void> | null = null
+    if (command.kind === 'decide' && command.action === 'apply') {
+      work = announceVersion(actor, tripId, String(command.proposalId), actor.memberId)
+    } else if (command.kind === 'confirm' || command.kind === 'unconfirm') {
+      work = bot.review.confirmationsChanged(actor, tripId, Number(command.planVersion))
+    }
+    if (!work) return Promise.resolve()
+    const tracked = work.catch(error => log(`Waymark could not show the ${command.kind} in the channel.`, error)).finally(() => announcing.delete(tracked))
+    announcing.add(tracked)
+    return tracked
+  }
+  hooks?.after.add(versionHook)
+  // Whatever the command was (an app edit that removed a place, a newer version, a kept proposal), the cards it made out of date close.
+  // A card that is already in its last state is skipped, so this is cheap.
+  const settleHook: RunHook = ({ actor, tripId }) => {
+    const work = settleNow(actor, tripId).finally(() => announcing.delete(work))
+    announcing.add(work)
+    return work
+  }
+  hooks?.after.add(settleHook)
+
   // Jobs that finished while the bot was away, or whose announcement failed. What was already announced is skipped by the
   // claim in SQLite, and card redraws are idempotent.
   const since = now() - 24 * 60 * 60 * 1000
@@ -111,6 +185,22 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
     ORDER BY updated_at`).all(since, ...watchedKinds, JSON.stringify(store.openJobs()))
   const reconciled = (async () => {
     for (const row of finished) await announce(eventOf(row))
+    // Trips linked while the bot was away (or whose welcome failed) get theirs now; a posted welcome is never repeated.
+    for (const tripId of store.unwelcomed(db.prepare('SELECT id FROM trips').all().map(row => String(row.id)))) await welcome(tripId)
+    // Version cards claimed for an app-applied version but never posted (a failed post, or the process died in between).
+    for (const row of store.unpostedVersions()) {
+      try {
+        await announceVersion({ memberId: row.appliedBy }, row.tripId, row.proposalId, row.appliedBy)
+        store.markVersionPosted(row.tripId, row.version)
+      } catch (error) {
+        log(`Waymark could not post the card for version ${row.version}.`, error)
+      }
+    }
+    // Cards that went out of date while the bot was away. The trip's creator reads the trip for it; a trip they cannot read is logged.
+    for (const tripId of bot.review.openTrips()) {
+      const creator = tripOf.get(tripId)?.creator_id
+      if (creator) await settleNow({ memberId: String(creator) }, tripId)
+    }
     // Messages posted in collecting channels while the bot was away.
     await bot.catchUp().catch(error => log('Waymark could not catch up on missed messages.', error))
   })()
@@ -127,8 +217,11 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
     bot, reconciled, idle,
     async close() {
       unsubscribe()
+      server.linkHooks?.delete(onLinked)
       hooks?.before.delete(beforeRun)
       hooks?.after.delete(afterRun)
+      hooks?.after.delete(versionHook)
+      hooks?.after.delete(settleHook)
       await reconciled
       await idle()
       await bot.close()

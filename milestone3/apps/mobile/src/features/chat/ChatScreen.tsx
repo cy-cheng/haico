@@ -10,6 +10,7 @@ import type { PressState } from '../../ui/hover'
 import { personLabel } from '../trip/people'
 import { clarifyItems, diffDays, draftLines, monthDay, shortLabel } from './diff'
 import { quickPrompts, type QuickPrompt } from './prompts'
+import { decidedLine, isEmptyProposal, proposalNote } from './proposals'
 
 export type Clarification = { jobId: string; outcome: Extract<Outcome, { kind: 'clarify' }> }
 export type ChatContext = { data: PlanContext; label: string }
@@ -24,7 +25,8 @@ export type ChoiceOrigin = { kind: 'clarify'; jobId: string } | { kind: 'poll'; 
 export type DayPickPending = { summaryId: string; pollId: string; optionId: string }
 export type ChatEntry =
   /** A message. `role` 'you' is the viewer; 'member' is another member of a shared chat (`author` names them). Without `author` (the offline demo) no name is shown. */
-  | { kind?: undefined; role: 'you' | 'waymark' | 'member'; text: string; author?: string; /** The author left the trip: drawn muted. */ former?: boolean; key?: string }
+  | { kind?: undefined; role: 'you' | 'waymark' | 'member'; text: string; author?: string; /** The author left the trip: drawn muted. */ former?: boolean; key?: string
+    /** A hint about this proposal ("What should change in this proposal?"): shown while it is the one being changed. */ hintFor?: string }
   | { kind: 'proposal'; id: string; card: ProposalCard }
   /** A/B/C question from the AI (clarify) or a saved Discord poll; the pick and its proposal stay attached to it. `jobIds` are the shared-chat jobs this entry
    * already shows (so the thread does not show them a second time); `pickedBy` names the member who picked when it was not the viewer (`mine` when it was, in a shared chat); `running` is a pick's job still working. */
@@ -34,6 +36,8 @@ export type ChatEntry =
   | { kind: 'dayPick'; id: string; question: string; note?: string; options: ChoiceOption[]; pending: DayPickPending }
   /** A request another member (or this one, on another device) started that is still running, from the shared chat. */
   | { kind: 'running'; id: string; working: ChatWorking }
+  /** The AI looked at a request and nothing has to change: its note, with no proposal behind it (the server's `answer` result). */
+  | { kind: 'nothing'; id: string; notes: string[] }
 /** A planning job in progress: the step list shown in the AI turn (inside `entryId` when it answers a choice). */
 export type ChatWorking = { steps: string[]; entryId?: string; startedAt: number }
 
@@ -179,6 +183,7 @@ export function ChatScreen({
 
       {conversation.map((entry, index) => {
         if (entry.kind === 'running') return arrive(entry.id, <AiTurn><WorkingCard working={entry.working} /></AiTurn>)
+        if (entry.kind === 'nothing') return arrive(entry.id, <AiTurn><View style={cardFrame}><NothingNote notes={entry.notes} /></View></AiTurn>)
         if (entry.kind === 'proposal') return arrive(entry.id, <AiTurn>
           {working?.entryId === entry.id ? <WorkingCard working={working} /> : <ProposalView {...cardProps} card={entry.card} />}
         </AiTurn>)
@@ -393,21 +398,35 @@ function Band({ label, onReview }: { label: string; onReview?(): void }) {
   </View>
 }
 
-function Footer({ card, busy, statusOf, onDecide, decideNote }: CardProps) {
+/** "Nothing to change" and the model's note on why: the band, the line and the note(s). The same for a proposal that changes nothing and for the server's `answer` result. */
+function NothingNote({ notes, onReview }: { notes: string[]; onReview?(): void }) {
+  return <>
+    <Band label="NOTHING TO CHANGE" onReview={onReview} />
+    <View style={{ paddingVertical: 10, paddingHorizontal: 12, gap: 6 }}>
+      <Text style={[font('body', 700), { fontSize: 14, lineHeight: 20, color: p.ink }]}>Nothing to change</Text>
+      {notes.map((text) => <Text key={text} style={[font('body', 400), { fontSize: 14, lineHeight: 20, color: p.ink }]}>{text}</Text>)}
+    </View>
+  </>
+}
+
+function Footer({ card, view, busy, statusOf, onDecide, decideNote }: CardProps) {
   const status = statusOf(card)
   if (status === 'pending' && decideNote) return <View accessible accessibilityLabel={decideNote} style={{ minHeight: 44, paddingHorizontal: 12, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
     <Icon name="blocked" size={16} color={p.soft} />
     <Text style={[font('body', 500), { flex: 1, fontSize: 13, lineHeight: 18, color: p.soft }]}>{decideNote}</Text>
   </View>
+  // A plan that changes nothing has nothing to apply: one way out, which closes it and leaves the itinerary as it is.
+  if (status === 'pending' && isEmptyProposal(card.proposal, view.accepted?.itinerary)) return <View style={{ paddingHorizontal: 12, paddingBottom: 10, flexDirection: 'row' }}>
+    <Button kind="quiet" label="Close" disabled={busy} onPress={() => onDecide(card, 'reject')} />
+  </View>
   if (status === 'pending') return <ButtonPair height={42} disabled={busy} style={{ paddingHorizontal: 12, paddingBottom: 10 }}
     primary={{ label: 'Apply', onPress: () => onDecide(card, 'apply') }} secondary={{ label: 'Keep original', onPress: () => onDecide(card, 'reject') }} />
-  const base = card.proposal.base.planVersion
-  const [icon, text, color] = status === 'applied' || status === 'accepted' ? ['check', `Applied · Itinerary v${card.outcome?.version ?? base + 1}`, p.accent] as const
-    : status === 'kept' || status === 'rejected' ? ['close', `Kept original · still v${base}`, p.soft] as const
-    : ['history', 'Out of date · the trip changed or a newer preview replaced it', p.muted] as const
+  const line = decidedLine(status, card.proposal.base.planVersion, card.outcome?.version, view.accepted?.version)
+  const icon = status === 'applied' || status === 'accepted' ? line.current ? 'check' : 'history' : status === 'kept' || status === 'rejected' ? 'close' : 'history'
+  const color = !line.current ? p.muted : icon === 'check' ? p.accent : p.soft
   return <View style={{ minHeight: 44, paddingHorizontal: 12, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
     <Icon name={icon} size={16} color={color} strokeWidth={2.4} />
-    <Text style={[font('body', 700), { flex: 1, fontSize: 13.5, color }]}>{text}</Text>
+    <Text style={[font('body', 700), { flex: 1, fontSize: 13.5, color }]}>{line.text}</Text>
   </View>
 }
 
@@ -455,15 +474,19 @@ function DiffCard(props: CardProps) {
   const tripDays = dateRange(view.trip.firstDate, view.trip.lastDate)
   const changes = diffDays(card.proposal.preview, card.before)
   const find = (id: string) => view.memory.candidates.find((candidate) => candidate.id === id)
-  const warnings = card.proposal.warnings.map((warning) => warning.message)
+  // The model's note is shown as the explanation of an empty plan, so it is not repeated as a warning row.
+  const empty = isEmptyProposal(card.proposal, view.accepted?.itinerary) && !changes.length
+  const warnings = empty ? [] : card.proposal.warnings.map((warning) => warning.message)
   return <View style={cardFrame}>
-    {!changes.length && <>
-      <Band label="PREVIEW" onReview={() => onReview(card.proposal.id)} />
-      <View style={{ paddingVertical: 10, paddingHorizontal: 12, gap: 6 }}>
-        {(card.proposal.differences.length ? card.proposal.differences : ['Review the itinerary preview.']).map((text) =>
-          <Text key={text} style={[font('body', 400), { fontSize: 14, lineHeight: 20, color: p.ink }]}>{text}</Text>)}
-      </View>
-    </>}
+    {!changes.length && (empty
+      ? <NothingNote notes={proposalNote(card.proposal)} onReview={() => onReview(card.proposal.id)} />
+      : <>
+        <Band label="PREVIEW" onReview={() => onReview(card.proposal.id)} />
+        <View style={{ paddingVertical: 10, paddingHorizontal: 12, gap: 6 }}>
+          {(card.proposal.differences.length ? card.proposal.differences : ['Review the itinerary preview.']).map((text) =>
+            <Text key={text} style={[font('body', 400), { fontSize: 14, lineHeight: 20, color: p.ink }]}>{text}</Text>)}
+        </View>
+      </>)}
     {changes.map((day, at) => <View key={day.date}>
       <Band label={`DAY ${tripDays.indexOf(day.date) + 1 || '?'}`} onReview={at === 0 ? () => onReview(card.proposal.id) : undefined} />
       <View style={{ paddingVertical: 10, paddingHorizontal: 12, gap: 8 }}>

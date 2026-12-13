@@ -392,7 +392,7 @@ function pickButton(message, query) {
   if (/^#\d+$/.test(query)) hits = [buttons[Number(query.slice(1)) - 1]].filter(Boolean)
   else if (/^\/.+\/[a-z]*$/.test(query)) { const regex = pattern(query); hits = buttons.filter(item => regex.test([item.label, item.emoji?.name, item.custom_id].filter(Boolean).join(' '))) }
   else {
-    const same = buttons.filter(item => item.custom_id === query || item.label?.toLowerCase() === lower || item.emoji?.name === query || (item.custom_id && item.custom_id.split(':')[2] === lower))
+    const same = buttons.filter(item => item.custom_id === query || item.label?.toLowerCase() === lower || (item.emoji && item.label?.replace(/\s+\d+$/, '').toLowerCase() === lower) || item.emoji?.name === query || (item.custom_id && item.custom_id.split(':')[2] === lower))
     const alias = reactionNames[lower]
     hits = same.length ? same : alias ? buttons.filter(item => item.custom_id?.startsWith('wm:place:' + alias + ':')) : buttons.filter(item => item.label?.toLowerCase().includes(lower))
   }

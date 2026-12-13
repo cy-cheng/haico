@@ -56,10 +56,14 @@ export type ServerDeps = {
 // cannot refuse the command (a throw is logged); `after` hooks run once it succeeded, without holding the answer back.
 export type RunHook = (event: { actor: Actor; tripId: string; command: { kind: string; [field: string]: unknown } }) => Promise<void>
 export type RunHooks = { before: Set<RunHook>; after: Set<RunHook> }
+// Called once a trip has been created for a Discord channel (the channel was just linked), without holding the answer back. A throw is
+// logged and never fails the creation. A retried creation (same key) calls it again, so a hook must be safe to repeat.
+export type LinkHook = (event: { tripId: string; channelId: string }) => Promise<void>
 
 export type WaymarkServer = {
   app: FastifyInstance; queue: JobQueue; config: ServerConfig
   runHooks: RunHooks
+  linkHooks: Set<LinkHook>
   // `onMessage` and `searchPlaces` are present when a memory service was passed in.
   trips: LocalTripPort & Partial<Pick<TripPort, 'onMessage' | 'searchPlaces'> & MessageEvents & RequestPort>
 }
@@ -138,6 +142,16 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     for (const hook of [...runHooks.after]) void hook(event).catch(report)
     return result
   }) as typeof trips.run
+  const linkHooks = new Set<LinkHook>()
+  const createTripFor = trips.create
+  trips.create = (async (...args: Parameters<typeof createTripFor>) => {
+    const info = await createTripFor(...args)
+    for (const hook of [...linkHooks]) {
+      void Promise.resolve().then(() => hook({ tripId: info.id, channelId: info.channelId }))
+        .catch(error => console.error('A trip link hook failed:', error))
+    }
+    return info
+  }) as typeof trips.create
   const secret = signingSecret(db, config.signingSecret)
   const redirectUri = config.publicUrl + '/api/v1/auth/discord/callback'
   const secure = new URL(config.publicUrl).protocol === 'https:'
@@ -493,7 +507,7 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
       .send(toCalendar(view, plan))
   })
 
-  return { app, queue, trips, config, runHooks }
+  return { app, queue, trips, config, runHooks, linkHooks }
 }
 
 // The server the tests and the local preview have always used: demo tokens, no Discord.

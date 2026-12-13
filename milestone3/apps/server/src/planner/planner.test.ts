@@ -100,8 +100,9 @@ test('scenario 2: choosing Dadaocheng yields a pending Day 2 afternoon preview a
   assert.deepEqual(afternoon.legs.map(leg => [leg.fromStopId, leg.toStopId, leg.minutes]),
     [[afternoon.stops[0].id, afternoon.stops[1].id, null], [afternoon.stops[1].id, afternoon.stops[2].id, null]])
   assert.deepEqual(proposal.differences.map(line => line.replace(/ \d\d:\d\d–\d\d:\d\d$/, '')), ['Day 2 · Add Bopiliao Historic Block', 'Day 2 · Add Dihua Street'])
-  // The failed Dihua Street lookup is a warning, not a failure.
-  assert.deepEqual(proposal.warnings.map(warning => [warning.code, warning.stopId]), [['HOURS_UNKNOWN', afternoon.stops[2].id]])
+  // The failed Dihua Street lookup is a warning, not a failure. One warning for the proposal names the places whose hours are unknown.
+  assert.deepEqual(proposal.warnings, [{ code: 'HOURS_UNKNOWN', date: '2026-11-21',
+    message: 'Opening hours are not known for Dihua Street on 2026-11-21. Check them before you go.' }])
   const sources = (await api.view()).memory.sources
   const request = sources.find(source => source.origin === 'app')!
   assert.deepEqual(request.url, null)
@@ -162,7 +163,7 @@ test('scenario 2 from the app: an unanswered question comes back as options, and
   assert.equal(text.statusCode, 202)
 })
 
-test('choosing "keep time free" after a clarifying question is a valid plan with no changes, and says why', async t => {
+test('choosing "keep time free" after a clarifying question answers with the note and leaves no pending proposal', async t => {
   const kept = answer({ kind: 'patch', changes: [], sourceIds: ['ky1'],
     warnings: [{ code: 'KEPT_FREE', message: 'Day 2 from 13:15 to 17:30 stays free as you chose. Nothing was added.', stopId: null }] })
   const api = kit(t, { steps: [dadaochengClarify, kept] })
@@ -171,13 +172,41 @@ test('choosing "keep time free" after a clarifying question is a valid plan with
   assert.equal(asked.result.kind, 'clarify')
   const picked = await api.run({ kind: 'answer', jobId: asked.id, optionId: 'rest' }, 'pick-free')
   assert.equal(picked.status, 'succeeded', JSON.stringify(picked))
-  assert.equal(picked.result.kind, 'proposal')
-  const proposal = await api.proposal(picked.result.proposalId)
-  assert.deepEqual(proposal.preview, before.accepted!.itinerary)
-  assert.deepEqual(proposal.differences, [])
-  assert.deepEqual(proposal.warnings.map(warning => warning.code), ['KEPT_FREE'])
+  // No proposal is stored: the job's result is the model's note, and nothing is waiting for a decision.
+  assert.deepEqual(picked.result, { kind: 'answer', notes: ['Day 2 from 13:15 to 17:30 stays free as you chose. Nothing was added.'] })
+  const after = await api.view()
+  assert.deepEqual(after.pending, before.pending, 'only the seeded proposal waits; nothing new')
+  assert.deepEqual(after.accepted, before.accepted)
+  // The note reaches the members through the shared chat, in the turn of this job.
+  const chat = (await api.get('/chat')).json<{ entries: { kind: string; jobId?: string; notes?: string[] }[] }>().entries
+  assert.deepEqual(chat.filter(entry => entry.jobId === picked.id && entry.kind === 'answer').map(entry => entry.notes),
+    [['Day 2 from 13:15 to 17:30 stays free as you chose. Nothing was added.']])
+  assert.ok(!chat.some(entry => entry.jobId === picked.id && entry.kind === 'proposal'))
   assert.equal(api.bodies.length, 2, 'accepted without a repair call')
   assert.match(String(api.bodies[1].messages[0].content), /A window or a day does not have to be filled/)
+})
+
+test('undoing a pending proposal back to the accepted plan supersedes it and answers with the note instead of storing an empty proposal', async t => {
+  const replies: ((input: { text: string }) => unknown)[] = [
+    () => dadaochengOutput(),
+    input => {
+      const data = JSON.parse(input.text.slice(input.text.indexOf('\n') + 1))
+      const added = data.itinerary[1].stops.filter((stop: any) => ['bopiliao', 'dihua'].includes(stop.candidateId))
+      return patchOutput(added.map((stop: any) => change({ kind: 'remove_stop', stopId: stop.id })), ['ky1'], [{ code: 'NOTE', message: 'Back to the accepted plan.', stopId: null }])
+    },
+  ]
+  const model: ModelPort = { async generate(input) { return replies.shift()!(input) } }
+  const api = kit(t, { model })
+  const first = await api.run(dadaochengRequest, 'first')
+  const earlier = await api.proposal(first.result.proposalId)
+  const waiting = (await api.view()).pending.map(item => item.id)
+  assert.ok(waiting.includes(earlier.id))
+  const undo = await api.run({ kind: 'plan', base: earlier.base, replacesProposalId: earlier.id,
+    request: { kind: 'revise', instruction: 'Never mind, leave Day 2 as it was', context: { date: '2026-11-21' } } }, 'undo')
+  assert.equal(undo.status, 'succeeded', JSON.stringify(undo))
+  assert.deepEqual(undo.result, { kind: 'answer', notes: ['Back to the accepted plan.'] })
+  assert.deepEqual((await api.view()).pending.map(item => item.id), waiting.filter(id => id !== earlier.id))
+  assert.equal((await api.proposal(earlier.id)).status, 'stale')
 })
 
 test('an answer that changes nothing without saying why is still repaired, then refused', async t => {
@@ -385,8 +414,8 @@ test('replacesProposalId: the edit starts from the earlier preview, the earlier 
   assert.equal(again.json().error.code, 'STALE_BASE')
 })
 
-function patchOutput(changes: object[], sourceIds: string[]) {
-  return { kind: 'patch', changes, days: [], question: null, options: [], reason: null, sourceIds, warnings: [] }
+function patchOutput(changes: object[], sourceIds: string[], warnings: object[] = []) {
+  return { kind: 'patch', changes, days: [], question: null, options: [], reason: null, sourceIds, warnings }
 }
 function dadaochengOutput() {
   return patchOutput(dadaochengChanges, ['ky1'])
@@ -464,6 +493,41 @@ test('travel times from Routes are written to the new legs when they fit, and wa
   assert.equal(still.status, 'succeeded')
 })
 
+test('a long walk that is the only answer is never a TRAVEL_TIGHT warning, and a typical-week estimate says so', async t => {
+  const walk = (minutes: number): RoutesPort => ({ async options() {
+    return [{ id: 'w', minutes, fare: null, transfers: null, steps: [{ mode: 'walk', label: 'Walk', minutes }] }]
+  } })
+  // Transit was asked for and is missing from the answer: a 45 minute walk is not the travel time, so the leg stays unknown and nothing is warned.
+  const long = kit(t, { steps: [dadaocheng], routes: walk(45) })
+  const proposal = await long.proposal((await long.run(dadaochengRequest, 'long-walk')).result.proposalId)
+  assert.deepEqual(proposal.preview.days[1].legs.map(leg => leg.minutes), [null, null])
+  assert.deepEqual(proposal.warnings, [])
+  // A short walk is still believed (20 min fits the 20 min gap, 25 min does not).
+  const short = kit(t, { steps: [dadaocheng], routes: walk(25) })
+  const tight = await short.proposal((await short.run(dadaochengRequest, 'short-walk')).result.proposalId)
+  assert.deepEqual(tight.warnings.map(warning => warning.code), ['TRAVEL_TIGHT'])
+  assert.doesNotMatch(tight.warnings[0].message, /typical-week/)
+
+  const estimate: RoutesPort = { async options() {
+    return [{ id: 't', minutes: 30, fare: null, transfers: 0, estimated: true, steps: [{ mode: 'rail', label: 'Train', minutes: 30 }] }]
+  } }
+  const week = kit(t, { steps: [dadaocheng], routes: estimate })
+  const guessed = await week.proposal((await week.run(dadaochengRequest, 'typical-week')).result.proposalId)
+  assert.match(guessed.warnings[0].message, /Bopiliao Historic Block to Dihua Street takes about 30 min \(typical-week estimate\), but 20 min are planned/)
+})
+
+test('hours that are not known are one warning for the proposal, and hours from the usual week say so in a conflict', async t => {
+  const none = kit(t, { steps: [dadaocheng], facts: async placeId => ({ placeId, openingIntervals: null }) })
+  const proposal = await none.proposal((await none.run(dadaochengRequest, 'all-unknown')).result.proposalId)
+  assert.deepEqual(proposal.warnings, [{ code: 'HOURS_UNKNOWN', date: '2026-11-21',
+    message: 'Opening hours are not known for Bopiliao Historic Block and Dihua Street on 2026-11-21. Check them before you go.' }])
+
+  const usual = kit(t, { steps: [dadaocheng, dadaocheng], facts: async placeId => ({ placeId, regularHours: true,
+    openingIntervals: placeId === 'ChIJ3bYX0KipQjQR6Q_UrbthM_8' ? [hours('09:00', '14:30')] : null }) })
+  assert.match((await usual.run(dadaochengRequest, 'usual')).error.message,
+    /Bopiliao Historic Block is open 09:00–14:30 on 2026-11-21 \(usual weekly hours; holidays may differ\), not 14:00–14:40/)
+})
+
 test('the context is checked before a job exists, and only trip members can plan', async t => {
   const api = kit(t, { steps: [] })
   const context = (value: object) => ({ ...dadaochengRequest, request: { ...dadaochengRequest.request, context: value } })
@@ -494,7 +558,10 @@ test('the model sees who voted what on each candidate by name, and is told what 
   const system = String(api.bodies[0].messages[0].content)
   assert.match(system, /mustGo \(must go\), want \(want to go\), noOpinion or skip/)
   assert.match(system, /Never schedule a place that any member put under skip/)
-  assert.match(system, /in the language the members mostly write in/)
+  assert.match(system, /in exactly the language named by "language" in the input/)
+  assert.equal(api.shown(0).data.language, 'English')
+  assert.deepEqual(api.shown(0).data.trip.days[0], { day: 1, label: 'Day 1 · Fri 2026-11-20', date: '2026-11-20' })
+  assert.equal(api.shown(0).data.itinerary[2].label, 'Day 3 · Sun 2026-11-22')
   assert.deepEqual(reactionsOf([{ memberId: 'mia', value: 'cross' }, { memberId: 'ghost', value: 'minus' }], [{ id: 'mia', name: 'Mia' }]),
     { skip: ['Mia'], noOpinion: ['ghost'] })
 })

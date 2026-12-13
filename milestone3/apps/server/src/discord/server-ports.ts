@@ -4,7 +4,7 @@ import type { ChannelAccess } from '../auth/discord.js'
 import type { WaymarkServer } from '../http/server.js'
 import { TripError } from '../review/service.js'
 import { createReadGuard } from '../trip/read-guard.js'
-import type { CardTrips, ScopeStart } from './ports.js'
+import { discordDoor, type CardTrips, type ScopeStart } from './ports.js'
 import type { MemberResolver } from './transport.js'
 
 // The bot's ports on top of the real server. Nothing here talks to Discord except through `ChannelAccess`, the same check
@@ -81,8 +81,10 @@ export function discordTrips(db: DatabaseSync, base: ServerTrips, access: Channe
     async run(actor: Actor, tripId: Id, command: unknown, key: Id, discordSource?: unknown) {
       const row = channelOf.get(tripId)
       if (row) await mustRead(actor, String(row.channel_id), true)
-      return (base.run as (...args: unknown[]) => Promise<unknown>)(actor, tripId, command, key, discordSource)
+      // Marked as Discord's door, so the run hooks (which fire for the app's commands too) can leave what a button already redraws alone.
+      return discordDoor.run(true, () => (base.run as (...args: unknown[]) => Promise<unknown>)(actor, tripId, command, key, discordSource))
     },
+    versions: (actor: Actor, tripId: Id) => guarded(actor, tripId, () => base.versions(actor, tripId)),
     ...(base.interpret && {
       interpret: (actor: Actor, tripId: Id, input: Parameters<NonNullable<typeof base.interpret>>[2]) =>
         guarded(actor, tripId, () => base.interpret!(actor, tripId, input), true),

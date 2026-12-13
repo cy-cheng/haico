@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import type { Actor } from '@waymark/contracts'
 import { seedDemo, testDatabase } from '../db/index.js'
-import { testServer } from '../http/test-support.js'
+import { bearer, signIn, testServer } from '../http/test-support.js'
 import { TripError } from '../review/service.js'
 import { seedReviewDemo } from '../review/seed-proposal.js'
 import { buildErrorNote } from './cards.js'
@@ -10,6 +10,7 @@ import { appOrigin, alex, channelId, demoView, setupCards, snowflake } from './c
 import { memoryCardStore } from './ports.js'
 import { createReviewAdapter } from './review-adapter.js'
 import { discordTrips, memberFor } from './server-ports.js'
+import { claimTimeoutMs, createDiscordStore } from './store.js'
 
 const mia: Actor = { memberId: 'mia' }
 const alexActor: Actor = { memberId: 'alex' }
@@ -116,4 +117,53 @@ test('the same reasons reach the other cards, and mentions and clicks from someo
   await server.trips.run({ memberId: '111' }, 'taipei', { kind: 'archive_trip' } as never, 'a')
   assert.equal(resolve('222', 'ch1'), '222', 'the channel has no trip now, so the bot offers to create one')
   assert.equal(await server.trips.forChannel({ memberId: '111' }, 'ch1'), null)
+})
+
+test('the welcome claim is given once per trip and channel, survives a restart, and can be taken over only from a crashed claim', () => {
+  const db = testDatabase()
+  let clock = 1_000
+  const store = createDiscordStore(db, () => clock)
+  assert.equal(store.claimWelcome('t1', 'c1'), true)
+  assert.equal(store.claimWelcome('t1', 'c1'), false, 'a second caller is turned away while the first posts')
+  store.releaseWelcome('t1', 'c1')
+  assert.equal(store.claimWelcome('t1', 'c1'), true, 'a failed post gives the claim back')
+  store.markWelcomed('t1', 'c1')
+  assert.deepEqual(store.unwelcomed(['t1', 't2']), ['t2'])
+  // A new process over the same database: the posted welcome stays posted, and releasing it does nothing.
+  const restarted = createDiscordStore(db, () => clock)
+  assert.equal(restarted.claimWelcome('t1', 'c1'), false)
+  restarted.releaseWelcome('t1', 'c1')
+  assert.equal(restarted.claimWelcome('t1', 'c1'), false)
+  assert.deepEqual(restarted.unwelcomed(['t1']), [])
+  // A claim whose poster died is taken over after the timeout, not before.
+  assert.equal(restarted.claimWelcome('t2', 'c2'), true)
+  clock += claimTimeoutMs - 1
+  assert.equal(restarted.claimWelcome('t2', 'c2'), false)
+  clock += 2
+  assert.equal(restarted.claimWelcome('t2', 'c2'), true)
+  // Another trip on the same channel (the first was deleted) is its own link.
+  assert.equal(restarted.claimWelcome('t3', 'c2'), true)
+})
+
+test('a link hook that throws never fails the trip creation, and every hook hears about the new trip', async t => {
+  const server = testServer(t, { channelAccess: { async read() { return { name: 'trip-chat' } } } })
+  const heard: { tripId: string; channelId: string }[] = []
+  server.linkHooks.add(async () => { throw new Error('Missing Access') })
+  server.linkHooks.add(async event => { heard.push(event) })
+  const errors: unknown[][] = []
+  const original = console.error
+  console.error = (...args: unknown[]) => { errors.push(args) }
+  try {
+    const session = await signIn(server, 'code-111')
+    const made = await server.app.inject({
+      method: 'POST', url: '/api/v1/trips', headers: { ...bearer(session), 'idempotency-key': 'k1' },
+      payload: { name: 'Hook Trip', channelId: '555', timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-22' },
+    })
+    assert.equal(made.statusCode, 201, made.body)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.deepEqual(heard, [{ tripId: made.json<{ id: string }>().id, channelId: '555' }])
+    assert.ok(errors.some(args => /link hook failed/.test(String(args[0]))))
+  } finally {
+    console.error = original
+  }
 })

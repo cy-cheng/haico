@@ -36,7 +36,7 @@ export function manualContext(db: DatabaseSync, view: TripView): ManualContext {
 
 function createProposal(
   db: DatabaseSync, view: TripView, command: ManualPlanCommand, replaced: Proposal | undefined, sourceId: string, facts: FactsMap,
-): Proposal {
+): { proposal: Proposal; text: string } {
   if (!view.accepted) throw new TripError(422, 'INFEASIBLE', 'An accepted itinerary is needed for a manual change.', undefined,
     { issues: [{ code: 'NO_CHANGE', message: 'An accepted itinerary is needed for a manual change.' }] })
   const accepted = view.accepted.itinerary
@@ -44,6 +44,8 @@ function createProposal(
   const { differences, sourceIds } = manualDifferences(view, accepted, preview)
   const restored = command.request.changes.find(change => change.kind === 'restore_version')
   if (restored) differences.unshift(`Restore version ${restored.version}`)
+  // What this edit did on its own, in the words of the proposal's differences: the readable text of its source.
+  const text = manualSourceText(restored ? [`Restore version ${restored.version}`] : [], manualDifferences(view, replaced?.preview ?? accepted, preview).differences)
   // Warnings the edited proposal already had stay while their stop does. Opening-hours warnings are worked out again for what is touched now.
   const stops = new Set(preview.days.flatMap(day => [...day.stops, ...(day.split?.branches.flatMap(branch => branch.stops) ?? [])].map(stop => stop.id)))
   const kept = (replaced?.warnings ?? []).filter(warning => !hoursCodes.includes(warning.code) && (!warning.stopId || stops.has(warning.stopId)))
@@ -57,7 +59,14 @@ function createProposal(
     view.pending = view.pending.filter(other => other.id !== replaced.id)
   }
   view.pending.push(proposal)
-  return proposal
+  return { proposal, text }
+}
+
+// "Manual edit: Day 2 · Remove Longshan Temple; Day 3 · Add Din Tai Fung 12:00–13:00". Capped, so a big edit stays a line a person can read.
+export function manualSourceText(lead: string[], differences: string[]): string {
+  const lines = [...lead, ...differences]
+  const text = lines.join('; ')
+  return 'Manual edit' + (lines.length ? ': ' + (text.length > 300 ? text.slice(0, 299) + '…' : text) : '')
 }
 
 // `facts` are the opening hours looked up beforehand (the lookup is a network call, and this runs inside a transaction). None: no hours check.
@@ -69,12 +78,13 @@ export function runManualJob(db: DatabaseSync, tripId: string, memberId: string,
     const replaced = command.replacesProposalId ? pendingProposal(db, view, command.replacesProposalId) : undefined
     if (replaced) requireBase(view, replaced.base)
     const sourceId = randomUUID()
-    view.memory.sources.push({ id: sourceId, origin: 'app', authorId: memberId, at: new Date().toISOString(),
-      url: null, text: JSON.stringify(command.request) })
     const id = randomUUID()
     let job: Job
     try {
-      const proposal = createProposal(db, view, command, replaced, sourceId, facts)
+      const { proposal, text } = createProposal(db, view, command, replaced, sourceId, facts)
+      // The edit is a source of the trip only once it has worked. A refused edit leaves nothing behind for the planner to read; its failed
+      // job keeps `sourceId` only as a label, and no source of that id exists.
+      view.memory.sources.push({ id: sourceId, origin: 'app', authorId: memberId, at: new Date().toISOString(), url: null, text })
       job = { id, status: 'succeeded', result: { kind: 'proposal', proposalId: proposal.id } }
     } catch (error) {
       if (!(error instanceof TripError) || error.code !== 'INFEASIBLE') throw error

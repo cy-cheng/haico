@@ -26,6 +26,8 @@ const ben = '333'
 const log: unknown[] = []
 // Whether the scripted summary also proposes a direction poll.
 let summaryPoll: boolean | 'cjk' = true
+// The warnings the scripted planner attaches to a draft.
+let planWarnings: { code: string; message: string; stopId: null }[] = []
 
 type Posted = { id: string; body: any }
 
@@ -70,6 +72,7 @@ function world() {
             const target = saved.find(place => request.includes(place.name))
             return { ...none, action: 'change_place', targetId: target?.id ?? null, places: [{ label: '牛肉麵', city: null, near: '永康公園', note: null }] }
           }
+          if (/上一版|previous version|go back/i.test(request)) return { ...none, action: 'restore', answer: '好的，這些是之前的版本，請選一個。' }
           if (/^plan /i.test(request)) return { ...none, action: 'plan', instruction: request }
           if (/^remove /i.test(request)) {
             const target = saved.find(place => request.includes(place.name.slice(0, 4)))
@@ -132,7 +135,7 @@ function planningModel(db: DatabaseSync): ModelPort {
       }
       const day = (date: string, stops: unknown[]) => ({ date, departAt: `${date}T09:00:00+08:00`, stops, split: null })
       return {
-        kind: 'drafted', changes: [], question: null, options: [], reason: null, warnings: [], sourceIds: [place.sourceIds[0]],
+        kind: 'drafted', changes: [], question: null, options: [], reason: null, warnings: planWarnings, sourceIds: [place.sourceIds[0]],
         days: [day('2026-11-20', []), day('2026-11-21', [{
           candidateId: place.id, start: '2026-11-21T12:00:00+08:00', end: '2026-11-21T13:00:00+08:00', sourceIds: [place.sourceIds[0]],
         }]), day('2026-11-22', [])],
@@ -145,13 +148,15 @@ function planningModel(db: DatabaseSync): ModelPort {
 
 // `shared` is what the channel holds. A restarted bot gets a new client over the same channel, so the old cards are still there.
 // `history` holds what members wrote, as the raw discord.js messages `channel.messages.fetch` returns (newest first on the wire).
-type Channel = { messages: Map<string, Posted>; order: string[]; history: any[] }
+type Channel = { messages: Map<string, Posted>; order: string[]; history: any[]; sendFails?: boolean }
 const newChannel = (): Channel => ({ messages: new Map(), order: [], history: [] })
 
-function fakeClient({ messages, order, history }: Channel) {
+function fakeClient(shared: Channel) {
+  const { messages, order, history } = shared
   const channel = {
     id: channelId, guildId, isTextBased: () => true, isSendable: () => true,
     async send(body: any) {
+      if (shared.sendFails) throw new Error('Missing Access')
       const id = fresh()
       messages.set(id, { id, body })
       order.push(id)
@@ -178,6 +183,10 @@ function fakeClient({ messages, order, history }: Channel) {
 }
 
 type Fake = ReturnType<typeof fakeClient>
+
+const welcomesIn = (channel: Channel) => channel.order.map(id => channel.messages.get(id)!).filter(message => message.body.embeds?.[0]?.title === 'Hi, I\u2019m Waymark')
+const welcomeText = (tripName: string) => `I\u2019m the trip planner for **${tripName}**. I don\u2019t read this channel until someone mentions <@${botId}> and chooses which messages I may read.\n\n`
+  + 'Mention me with a place, a question, \u201csummarize\u201d, or a change to the plan.'
 
 const title = (message: Posted) => message.body.embeds?.[0]?.title as string | undefined
 const rows = (message: { body: any }): any[] => (message.body.components ?? []).flatMap((row: any) => row.components)
@@ -316,6 +325,9 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
     const joined = await current.server.app.inject({ method: 'POST', url: `/api/v1/trips/${tripId}/join`, headers: { ...bearer(sessions[user]), 'idempotency-key': 'join' }, payload: { invite: inviteFor(db, tripId) } })
     assert.equal(joined.statusCode, 200, joined.body)
   }
+  // Linking the trip made the bot say hello, once, in the channel.
+  await current.connection.idle()
+  assert.deepEqual(welcomesIn(discord).map(item => item.body.embeds[0].description), [welcomeText('Taipei Fall Trip')])
   // What the app would read, through the HTTP API.
   const http = async (user = mia): Promise<TripView> =>
     (await current.server.app.inject({ url: `/api/v1/trips/${tripId}`, headers: bearer(sessions[user]) })).json<TripView>()
@@ -363,7 +375,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   assert.deepEqual(voted.replies, [])
   // Ben reads it through the HTTP API: the vote is visible there.
   assert.deepEqual((await http(ben)).memory.candidates.find(candidate => candidate.id === tamsuiCandidate.id)!.votes, [{ memberId: alex, value: 'heart' }])
-  assert.equal(buttonOf(placeCard, heart).label, '1')
+  assert.equal(buttonOf(placeCard, heart).label, 'Must go 1')
 
   // A second share of the same place adds a source and redraws #11; it does not post another card.
   const postedBefore = discord.order.length
@@ -453,6 +465,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   current = await boot(db, readable, outside, discord)
   await bot.settle()
   assert.equal(discord.order.length, messagesBefore, 'finished jobs are not announced a second time')
+  assert.equal(welcomesIn(discord).length, 1, 'the welcome is not posted again after a restart')
   assert.deepEqual(log, [])
 
   // #11 still takes votes.
@@ -890,7 +903,7 @@ test('a place the chat already has is not stored twice: a second Google ID for i
   // The card that asked for details is the place card of the surviving candidate now; the old place card shows the same votes.
   assert.equal(title(needs), 'Taipei 101')
   assert.ok(buttonOf(needs, /heart/).custom_id.endsWith(kept.id))
-  assert.equal(buttonOf(card, /heart/).label, '1')
+  assert.equal(buttonOf(card, /heart/).label, 'Must go 1')
 })
 
 test('asking for a removed place again puts it back and shows its card, while chat that only mentions it leaves it removed', async t => {
@@ -1108,12 +1121,13 @@ test('a change asked by mention while a draft is pending revises that draft, so 
   const plans = trip.db.prepare("SELECT kind FROM job_queue WHERE kind LIKE 'plan%' ORDER BY created_at").all().map(row => row.kind)
   assert.deepEqual(plans, ['plan.draft', 'plan.revise'])
   // The first proposal card says it was replaced and has no live buttons; so does the first #19.
-  assert.match(first.body.embeds[0].description, /Out of date/)
-  assert.deepEqual(rows(first).map(item => item.label), ['Open in app'])
+  assert.match(first.body.embeds[0].description, /^\*\*Replaced by a newer proposal\.\*\*/)
+  assert.deepEqual(rows(first).map(item => item.label), ['Jump to the newer proposal', 'Open newer proposal'])
   assert.equal(title(firstDraft), 'Draft replaced')
   assert.ok(!rows(firstDraft).some(item => item.label === 'Edit'))
   const live = trip.current().fake.posted().filter(message => /^Change proposal/.test(title(message) ?? '') && rows(message).some(item => item.label === 'Apply'))
   assert.equal(live.length, 1)
+  assert.equal(buttonOf(first, 'Jump to the newer proposal').url, `https://discord.com/channels/${guildId}/${channelId}/${live[0].id}`)
 
   // Applying the live proposal closes its #19 card as well.
   const secondDraft = trip.current().fake.posted().filter(message => title(message) === 'Draft itinerary').at(-1)!
@@ -1121,4 +1135,565 @@ test('a change asked by mention while a draft is pending revises that draft, so 
   await bot.press(alex, live[0], 'Apply')
   assert.equal(title(secondDraft), '✓ Draft applied · Itinerary v1')
   assert.deepEqual(rows(secondDraft).map(item => item.label), ['View proposal', 'Open in app'])
+})
+
+test('a plan asked by mention keeps the member\'s own words as the request source and sends them to the planner next to the restatement', async t => {
+  const words = 'Day 3 可以晚一點出發嗎？10:30 再走，然後故宮不要去了'
+  const restated = 'Start the day with the National Palace Museum (2026-11-21) at 10:30 and skip the museum'
+  const trip = await startTrip(t, script({ interpret: request => request.includes('Day 3') ? { action: 'plan', instruction: restated } : undefined }))
+  const { bot, http } = trip
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  const said = await bot.say(alex, `<@${botId}> ${words}`)
+  await bot.settle()
+  const view = await http()
+  assert.equal(view.memory.sources.find(source => source.id === said)?.text, words, 'the source is what the member wrote')
+  assert.ok(!view.memory.sources.some(source => source.text === restated), 'the restatement alone is not stored as a source')
+  const request = JSON.parse(String(trip.db.prepare("SELECT payload FROM job_queue WHERE kind LIKE 'plan%' ORDER BY created_at").all()[0].payload)).request
+  assert.equal(request.instruction, `${restated}\nMember's words: "${words}"`)
+})
+
+// ---------------------------------------------------------------- the one-time welcome
+
+test('the welcome is posted once when the trip is linked, not on restarts, reconnects or a retried creation, and says what the bot does not read', async t => {
+  const trip = await startTrip(t)
+  const { discord } = trip
+  await trip.current().connection.idle()
+  const welcome = welcomesIn(discord)
+  assert.equal(welcome.length, 1)
+  assert.equal(welcome[0].body.embeds[0].description, welcomeText('Taipei Fall Trip'))
+  assert.match(welcome[0].body.embeds[0].description, /don.t read this channel until someone mentions/)
+  assert.deepEqual(welcome[0].body.components, [])
+  // Nothing about the trip was read: the welcome is the only message.
+  assert.equal(discord.order.length, 1)
+  assert.equal(Number(trip.db.prepare('SELECT count(*) AS n FROM discord_welcomes WHERE posted = 1').get()!.n), 1)
+
+  // The same creation sent again (a retry) answers with the same trip and posts nothing.
+  const sessions = await signIn(trip.current().server, 'code-111')
+  const again = await trip.current().server.app.inject({
+    method: 'POST', url: '/api/v1/trips', headers: { ...bearer(sessions), 'idempotency-key': 'create' },
+    payload: { name: 'Taipei Fall Trip', channelId, timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-22' },
+  })
+  assert.equal(again.statusCode, 201, again.body)
+  await trip.current().connection.idle()
+  assert.equal(welcomesIn(discord).length, 1)
+
+  // A gateway reconnect (ready, resume) and two restarts do not repeat it.
+  trip.current().fake.emitter.emit('shardReady')
+  trip.current().fake.emitter.emit('shardResume')
+  await trip.current().connection.idle()
+  await trip.restart()
+  await trip.restart()
+  await trip.current().connection.idle()
+  assert.equal(welcomesIn(discord).length, 1)
+  assert.deepEqual(log, [])
+})
+
+test('a welcome that cannot be posted does not break the trip creation, and is posted once at the next start', async t => {
+  log.length = 0
+  const db = testDatabase()
+  const readable: Readable = { [channelId]: [mia] }
+  const outside = world()
+  const discord = newChannel()
+  discord.sendFails = true
+  let current = await boot(db, readable, outside, discord)
+  t.after(async () => { await stop(current).catch(() => undefined); db.close() })
+  const session = await signIn(current.server, 'code-111')
+  const made = await current.server.app.inject({
+    method: 'POST', url: '/api/v1/trips', headers: { ...bearer(session), 'idempotency-key': 'create' },
+    payload: { name: 'Taipei Fall Trip', channelId, timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-22' },
+  })
+  assert.equal(made.statusCode, 201, made.body)
+  await current.connection.idle()
+  assert.equal(welcomesIn(discord).length, 0)
+  assert.ok(log.some(entry => /could not post its welcome/.test(String((entry as unknown[])[0]))), 'the failure is logged')
+  assert.equal(Number(db.prepare('SELECT count(*) AS n FROM discord_welcomes').get()!.n), 0, 'the claim was given back')
+  assert.equal(made.json<{ name: string }>().name, 'Taipei Fall Trip')
+
+  // Discord works again: the next start posts it, and the one after that does not.
+  discord.sendFails = false
+  await stop(current)
+  current = await boot(db, readable, outside, discord)
+  assert.equal(welcomesIn(discord).length, 1)
+  await stop(current)
+  current = await boot(db, readable, outside, discord)
+  assert.equal(welcomesIn(discord).length, 1)
+  log.length = 0
+})
+
+test('a trip created while the bot was away is welcomed when it connects', async t => {
+  log.length = 0
+  const db = testDatabase()
+  const readable: Readable = { [channelId]: [mia] }
+  const outside = world()
+  const discord = newChannel()
+  let current: Boot | undefined
+  t.after(async () => { await stop(current!).catch(() => undefined); db.close() })
+  // The trip is linked in the database while no bot is connected (here, straight through the lifecycle, as a server without the bot does).
+  const server = buildServer(db, { config: testConfig(), fetch: fakeDiscord(), channelAccess: fakeChannels(readable) })
+  const session = await signIn(server, 'code-111')
+  const made = await server.app.inject({
+    method: 'POST', url: '/api/v1/trips', headers: { ...bearer(session), 'idempotency-key': 'create' },
+    payload: { name: 'Offline Trip', channelId, timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-22' },
+  })
+  assert.equal(made.statusCode, 201, made.body)
+  await server.app.close()
+  assert.equal(welcomesIn(discord).length, 0)
+  current = await boot(db, readable, outside, discord)
+  assert.deepEqual(welcomesIn(discord).map(item => item.body.embeds[0].description), [welcomeText('Offline Trip')])
+})
+
+// ---------------------------------------------------------------- versions applied and confirmed in the app
+
+// A draft made from the app (no Discord card for it): Tamsui is collected, then a plan job runs. Returns the pending proposal's ID.
+async function appDraft(trip: Awaited<ReturnType<typeof startTrip>>): Promise<string> {
+  const { bot, command, http } = trip
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'collect')).statusCode, 200)
+  await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  const planned = await command({ kind: 'plan', base: { planVersion: 0, memoryRevision: (await http()).memory.revision }, request: { kind: 'draft' } }, 'draft')
+  assert.equal(planned.statusCode, 202, planned.body)
+  await bot.settle()
+  const pending = (await http()).pending.filter(proposal => proposal.status === 'pending')
+  assert.equal(pending.length, 1)
+  return pending[0].id
+}
+
+const versionCardsIn = (run: Boot) => run.fake.posted().filter(message => /^Itinerary v\d+$/.test(title(message) ?? ''))
+const nameOf = (view: TripView, id: string) => view.members.find(member => member.id === id)!.name
+
+test('a proposal applied in the app posts one version card; app confirmations edit it in place until everyone has confirmed', async t => {
+  const trip = await startTrip(t)
+  const { bot, command, http, discord } = trip
+  const proposalId = await appDraft(trip)
+  assert.deepEqual(trip.current().fake.posted().filter(message => /^Change proposal/.test(title(message) ?? '')), [], 'the app draft has no Discord card')
+  const before = discord.order.length
+
+  const applied = await command({ kind: 'decide', proposalId, action: 'apply' }, 'apply', mia)
+  assert.equal(applied.statusCode, 200, applied.body)
+  await trip.current().connection.idle()
+  assert.equal(discord.order.length, before + 1, 'exactly one message')
+  let view = await http()
+  const names = (ids: string[]) => ids.map(id => nameOf(view, id))
+  const card = versionCardsIn(trip.current())[0]
+  assert.equal(title(card), 'Itinerary v1')
+  const description = () => card.body.embeds[0].description as string
+  assert.equal(description().split('\n')[0],
+    `**${nameOf(view, mia)} applied version 1** · 0 of 3 confirmed — waiting for ${names([mia, alex, ben]).join(', ')}`)
+  assert.match(description(), /Tamsui Old Street/)
+  assert.deepEqual(rows(card).map(item => item.label), ['Confirm', 'Unconfirm', 'Save & finish', 'Open in app'])
+  assert.equal(buttonOf(card, 'Open in app').url, `https://waymark.example.test/trips/${trip.tripId}`)
+  assert.equal(buttonOf(card, 'Open in app').style, 5)
+
+  // Confirmations in the app edit that card: no new message, the count and the missing names follow.
+  await command({ kind: 'confirm', planVersion: 1 }, 'c-mia', mia)
+  await trip.current().connection.idle()
+  view = await http()
+  assert.equal(description().split('\n')[0], `**${nameOf(view, mia)} applied version 1** · 1 of 3 confirmed — waiting for ${names([alex, ben]).join(', ')}`)
+  await command({ kind: 'confirm', planVersion: 1 }, 'c-alex', alex)
+  await trip.current().connection.idle()
+  assert.match(description(), /2 of 3 confirmed — waiting for \S+$/m)
+  await command({ kind: 'unconfirm', planVersion: 1 }, 'u-alex', alex)
+  await trip.current().connection.idle()
+  assert.match(description(), /1 of 3 confirmed — waiting for/)
+  await command({ kind: 'confirm', planVersion: 1 }, 'c-alex2', alex)
+  // A retried command (same key) shows the same card and posts nothing.
+  await command({ kind: 'confirm', planVersion: 1 }, 'c-alex2', alex)
+  await command({ kind: 'confirm', planVersion: 1 }, 'c-ben', ben)
+  await trip.current().connection.idle()
+  assert.equal(description().split('\n')[0], `**${nameOf(view, mia)} applied version 1** · everyone has confirmed ✓ (3 of 3)`)
+  assert.doesNotMatch(description(), /waiting for/)
+  assert.equal(discord.order.length, before + 1, 'never a new message per confirmation')
+  assert.equal(versionCardsIn(trip.current()).length, 1)
+
+  // The card's own buttons keep working, and keep the "applied by" line when redrawn.
+  await bot.press(ben, card, 'Unconfirm')
+  assert.match(description().split('\n')[0], /^\*\*.* applied version 1\*\* · 2 of 3 confirmed — waiting for /)
+  assert.equal(discord.order.length, before + 1)
+
+  // Restarts and reconnects do not post it again, and the card is still the one that is edited.
+  await trip.restart()
+  trip.current().fake.emitter.emit('shardReady')
+  await trip.current().connection.idle()
+  assert.equal(discord.order.length, before + 1)
+  const again = await command({ kind: 'confirm', planVersion: 1 }, 'c-ben2', ben)
+  assert.equal(again.statusCode, 200)
+  await trip.current().connection.idle()
+  assert.equal(discord.order.length, before + 1)
+  assert.match(discord.messages.get(card.id)!.body.embeds[0].description, /everyone has confirmed/)
+  // A retried apply (same key) after the restart posts nothing either.
+  await command({ kind: 'decide', proposalId, action: 'apply' }, 'apply', mia)
+  await trip.current().connection.idle()
+  assert.equal(discord.order.length, before + 1)
+  assert.deepEqual(log, [])
+})
+
+test('a version applied in the app after the draft was posted in Discord redraws that #20 instead of posting a card, and the first confirmation shows #21 once', async t => {
+  const trip = await startTrip(t)
+  const { bot, command, http, discord } = trip
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
+  await bot.settle()
+  const proposalCard = bot.latest(/^Change proposal/)
+  const draft = bot.latest('Draft itinerary')
+  const proposalId = (await http()).pending[0].id
+  const before = discord.order.length
+
+  assert.equal((await command({ kind: 'decide', proposalId, action: 'apply' }, 'apply', alex)).statusCode, 200)
+  await trip.current().connection.idle()
+  assert.equal(discord.order.length, before, 'nothing is posted twice')
+  assert.match(title(proposalCard)!, /^✓ Applied · Itinerary v1/)
+  assert.ok(rows(proposalCard).some(item => item.label === 'Confirm version'))
+  assert.equal(title(draft), '✓ Draft applied · Itinerary v1', 'the #19 closes as it does for a button')
+  assert.deepEqual(versionCardsIn(trip.current()), [])
+
+  // The first confirmation, made in the app, shows the version card below #20, as Confirm version does.
+  await command({ kind: 'confirm', planVersion: 1 }, 'c-mia', mia)
+  await trip.current().connection.idle()
+  assert.equal(discord.order.length, before + 1)
+  const versionCard = versionCardsIn(trip.current())[0]
+  assert.match(versionCard.body.embeds[0].description, /`1 \/ 3`/)
+  await command({ kind: 'confirm', planVersion: 1 }, 'c-ben', ben)
+  await trip.current().connection.idle()
+  assert.equal(discord.order.length, before + 1)
+  assert.match(versionCard.body.embeds[0].description, /`2 \/ 3`/)
+  // Confirm version on #20 now redraws that same #21.
+  await bot.press(alex, proposalCard, 'Confirm version')
+  assert.equal(discord.order.length, before + 1)
+  assert.match(versionCard.body.embeds[0].description, /`3 \/ 3`/)
+  assert.deepEqual(log, [])
+})
+
+test('a proposal applied with the Discord button posts nothing extra: the buttons redraw the #20 and #21 as before', async t => {
+  const trip = await startTrip(t)
+  const { bot, command, http, discord } = trip
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
+  await bot.settle()
+  const proposalCard = bot.latest(/^Change proposal/)
+  const before = discord.order.length
+  const edits: string[] = []
+  const channel = await (trip.current().fake.client.channels.fetch(channelId) as Promise<any>)
+  const edit = channel.messages.edit.bind(channel.messages)
+  channel.messages.edit = async (id: string, body: any) => { edits.push(id); return edit(id, body) }
+
+  await bot.press(alex, proposalCard, 'Apply')
+  assert.equal((await http()).accepted?.version, 1)
+  assert.equal(discord.order.length, before)
+  assert.match(title(proposalCard)!, /^✓ Applied/)
+  assert.equal(edits.filter(id => id === proposalCard.id).length, 1, 'the #20 is drawn once, by its button handler, not again by the app hook')
+  // Confirm and Confirm version from Discord: exactly one #21, edited afterwards.
+  await bot.press(alex, proposalCard, 'Confirm version')
+  assert.equal(discord.order.length, before + 1)
+  await bot.press(mia, versionCardsIn(trip.current())[0], 'Confirm')
+  assert.equal(discord.order.length, before + 1)
+  assert.match(versionCardsIn(trip.current())[0].body.embeds[0].description, /`2 \/ 3`/)
+  assert.doesNotMatch(versionCardsIn(trip.current())[0].body.embeds[0].description, /applied version/)
+  assert.deepEqual(log, [])
+})
+
+test('a version card that cannot be posted never fails the app command, is logged, and is posted once when Discord works again', async t => {
+  const trip = await startTrip(t)
+  const { command, http, discord } = trip
+  const proposalId = await appDraft(trip)
+  const before = discord.order.length
+  discord.sendFails = true
+  const applied = await command({ kind: 'decide', proposalId, action: 'apply' }, 'apply', mia)
+  assert.equal(applied.statusCode, 200, applied.body)
+  await trip.current().connection.idle()
+  assert.equal((await http()).accepted?.version, 1)
+  assert.equal(discord.order.length, before)
+  assert.ok(log.some(entry => /could not show the decide/.test(String((entry as unknown[])[0]))), 'the failure is logged')
+  const claim = trip.db.prepare('SELECT posted FROM discord_version_posts').all()
+  assert.deepEqual(claim.map(row => row.posted), [0], 'the claim was given back, not marked posted')
+  // A confirmation while Discord is still failing does not fail either.
+  assert.equal((await command({ kind: 'confirm', planVersion: 1 }, 'c-mia', mia)).statusCode, 200)
+  await trip.current().connection.idle()
+
+  discord.sendFails = false
+  await trip.restart()
+  assert.equal(versionCardsIn(trip.current()).length, 1, 'posted at the next start')
+  assert.match(versionCardsIn(trip.current())[0].body.embeds[0].description, /applied version 1\*\* · 1 of 3 confirmed/)
+  assert.deepEqual(trip.db.prepare('SELECT posted FROM discord_version_posts').all().map(row => row.posted), [1])
+  await trip.restart()
+  assert.equal(versionCardsIn(trip.current()).length, 1)
+  assert.equal(discord.order.length, before + 1)
+  log.length = 0
+})
+
+// ---------------------------------------------------------------- closing old cards, stale proposals, restore, warnings
+
+// A manual proposal made in the app on the current version: the second day (or any day) starts at another time.
+async function appManualProposal(trip: Awaited<ReturnType<typeof startTrip>>, key: string, date: string, departAt: string): Promise<string> {
+  const view = await trip.http()
+  const made = await trip.command({
+    kind: 'plan', base: { planVersion: view.accepted!.version, memoryRevision: view.memory.revision },
+    request: { kind: 'manual', changes: [{ kind: 'retime_day', date, departAt }] },
+  }, key)
+  assert.equal(made.statusCode, 202, made.body)
+  return (await trip.http()).pending.filter(proposal => proposal.status === 'pending').at(-1)!.id
+}
+
+function countEdits(run: Boot): Promise<string[]> {
+  const edits: string[] = []
+  return (run.fake.client.channels.fetch(channelId) as Promise<any>).then(channel => {
+    const edit = channel.messages.edit.bind(channel.messages)
+    channel.messages.edit = async (id: string, body: any) => { edits.push(id); return edit(id, body) }
+    return edits
+  })
+}
+
+test('when a new version is accepted, the earlier version cards close with "Replaced by version N" and no Confirm, whichever door applied it', async t => {
+  const trip = await startTrip(t)
+  const { bot, command, http, discord } = trip
+  const id1 = await appDraft(trip)
+  assert.equal((await command({ kind: 'decide', proposalId: id1, action: 'apply' }, 'a1', mia)).statusCode, 200)
+  await trip.current().connection.idle()
+  const v1 = versionCardsIn(trip.current())[0]
+  assert.deepEqual(rows(v1).map(item => item.label), ['Confirm', 'Unconfirm', 'Save & finish', 'Open in app'])
+
+  // Version 2, applied in the app.
+  const id2 = await appManualProposal(trip, 'm2', '2026-11-22', '2026-11-22T10:00:00+08:00')
+  assert.equal((await command({ kind: 'decide', proposalId: id2, action: 'apply' }, 'a2', alex)).statusCode, 200)
+  await trip.current().connection.idle()
+  assert.equal(versionCardsIn(trip.current()).length, 2)
+  const v2 = versionCardsIn(trip.current())[1]
+  assert.match(v1.body.embeds[0].description, /^\*\*Replaced by version 2\.\*\* Open the app to review it\./)
+  assert.deepEqual(rows(v1).map(item => item.label), ['Open in app'])
+  assert.deepEqual(rows(v2).map(item => item.label), ['Confirm', 'Unconfirm', 'Save & finish', 'Open in app'])
+
+  // Version 3, applied with the Discord button on a #20 card.
+  await bot.say(alex, `<@${botId}> plan move lunch to 1pm`)
+  await bot.settle()
+  const proposalCard = bot.latest(/^Change proposal/)
+  const edits = await countEdits(trip.current())
+  await bot.press(alex, proposalCard, 'Apply')
+  assert.equal((await http()).accepted?.version, 3)
+  assert.match(v2.body.embeds[0].description, /^\*\*Replaced by version 3\.\*\*/)
+  assert.deepEqual(rows(v2).map(item => item.label), ['Open in app'])
+  assert.ok(rows(proposalCard).some(item => item.label === 'Confirm version'), 'the new version keeps its Confirm')
+  assert.ok(!edits.includes(v1.id), 'a card that is already closed is not drawn again')
+
+  // Version 4 in the app: the #20 and the #21 of version 3 close.
+  await bot.press(alex, proposalCard, 'Confirm version')
+  const v3 = versionCardsIn(trip.current()).at(-1)!
+  assert.ok(rows(v3).some(item => item.label === 'Confirm'))
+  const id4 = await appManualProposal(trip, 'm4', '2026-11-22', '2026-11-22T11:00:00+08:00')
+  assert.equal((await command({ kind: 'decide', proposalId: id4, action: 'apply' }, 'a4', mia)).statusCode, 200)
+  await trip.current().connection.idle()
+  for (const old of [proposalCard, v3]) assert.deepEqual(rows(old).map(item => item.label), ['Open in app'])
+  assert.match(proposalCard.body.embeds[0].description, /^\*\*Replaced by version 4\.\*\*/)
+  assert.match(v3.body.embeds[0].description, /^\*\*Replaced by version 4\.\*\*/)
+  const live = versionCardsIn(trip.current()).at(-1)!
+  assert.match(live.body.embeds[0].description, /applied version 4/)
+  assert.ok(rows(live).some(item => item.label === 'Confirm'))
+  // Nothing closed is drawn again, not by the next command and not after a restart (the closed state is stored).
+  const sinceThen = await countEdits(trip.current())
+  await command({ kind: 'confirm', planVersion: 4 }, 'c4', ben)
+  await trip.current().connection.idle()
+  assert.deepEqual([...new Set(sinceThen)], [live.id])
+  await trip.restart()
+  const afterRestart = await countEdits(trip.current())
+  await command({ kind: 'confirm', planVersion: 4 }, 'c4b', alex)
+  await trip.current().connection.idle()
+  assert.deepEqual([...new Set(afterRestart)], [live.id])
+  assert.equal(discord.messages.get(v1.id)!.body.components.length, 1)
+  assert.deepEqual(log, [])
+})
+
+test('a pending proposal whose #20 is in Discord closes at once when the app removes a place, and a stale Apply gets an honest private answer', async t => {
+  const trip = await startTrip(t)
+  const { bot, command, http } = trip
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
+  await bot.settle()
+  const card = bot.latest(/^Change proposal/)
+  const draft = bot.latest('Draft itinerary')
+  const applyId = buttonOf(card, 'Apply').custom_id
+  assert.ok(rows(card).some(item => item.label === 'Keep original'))
+
+  const view = await http()
+  const tamsui = view.memory.candidates.find(candidate => candidate.label === 'Tamsui Old Street')!
+  const removed = await command({ kind: 'edit_memory', memoryRevision: view.memory.revision, edit: { kind: 'exclude', candidateId: tamsui.id } }, 'remove', ben)
+  assert.equal(removed.statusCode, 200, removed.body)
+  await trip.current().connection.idle()
+  assert.equal((await http()).pending.filter(proposal => proposal.status === 'pending').length, 0)
+  assert.equal((await http()).accepted, null, 'no new version exists')
+  // Closed at once: no buttons but the link, and the reason in plain words.
+  assert.equal(card.body.embeds[0].description.split('\n')[0],
+    `**Out of date:** the trip changed after this proposal (for example a place was removed). Mention <@${botId}> to ask again.`)
+  assert.deepEqual(rows(card).map(item => item.label), ['Open in app'])
+  assert.equal(card.body.embeds[0].color, 0x4e5058)
+  assert.equal(title(draft), 'Draft replaced', 'the #19 closes with it')
+  assert.ok(!rows(draft).some(item => item.label === 'Edit'))
+
+  // Pressing the Apply of the old card (still in someone's client) is answered privately, without pointing at a version that does not exist.
+  const click = interaction('button', applyId, { channelId, messageId: card.id }, alex)
+  trip.current().fake.emitter.emit('interactionCreate', click.raw)
+  await trip.current().connection.idle()
+  const answer = click.replies.at(-1)!.body.embeds[0]
+  assert.equal(answer.title, 'Out of date')
+  assert.doesNotMatch(answer.description, /Refresh this trip|new version/)
+  assert.match(answer.description, /mention Waymark to ask for a new proposal/)
+  assert.equal((await http()).accepted, null)
+  assert.deepEqual(log.filter(entry => !/could not handle interaction/.test(String((entry as unknown[])[0]))), [])
+  log.length = 0
+})
+
+test('a proposal kept in the app closes its #20 and #19 in Discord at once', async t => {
+  const trip = await startTrip(t)
+  const { bot, command, http } = trip
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
+  await bot.settle()
+  const card = bot.latest(/^Change proposal/)
+  const draft = bot.latest('Draft itinerary')
+  const proposalId = (await http()).pending[0].id
+  assert.equal((await command({ kind: 'decide', proposalId, action: 'reject' }, 'keep', ben)).statusCode, 200)
+  await trip.current().connection.idle()
+  assert.match(title(card)!, /^✕ Kept original/)
+  assert.deepEqual(rows(card).map(item => item.label), ['View proposal again'])
+  assert.equal(title(draft), '✕ Draft not used · Kept original')
+  assert.deepEqual(log, [])
+})
+
+test('"go back to the previous version" lists the earlier versions; pressing one asks for a restore proposal as the presser, with its own #20 card', async t => {
+  const trip = await startTrip(t)
+  const { bot, command, http } = trip
+  const id1 = await appDraft(trip)
+  assert.equal((await command({ kind: 'decide', proposalId: id1, action: 'apply' }, 'a1', mia)).statusCode, 200)
+  await trip.current().connection.idle()
+  const day3 = (view: TripView) => view.accepted!.itinerary.days.find(day => day.date === '2026-11-22')!.departAt
+
+  // With one version there is nothing to go back to.
+  await bot.say(ben, `<@${botId}> 我覺得舊的 Day 3 比較好，可以改回上一版嗎？`)
+  await bot.settle()
+  const none = bot.latest('No earlier version to go back to')
+  assert.deepEqual(rows(none).map(item => item.label), ['Open version history'])
+  assert.match(none.body.embeds[0].description, /^好的，這些是之前的版本，請選一個。/)
+  assert.equal(title(trip.current().fake.posted().at(-1)!), 'No earlier version to go back to')
+
+  const originalDay3 = day3(await http())
+  const id2 = await appManualProposal(trip, 'm2', '2026-11-22', '2026-11-22T10:00:00+08:00')
+  assert.equal((await command({ kind: 'decide', proposalId: id2, action: 'apply' }, 'a2', alex)).statusCode, 200)
+  await trip.current().connection.idle()
+  assert.notEqual(day3(await http()), originalDay3)
+  const jobsBefore = trip.db.prepare("SELECT COUNT(*) AS n FROM job_queue WHERE kind LIKE 'plan%'").get()!.n
+
+  await bot.say(ben, `<@${botId}> 我覺得舊的 Day 3 比較好，可以改回上一版嗎？`)
+  await bot.settle()
+  const card = bot.latest('Go back to an earlier version')
+  assert.equal(trip.db.prepare("SELECT COUNT(*) AS n FROM job_queue WHERE kind LIKE 'plan%'").get()!.n, jobsBefore, 'the planner is not asked: nothing was revised')
+  const text = card.body.embeds[0].description as string
+  assert.match(text, /^好的，這些是之前的版本，請選一個。\n\n\*\*v1\*\* · applied by /)
+  assert.doesNotMatch(text, /v2/)
+  assert.match(text, /Restores every day of the version you pick; ask Waymark for a change to one day instead\.$/)
+  assert.deepEqual(rows(card).map(item => item.label), ['Propose restoring v1', 'Open version history'])
+  assert.equal(buttonOf(card, 'Open version history').url, `https://waymark.example.test/trips/${trip.tripId}`)
+  assert.equal((await http()).pending.filter(proposal => proposal.status === 'pending').length, 0, 'nothing is proposed until a member presses a button')
+
+  await bot.press(ben, card, 'Propose restoring v1')
+  await bot.settle()
+  const pending = (await http()).pending.filter(proposal => proposal.status === 'pending')
+  assert.equal(pending.length, 1)
+  assert.equal(pending[0].differences[0], 'Restore version 1')
+  const view = await http()
+  assert.ok(view.memory.sources.some(source => source.authorId === ben && /^Manual edit: Restore version 1/.test(source.text)), 'it ran as the member who pressed')
+  const proposalCard = bot.latest(/^Change proposal/)
+  assert.match(proposalCard.body.embeds[0].description, /^↩ \*\*Restores version 1\*\*\n/)
+  assert.deepEqual(rows(proposalCard).map(item => item.label), ['Apply', 'Keep original', 'Open in app'])
+  assert.equal(trip.current().fake.posted().filter(message => /^Change proposal/.test(title(message) ?? '')).length, 1, 'one #20 card')
+
+  // Apply it: the whole of version 1 is back as version 3.
+  await bot.press(alex, proposalCard, 'Apply')
+  const restored = await http()
+  assert.equal(restored.accepted?.version, 3)
+  assert.equal(day3(restored), originalDay3)
+  assert.match(title(proposalCard)!, /^✓ Applied · Itinerary v3/)
+  assert.match(proposalCard.body.embeds[0].description, /^↩ \*\*Restores version 1\*\*/)
+  assert.deepEqual(log, [])
+})
+
+test('asking to restore while another change is pending replaces it: the old #20 says it was replaced and links to the restore proposal', async t => {
+  const trip = await startTrip(t)
+  const { bot, command, http } = trip
+  const id1 = await appDraft(trip)
+  assert.equal((await command({ kind: 'decide', proposalId: id1, action: 'apply' }, 'a1', mia)).statusCode, 200)
+  const id2 = await appManualProposal(trip, 'm2', '2026-11-22', '2026-11-22T10:00:00+08:00')
+  assert.equal((await command({ kind: 'decide', proposalId: id2, action: 'apply' }, 'a2', alex)).statusCode, 200)
+  await trip.current().connection.idle()
+  await bot.say(alex, `<@${botId}> plan move lunch to 1pm`)
+  await bot.settle()
+  const first = bot.latest(/^Change proposal/)
+  assert.ok(rows(first).some(item => item.label === 'Apply'))
+
+  await bot.say(ben, `<@${botId}> go back to the previous version`)
+  await bot.settle()
+  await bot.press(ben, bot.latest('Go back to an earlier version'), 'Propose restoring v1')
+  await bot.settle()
+  const pending = (await http()).pending.filter(proposal => proposal.status === 'pending')
+  assert.equal(pending.length, 1, 'one live proposal')
+  assert.equal(pending[0].differences[0], 'Restore version 1')
+  const second = bot.latest(/^Change proposal/)
+  assert.notEqual(second.id, first.id)
+  assert.match(first.body.embeds[0].description, /^\*\*Replaced by a newer proposal\.\*\*/)
+  assert.equal(buttonOf(first, 'Jump to the newer proposal').url, `https://discord.com/channels/${guildId}/${channelId}/${second.id}`)
+  assert.ok(!rows(first).some(item => item.label === 'Apply'))
+  assert.deepEqual(log, [])
+})
+
+test('the #20 card shows the planner notes that matter first (a must-go left out by a tie), caps them, keeps them once applied, and the app-applied version card shows them too', async t => {
+  planWarnings = [
+    { code: 'HOURS_UNKNOWN', message: 'Opening hours for Tamsui Old Street are unknown.', stopId: null },
+    { code: 'TRAVEL_TIGHT', message: 'Only 5 minutes between two stops on Day 2.', stopId: null },
+    { code: 'NOTE', message: 'Lunch is a little late.', stopId: null },
+    { code: 'VOTE_TIE', message: 'Alex\'s must-go Taipei 101 was left out: it tied with Ben\'s pick and Day 2 had room for one.', stopId: null },
+    { code: 'NOTE', message: 'Remember the ferry timetable.', stopId: null },
+    { code: 'NOTE', message: 'Bring cash for the night market.', stopId: null },
+  ]
+  t.after(() => { planWarnings = [] })
+  const trip = await startTrip(t)
+  const { bot, command, http } = trip
+  assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
+  await bot.settle()
+  const card = bot.latest(/^Change proposal/)
+  const noteLines = (message: Posted) => (message.body.embeds[0].description as string).split('\n').filter(line => line.startsWith('• ') && !/^• Day/.test(line))
+  const text = card.body.embeds[0].description as string
+  assert.match(text, /\n\*\*Notes\*\*\n• Alex's must-go Taipei 101 was left out: it tied with Ben's pick and Day 2 had room for one\.\n/)
+  assert.equal(noteLines(card).length, 3)
+  assert.doesNotMatch(text, /Opening hours for Tamsui|Only 5 minutes/)
+  assert.match(text, /\n\+\d+ more notes in the app$/)
+  assert.ok(text.length <= 4096)
+
+  await bot.press(alex, card, 'Apply')
+  assert.match(card.body.embeds[0].description, /\*\*Notes\*\*\n• Alex's must-go Taipei 101 was left out/)
+  assert.match(title(card)!, /^✓ Applied/)
+  assert.deepEqual(log, [])
+})
+
+test('the version card of a version applied in the app carries the planner notes, left-out places first', async t => {
+  planWarnings = [
+    { code: 'HOURS_UNKNOWN', message: 'Opening hours for Tamsui Old Street are unknown.', stopId: null },
+    { code: 'VOTE_TIE', message: 'Alex\'s must-go Taipei 101 was left out because of a tie.', stopId: null },
+    { code: 'NOTE', message: 'Lunch is a little late.', stopId: null },
+    { code: 'NOTE', message: 'Bring cash.', stopId: null },
+  ]
+  t.after(() => { planWarnings = [] })
+  const trip = await startTrip(t)
+  const proposalId = await appDraft(trip)
+  assert.equal((await trip.command({ kind: 'decide', proposalId, action: 'apply' }, 'a1', mia)).statusCode, 200)
+  await trip.current().connection.idle()
+  const text = versionCardsIn(trip.current())[0].body.embeds[0].description as string
+  assert.match(text, /\n\n\*\*Notes\*\*\n• Alex's must-go Taipei 101 was left out because of a tie\.\n• Lunch is a little late\.\n\+\d+ more notes in the app$/)
+  assert.deepEqual(log, [])
 })

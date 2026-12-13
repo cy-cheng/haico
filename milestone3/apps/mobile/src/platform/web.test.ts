@@ -289,7 +289,13 @@ test('a refused request shows the server\'s message with a next step; a network 
   assert.equal(invalid.message, 'There is already a plan for this afternoon.')
   assert.match(invalid.hint ?? '', /Change what you asked for/)
   assert.equal(invalid.retryable, false)
+  // A manual change with no accepted plan: plain words, no "change what you asked for".
+  const noPlan = describeFailure(refused(422, 'An accepted itinerary is needed for a manual change.'))
+  assert.deepEqual(noPlan, { message: "There's no plan yet. Ask Waymark for a first plan, then add this place to a day.", retryable: false })
   assert.equal(describeFailure(refused(503, 'The planner is unavailable.')).retryable, true)
+  // A plan job the model could not answer reaches the app as a 422 with UPSTREAM_UNAVAILABLE: worth another try, not "change what you asked".
+  const planner = describeFailure(new RequestError(422, { code: 'UPSTREAM_UNAVAILABLE', message: 'The planning model did not return a valid plan, even after one correction. Try again.' }))
+  assert.deepEqual([planner.hint, planner.retryable], ['Try again, or say it in other words.', true])
   assert.equal(describeFailure(refused(429, 'Slow down.')).retryable, true)
   assert.deepEqual(describeFailure(new Error('Could not reach the trip server.')), { message: 'Could not reach the trip server.', retryable: true })
   assert.equal(describeFailure('odd').message, 'Something went wrong. Try again.')

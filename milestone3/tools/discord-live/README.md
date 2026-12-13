@@ -81,7 +81,7 @@ Discord click or a finished job redraws it. Check outcomes with `trip`, not the 
 ### `act`: card buttons and the API commands they stand for
 
 `act` reads the message through REST, finds the button (label, emoji, `#n`, `/regex/`, or the custom ID) and runs what the bot's button handler would,
-as that persona. The place buttons carry only a count as label, so use the emoji, the reaction name (`heart`, `check`, `minus`, `cross`; also `must go`, `want to`) or `#n`.
+as that persona. The place buttons read like `Must go 2` (emoji, word, count), so use the emoji, the word (`Must go`, `Want to`, `No opinion`, `Skip`), the reaction name (`heart`, `check`, `minus`, `cross`) or `#n`.
 
 | Card and button | custom_id | API command run by `act` |
 |---|---|---|

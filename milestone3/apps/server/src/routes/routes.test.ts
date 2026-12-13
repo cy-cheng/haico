@@ -69,11 +69,47 @@ test('a mode Google cannot do comes back empty, not as an error', async () => {
   const routes = createGoogleRoutes({ fetch: never, now: routesFixtureNow })
   assert.deepEqual(await routes.options('a', 'b', departAt, ['taxi']), [])
   assert.deepEqual(await routes.options('a', 'b', departAt, []), [])
-  // TRANSIT only accepts a departure from 7 days ago to 100 days ahead.
-  assert.deepEqual(await routes.options('a', 'b', '2026-10-01T09:00:00+08:00', ['rail', 'bus']), [])
-  assert.deepEqual(await routes.options('a', 'b', '2027-06-01T09:00:00+08:00', ['rail']), [])
   const bicycling = createGoogleRoutes({ fetch: replayFetch(noRoute), now: routesFixtureNow })
   assert.deepEqual(await bicycling.options('a', 'b', departAt, ['bike']), [])
+})
+
+test('transit outside Google\'s window is asked for the same weekday and time next week and marked as an estimate', async () => {
+  // The fixture clock is Thursday 2026-11-19 12:00Z. 2027-04-17 is a Saturday 150 days ahead, 10:30 in Taipei (02:30Z).
+  const far = '2027-04-17T10:30:00+08:00'
+  const { fetch, requests } = recording(transitRoutes, walkRoute)
+  const routes = createGoogleRoutes({ fetch, now: routesFixtureNow })
+  const options = await routes.options('ChIJkf3MYFilQjQRxSE-z1AbDKQ', 'ChIJ3bYX0KipQjQR6Q_UrbthM_8', far, ['rail', 'bus', 'walk'])
+  assert.deepEqual(requests.map(request => request.body.travelMode), ['TRANSIT', 'WALK'])
+  const sent = new Date(String(requests[0].body.departureTime))
+  const clock = routesFixtureNow().getTime()
+  // 1 to 8 days from now, a Saturday at 02:30Z, whole weeks from the real departure.
+  assert.ok(sent.getTime() >= clock + 86_400_000 && sent.getTime() <= clock + 8 * 86_400_000, sent.toISOString())
+  assert.equal(sent.toISOString(), '2026-11-21T02:30:00.000Z')
+  assert.equal((Date.parse(far) - sent.getTime()) % (7 * 86_400_000), 0)
+  assert.equal(requests[1].body.departureTime, undefined)
+  const transit = options.filter(option => option.steps.some(step => step.mode === 'rail' || step.mode === 'bus'))
+  assert.ok(transit.length >= 2)
+  assert.ok(transit.every(option => option.estimated === true))
+  assert.equal(options.find(option => option.steps.every(step => step.mode === 'walk'))!.estimated, undefined)
+  assert.equal(new Set(options.map(option => option.id)).size, options.length)
+
+  // The IDs do not depend on the day the estimate is made: the proxy moves, the departure that was asked for does not.
+  const later = recording(transitRoutes, walkRoute)
+  const next = await createGoogleRoutes({ fetch: later.fetch, now: () => new Date('2026-11-22T12:00:00Z') })
+    .options('ChIJkf3MYFilQjQRxSE-z1AbDKQ', 'ChIJ3bYX0KipQjQR6Q_UrbthM_8', far, ['rail', 'bus', 'walk'])
+  assert.equal(later.requests[0].body.departureTime, '2026-11-28T02:30:00Z')
+  assert.deepEqual(next.map(option => option.id), options.map(option => option.id))
+
+  // A departure inside the window is sent as it is and is not an estimate.
+  const inside = recording(transitRoutes)
+  const exact = await createGoogleRoutes({ fetch: inside.fetch, now: routesFixtureNow }).options('a', 'b', departAt, ['rail'])
+  assert.equal(inside.requests[0].body.departureTime, '2026-11-21T06:00:00Z')
+  assert.ok(exact.every(option => option.estimated === undefined))
+  // So is a departure in the past, which is estimated from next week the same way.
+  const past = recording(transitRoutes)
+  const old = await createGoogleRoutes({ fetch: past.fetch, now: routesFixtureNow }).options('a', 'b', '2026-10-01T09:00:00+08:00', ['rail'])
+  assert.equal(past.requests[0].body.departureTime, '2026-11-26T01:00:00Z')
+  assert.ok(old.every(option => option.estimated === true))
 })
 
 test('one failing mode does not hide the others, and a total failure is an upstream error', async () => {

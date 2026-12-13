@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Id } from '@waymark/contracts'
 import { migrate, type Migration } from '../db/index.js'
 import { jobOf, type CardBinding, type CardStore } from './ports.js'
-import type { ReviewCardBinding, ReviewDialog, ReviewStore } from './review-adapter.js'
+import type { ReviewCard, ReviewDialog, ReviewStore } from './review-adapter.js'
 
 // What the bot must remember across a restart. The tables carry no foreign keys: a card outlives nothing it needs to, and a
 // binding for a trip that is gone just fails its next click with a private message.
@@ -59,6 +59,47 @@ export const discordPostedMigration: Migration = {
   sql: `ALTER TABLE discord_job_posts ADD COLUMN posted INTEGER NOT NULL DEFAULT 1;`,
 }
 
+// The one-time welcome the bot posts when a trip is linked to a channel. A row is the claim to post it; `posted` is 1 once it went out.
+// Rows from before this table existed are absent, so a trip linked earlier is welcomed once when the bot next connects.
+export const discordWelcomeMigration: Migration = {
+  id: 'discord-v3-welcome',
+  sql: `
+    CREATE TABLE discord_welcomes (
+      trip_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      posted INTEGER NOT NULL DEFAULT 0,
+      claimed_at INTEGER NOT NULL,
+      PRIMARY KEY (trip_id, channel_id)
+    ) STRICT;
+  `,
+}
+
+// Versions applied in the app. A row is the claim to post the version card for a version that had no card in the channel (`posted` is 1
+// once it went out), and keeps who applied it and which proposal it came from so a failed post can be tried again. `applied_by` on a
+// review card is that member, so a redraw keeps the "Mia applied version 2" line.
+export const discordVersionMigration: Migration = {
+  id: 'discord-v4-version-posts',
+  sql: `
+    ALTER TABLE discord_reviews ADD COLUMN applied_by TEXT;
+    CREATE TABLE discord_version_posts (
+      trip_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      proposal_id TEXT NOT NULL,
+      applied_by TEXT NOT NULL,
+      posted INTEGER NOT NULL DEFAULT 0,
+      claimed_at INTEGER NOT NULL,
+      PRIMARY KEY (trip_id, version)
+    ) STRICT;
+  `,
+}
+
+// A #20 or #21 card that reached its last state (kept, out of date, replaced, or an old version) is drawn once more without buttons and then
+// left alone. `closed` is 1 from then on, so a restart does not draw it again.
+export const discordClosedMigration: Migration = {
+  id: 'discord-v5-review-closed',
+  sql: `ALTER TABLE discord_reviews ADD COLUMN closed INTEGER NOT NULL DEFAULT 0;`,
+}
+
 const day = 24 * 60 * 60 * 1000
 // A claim that was never marked posted is taken to belong to a process that died between claiming and posting.
 export const claimTimeoutMs = 5 * 60 * 1000
@@ -81,10 +122,25 @@ export type DiscordStore = {
   releaseJob(jobId: Id): void
   // Jobs that cards from the last day are still waiting on.
   openJobs(): Id[]
+  // The welcome for a trip's channel: true for the one caller that may post it (it was never claimed, or a claim that never got marked
+  // posted is older than `claimTimeoutMs`). markWelcomed records that it went out; releaseWelcome takes the claim back after a failed post.
+  claimWelcome(tripId: Id, channelId: Id): boolean
+  markWelcomed(tripId: Id, channelId: Id): void
+  releaseWelcome(tripId: Id, channelId: Id): void
+  // Trips that have no posted welcome yet, among the given ones.
+  unwelcomed(tripIds: Id[]): Id[]
+  // The version card of an app-applied version: true for the one caller that may post it (never claimed, or a claim that was given back
+  // or never marked posted and is older than `claimTimeoutMs`). markVersionPosted records that it went out; releaseVersion gives the
+  // claim back after a failed post but keeps the row, so the next start (or the next try) can post it.
+  claimVersion(tripId: Id, version: number, proposalId: Id, appliedBy: Id): boolean
+  markVersionPosted(tripId: Id, version: number): void
+  releaseVersion(tripId: Id, version: number): void
+  // Version cards that were claimed but never posted, and whose claim can be taken over.
+  unpostedVersions(): { tripId: Id; version: number; proposalId: Id; appliedBy: Id }[]
 }
 
 export function createDiscordStore(db: DatabaseSync, now: () => number = Date.now): DiscordStore {
-  migrate(db, [discordMigration, discordPostedMigration])
+  migrate(db, [discordMigration, discordPostedMigration, discordWelcomeMigration, discordVersionMigration, discordClosedMigration])
   db.prepare('DELETE FROM discord_dialogs WHERE created_at < ?').run(now() - day)
 
   const parse = (row: Record<string, unknown> | undefined): CardBinding | null => row ? JSON.parse(String(row.binding)) as CardBinding : null
@@ -119,13 +175,17 @@ export function createDiscordStore(db: DatabaseSync, now: () => number = Date.no
 
   const reviews: ReviewStore = {
     saveCard(card) {
-      db.prepare(`INSERT OR REPLACE INTO discord_reviews (channel_id, message_id, trip_id, proposal_id, card) VALUES (?, ?, ?, ?, ?)`)
-        .run(card.channelId, card.messageId, card.tripId, card.proposalId, card.card)
+      db.prepare(`INSERT INTO discord_reviews (channel_id, message_id, trip_id, proposal_id, card, applied_by, closed) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (channel_id, message_id) DO UPDATE SET trip_id = excluded.trip_id, proposal_id = excluded.proposal_id, card = excluded.card,
+        applied_by = excluded.applied_by, closed = excluded.closed`)
+        .run(card.channelId, card.messageId, card.tripId, card.proposalId, card.card, card.appliedBy ?? null, card.closed ? 1 : 0)
     },
     cards() {
-      return db.prepare('SELECT channel_id, message_id, trip_id, proposal_id, card FROM discord_reviews ORDER BY rowid').all().map(row => ({
+      return db.prepare('SELECT channel_id, message_id, trip_id, proposal_id, card, applied_by, closed FROM discord_reviews ORDER BY rowid').all().map(row => ({
         channelId: String(row.channel_id), messageId: String(row.message_id), tripId: String(row.trip_id),
-        proposalId: String(row.proposal_id), card: row.card as Required<ReviewCardBinding>['card'],
+        proposalId: String(row.proposal_id), card: row.card as ReviewCard['card'],
+        ...(row.applied_by ? { appliedBy: String(row.applied_by) } : {}),
+        ...(row.closed ? { closed: true } : {}),
       }))
     },
     saveDialog(dialog: ReviewDialog, createdAt) {
@@ -151,6 +211,33 @@ export function createDiscordStore(db: DatabaseSync, now: () => number = Date.no
         ON CONFLICT (job_id) DO UPDATE SET posted = 1`).run(jobId, now())
     },
     releaseJob: jobId => { db.prepare('DELETE FROM discord_job_posts WHERE job_id = ?').run(jobId) },
+    claimWelcome: (tripId, channelId) => db.prepare('INSERT OR IGNORE INTO discord_welcomes (trip_id, channel_id, posted, claimed_at) VALUES (?, ?, 0, ?)')
+      .run(tripId, channelId, now()).changes > 0
+      || db.prepare('UPDATE discord_welcomes SET claimed_at = ? WHERE trip_id = ? AND channel_id = ? AND posted = 0 AND claimed_at < ?')
+        .run(now(), tripId, channelId, now() - claimTimeoutMs).changes > 0,
+    markWelcomed: (tripId, channelId) => {
+      db.prepare(`INSERT INTO discord_welcomes (trip_id, channel_id, posted, claimed_at) VALUES (?, ?, 1, ?)
+        ON CONFLICT (trip_id, channel_id) DO UPDATE SET posted = 1`).run(tripId, channelId, now())
+    },
+    releaseWelcome: (tripId, channelId) => {
+      db.prepare('DELETE FROM discord_welcomes WHERE trip_id = ? AND channel_id = ? AND posted = 0').run(tripId, channelId)
+    },
+    claimVersion: (tripId, version, proposalId, appliedBy) => db.prepare(`INSERT OR IGNORE INTO discord_version_posts
+      (trip_id, version, proposal_id, applied_by, posted, claimed_at) VALUES (?, ?, ?, ?, 0, ?)`).run(tripId, version, proposalId, appliedBy, now()).changes > 0
+      || db.prepare('UPDATE discord_version_posts SET claimed_at = ? WHERE trip_id = ? AND version = ? AND posted = 0 AND claimed_at < ?')
+        .run(now(), tripId, version, now() - claimTimeoutMs).changes > 0,
+    markVersionPosted: (tripId, version) => {
+      db.prepare('UPDATE discord_version_posts SET posted = 1 WHERE trip_id = ? AND version = ?').run(tripId, version)
+    },
+    releaseVersion: (tripId, version) => {
+      // Far in the past, so the claim can be taken again at once whatever the clock says.
+      db.prepare('UPDATE discord_version_posts SET claimed_at = ? WHERE trip_id = ? AND version = ? AND posted = 0').run(Number.MIN_SAFE_INTEGER, tripId, version)
+    },
+    unpostedVersions: () => db.prepare('SELECT trip_id, version, proposal_id, applied_by FROM discord_version_posts WHERE posted = 0 AND claimed_at < ?')
+      .all(now() - claimTimeoutMs).map(row => ({
+        tripId: String(row.trip_id), version: Number(row.version), proposalId: String(row.proposal_id), appliedBy: String(row.applied_by),
+      })),
+    unwelcomed: tripIds => tripIds.filter(tripId => !db.prepare('SELECT 1 FROM discord_welcomes WHERE trip_id = ? AND posted = 1').get(tripId)),
     openJobs: () => db.prepare('SELECT DISTINCT job_id FROM discord_cards WHERE open = 1 AND job_id IS NOT NULL AND updated_at > ?')
       .all(now() - day).map(row => String(row.job_id)),
   }

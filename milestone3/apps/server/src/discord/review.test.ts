@@ -218,7 +218,7 @@ test('cards stay within Discord embed limits, escape member text and keep quoted
   assert.ok(total <= 6000, String(total))
   assert.equal(embed.title, 'Change proposal · Day 1, Day 2 and Day 3')
   assert.match(description(long), /^`~` Day 1 · Start ~~10:00~~ → \*\*07:00\*\*\n`−` Day 1 · ~~(\\\*)+…~~ · Back to shortlist\n/)
-  assert.match(description(long), /More changes in the app\.\n\n\*\*Note\*\* (\\<)+…$/)
+  assert.match(description(long), /\+\d+ more changes in the app(, incl\. \d+ removals?)?\.\n\n\*\*Note\*\* (\\<)+…$/)
   assert.match(fields[0].value, /^(\\_)+… · See <https:\/\/example\.com\/a_b\?x=1> \\\*\\\*now\\\*\\\* (\\<)+…\n/)
   assert.match(fields[0].value, /\nmissing · not in this snapshot\nMore sources in the app\.$/)
 })
@@ -241,7 +241,7 @@ test('a proposal over two days names both and goes out of date when another vers
   assert.equal(stale.embeds[0].title, 'Change proposal · Day 1 and Day 2')
   assert.equal(stale.embeds[0].color, grey)
   assert.equal(description(stale),
-    `**Out of date.** The trip changed after this proposal. Open the app for the current version.\n\n${rows}`)
+    `**Out of date:** the trip changed after this proposal (for example a place was removed). Mention Waymark to ask again.\n\nIt proposed:\n${rows}`)
   assert.deepEqual(buttons(stale), [{ type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/taipei/proposals/${proposal.id}` }])
 })
 
@@ -512,7 +512,7 @@ test('replaying a v2 confirmation cannot add consent or buttons for a later v3',
   assert.deepEqual(refreshed.address, version.address)
   assert.deepEqual(refreshed.message.embeds, [{
     title: 'Itinerary v2', color: grey,
-    description: 'Day 3 starts 11:00 · Chiang Kai-shek Memorial Hall on shortlist\n\nItinerary v3 is now current. Open the app to review it.',
+    description: '**Replaced by version 3.** Open the app to review it.\n\nDay 3 starts 11:00 · Chiang Kai-shek Memorial Hall on shortlist',
   }])
   assert.deepEqual(labels(refreshed.message), [['Open in app', 5]])
   await assert.rejects(adapter.handle(event(alex, confirm.customId, version.address)), { code: 'STALE_BASE' })
@@ -526,7 +526,7 @@ test('replaying a v2 confirmation cannot add consent or buttons for a later v3',
   await assert.rejects(adapter.handle(event(mia, clickId(applied, 'Confirm version'))), { code: 'STALE_BASE' })
   const old = edits.at(-1)!
   assert.deepEqual(old.address, address)
-  assert.equal(description(old.message), '`~` Day 3 **11:00**\n`−` Chiang Kai-shek Memorial Hall · On shortlist\n\nItinerary v3 is now current.')
+  assert.equal(description(old.message), '**Replaced by version 3.**\n\n`~` Day 3 **11:00**\n`−` Chiang Kai-shek Memorial Hall · On shortlist')
   assert.deepEqual(labels(old.message), [['Open in app', 5]])
   assert.equal(posts.length, 1)
 })
@@ -620,4 +620,213 @@ test('the Download .ics reply tells the member to press again when the link runs
   const note = buildCalendarLinkNote(2, { url: 'https://waymark.example.test/calendar/taipei.ics?x=1', expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() })
   assert.match(note.embeds[0].description!, /^This link is only for you and works for about 15 minutes\. When it runs out, press Download \.ics again for a new link\.$/)
   assert.doesNotMatch(note.embeds[0].description!, /again for a new one/)
+})
+
+test('#21 for a version applied in the app opens with who applied it, how many confirmed and who is still missing', () => {
+  const preview = { days: [{ date: '2026-11-20', departAt: '2026-11-20T09:00:00+08:00', stops: [], legs: [], split: null }] }
+  const members = ['Mia', 'Alex', 'Ben', 'Yuki', 'Ann', 'Bo', 'Cy', 'Di'].map(name => ({ id: name.toLowerCase(), name }))
+  const view = (confirmedBy: string[]) => ({
+    trip: { id: tripId, name: 'T', channelId: 'c', timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-20' },
+    members, collection: 'active', epoch: 1, scope: null,
+    memory: { revision: 4, preferences: [], sources: [], summaries: [], candidates: [] },
+    accepted: { version: 2, itinerary: preview, confirmedBy }, pending: [],
+  }) as unknown as TripView
+  const proposal = { id: 'p', base: { planVersion: 1, memoryRevision: 4 }, status: 'accepted' as const, preview, differences: [], warnings: [], sourceIds: [] }
+  const lead = (confirmedBy: string[], by = 'Mia') => buildVersionCard(view(confirmedBy), proposal, appOrigin, { days: [] }, by).embeds[0].description!.split('\n')[0]
+  assert.equal(lead(['mia']), '**Mia applied version 2** · 1 of 8 confirmed — waiting for Alex, Ben, Yuki, Ann, Bo, Cy, 1 more')
+  assert.equal(lead(['mia', 'alex', 'ben', 'yuki', 'ann', 'bo']), '**Mia applied version 2** · 6 of 8 confirmed — waiting for Cy, Di')
+  assert.equal(lead(members.map(member => member.id)), '**Mia applied version 2** · everyone has confirmed ✓ (8 of 8)')
+  // A name cannot break out of the bold text, and the button row is the usual one.
+  assert.equal(lead([], '*x*'), '**\\*x\\* applied version 2** · 0 of 8 confirmed — waiting for Mia, Alex, Ben, Yuki, Ann, Bo, 2 more')
+  const card = buildVersionCard(view([]), proposal, appOrigin, { days: [] }, 'Mia')
+  assert.deepEqual(card.components[0].components.map(item => 'label' in item ? item.label : ''), ['Confirm', 'Unconfirm', 'Save & finish', 'Open in app'])
+  // Without the name the card is the one Confirm version posts.
+  assert.match(buildVersionCard(view([]), proposal, appOrigin, { days: [] }).embeds[0].description!, /`0 \/ 8`$/)
+})
+
+// A manual proposal on top of the current version (v2 after postVersionCard), applied over HTTP: the app's way to make v3.
+async function applyAnotherVersion(ctx: ReturnType<typeof setup>, base: number, departAt: string) {
+  const { jobId } = runManualJob(ctx.db, tripId, mia.memberId, randomUUID(), {
+    kind: 'plan', base: { planVersion: base, memoryRevision: 4 },
+    request: { kind: 'manual', changes: [{ kind: 'retime_day', date: '2026-11-22', departAt }] },
+  })
+  const job = getJob(ctx.db, memberTrip(ctx.db, tripId, mia.memberId), jobId)
+  assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal')
+  await ctx.postHttp({ kind: 'decide', proposalId: job.result.proposalId, action: 'apply' })
+  return job.result.proposalId
+}
+
+test('when a newer version is accepted, the earlier #20 and #21 are closed once with "Replaced by version N" and keep only Open in app', async t => {
+  const storeDb = testDatabase()
+  t.after(() => storeDb.close())
+  const store = createDiscordStore(storeDb).reviews
+  const ctx = setup(t, { adapter: { store } })
+  const { applied, version } = await ctx.postVersionCard(mia)
+  assert.ok(labels(applied).some(([label]) => label === 'Confirm version'))
+  await ctx.adapter.settle(alex, tripId)
+  assert.equal(ctx.edits.filter(edit => edit.address.messageId === version.address.messageId).length, 0, 'the current version stays as it is')
+
+  await applyAnotherVersion(ctx, 2, '2026-11-22T10:30:00+08:00')
+  const before = ctx.edits.length
+  await ctx.adapter.settle(alex, tripId)
+  const closed = ctx.edits.slice(before)
+  assert.equal(closed.length, 2)
+  const old21 = closed.find(edit => edit.address.messageId === version.address.messageId)!.message
+  const old20 = closed.find(edit => edit.address.messageId === ctx.address.messageId)!.message
+  assert.match(description(old21), /^\*\*Replaced by version 3\.\*\* Open the app to review it\./)
+  assert.deepEqual(labels(old21), [['Open in app', 5]])
+  assert.match(description(old20), /^\*\*Replaced by version 3\.\*\*\n\n/)
+  assert.deepEqual(labels(old20), [['Open in app', 5]])
+  assert.equal(old20.embeds[0].color, grey)
+
+  // Idempotent, also across a restart: nothing is drawn again.
+  await ctx.adapter.settle(alex, tripId)
+  const restarted = ctx.make({ store })
+  restarted.restore()
+  await restarted.settle(alex, tripId)
+  assert.equal(ctx.edits.length, before + 2)
+  assert.deepEqual(restarted.openTrips(), [])
+  // A failed edit is not marked closed, so the next call tries again.
+  const second = setup(t, { adapter: { store: createDiscordStore(testDatabase()).reviews } })
+  await second.postVersionCard(mia)
+  await applyAnotherVersion(second, 2, '2026-11-22T10:30:00+08:00')
+  second.failEdit()
+  await assert.rejects(second.adapter.settle(alex, tripId), /Simulated Discord edit failure/)
+  assert.deepEqual(second.adapter.openTrips(), [tripId])
+  await second.adapter.settle(alex, tripId)
+  assert.deepEqual(second.adapter.openTrips(), [])
+})
+
+test('a pending #20 whose proposal went stale is redrawn at once without Apply, saying why; a proposal kept in the app closes too', async t => {
+  const { adapter, address, edits, postHttp, readHttp, event, replies, db } = setup(t)
+  const pending = await adapter.refresh(alex, address)
+  const applyId = clickId(pending, 'Apply')
+  await adapter.settle(alex, tripId)
+  assert.equal(edits.length, 1, 'a pending proposal is left alone')
+
+  // A member removes a place in the app: the pending proposal is out of date and no new version exists.
+  const view = await readHttp()
+  await postHttp({ kind: 'edit_memory', memoryRevision: view.memory.revision, edit: { kind: 'exclude', candidateId: view.memory.candidates.find(item => item.state === 'resolved')!.id } })
+  const proposalNow = getProposal(db, memberTrip(db, tripId, 'mia'), 'p7')
+  assert.equal(proposalNow.status, 'stale')
+  await adapter.settle(alex, tripId)
+  const stale = edits.at(-1)!
+  assert.deepEqual(stale.address, address)
+  assert.match(description(stale.message), /^\*\*Out of date:\*\* the trip changed after this proposal \(for example a place was removed\)\. Mention Waymark to ask again\./)
+  assert.deepEqual(labels(stale.message), [['Open in app', 5]])
+  assert.equal((await readHttp()).accepted?.version, 1, 'no new version exists')
+  // The old Apply button is refused, and the card was already redrawn.
+  await assert.rejects(adapter.handle(event(alex, applyId)), { code: 'STALE_BASE' })
+  assert.equal(replies.length, 0)
+})
+
+test('a proposal kept in the app closes its #20 at once, and #19 is told through onProposalChanged', async t => {
+  const changed: string[] = []
+  const { adapter, address, edits, postHttp } = setup(t, { adapter: { onProposalChanged: async (_actor, _trip, id) => { changed.push(id) } } })
+  await adapter.refresh(alex, address)
+  await postHttp({ kind: 'decide', proposalId, action: 'reject' })
+  await adapter.settle(alex, tripId)
+  assert.equal(edits.at(-1)!.message.embeds[0].title, '✕ Kept original · still v1')
+  assert.deepEqual(labels(edits.at(-1)!.message), [['View proposal again', 5]])
+  assert.deepEqual(changed, [proposalId])
+  await adapter.settle(alex, tripId)
+  assert.deepEqual(changed, [proposalId])
+})
+
+test('a proposal replaced by a newer one says so and links to the newer card when it has one', async t => {
+  const { adapter, address, edits, db } = setup(t, { adapter: { guildOf: async () => '800000000000000001' } })
+  await adapter.refresh(alex, address)
+  // Replace p7 with a manual proposal on the same base (what Edit, or a change asked by mention, does).
+  const { jobId } = runManualJob(db, tripId, mia.memberId, randomUUID(), {
+    kind: 'plan', base: { planVersion: 1, memoryRevision: 4 }, replacesProposalId: proposalId,
+    request: { kind: 'manual', changes: [{ kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T10:30:00+08:00' }] },
+  })
+  const job = getJob(db, memberTrip(db, tripId, mia.memberId), jobId)
+  assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal')
+  await adapter.settle(alex, tripId)
+  const withoutCard = edits.at(-1)!.message
+  assert.match(description(withoutCard), /^\*\*Replaced by a newer proposal\.\*\*/)
+  assert.deepEqual(labels(withoutCard), [['Open newer proposal', 5]])
+  assert.equal((buttons(withoutCard)[0] as { url: string }).url, `${appOrigin}/trips/taipei/proposals/${job.result.proposalId}`)
+  // Once the newer proposal has its own card, a redraw links to it.
+  const newer = { channelId: address.channelId, messageId: snowflake() }
+  adapter.register({ ...newer, tripId, proposalId: job.result.proposalId })
+  await adapter.refresh(alex, address)
+  assert.deepEqual(labels(edits.at(-1)!.message), [['Jump to the newer proposal', 5], ['Open newer proposal', 5]])
+  assert.equal((buttons(edits.at(-1)!.message)[0] as { url: string }).url, `https://discord.com/channels/800000000000000001/${newer.channelId}/${newer.messageId}`)
+})
+
+test('#20 shows the first three planner warnings, the ones about votes and left-out places before the routine ones, and says how many more are in the app', async t => {
+  const { initial } = setup(t)
+  const view = structuredClone(initial)
+  const warnings = [
+    { code: 'HOURS_UNKNOWN', message: 'Opening hours are not known for Bopiliao.' },
+    { code: 'TRAVEL_TIGHT', message: 'Only 5 minutes between Day 1 stops.' },
+    { code: 'NOTE', message: 'Lunch is a little late on Day 2.' },
+    { code: 'VOTE_TIE', message: "Alex's must-go Taipei 101 was left out: it tied with Ben's pick and the day had room for one." },
+    { code: 'CONSTRAINT', message: 'Yuki cannot walk far, so Day 3 stays short.' },
+    { code: 'OTHER', message: 'Check the ferry timetable.' },
+  ]
+  const card = buildChangeProposalCard(view, { ...view.pending[0], warnings }, appOrigin)
+  const text = description(card)
+  assert.match(text, /\*\*Notes\*\*\n• Alex's must-go Taipei 101 was left out: it tied with Ben's pick and the day had room for one\.\n• Yuki cannot walk far, so Day 3 stays short\.\n• Lunch is a little late on Day 2\.\n\+3 more notes in the app$/)
+  assert.doesNotMatch(text, /Opening hours|Only 5 minutes/)
+  // One note is shown as a single line; none shows nothing.
+  assert.match(description(buildChangeProposalCard(view, { ...view.pending[0], warnings: warnings.slice(3, 4) }, appOrigin)), /\n\*\*Note\*\* Alex's must-go/)
+  assert.doesNotMatch(description(buildChangeProposalCard(view, { ...view.pending[0], warnings: [] }, appOrigin)), /Note/)
+  // Only routine warnings still show, in the planner's order.
+  assert.match(description(buildChangeProposalCard(view, { ...view.pending[0], warnings: warnings.slice(0, 2) }, appOrigin)), /• Opening hours are not known for Bopiliao\.\n• Only 5 minutes/)
+  // The applied state keeps them.
+  const applied = buildChangeProposalCard({ ...view, accepted: { ...view.accepted!, version: 2 } }, { ...view.pending[0], status: 'accepted', warnings }, appOrigin)
+  assert.match(description(applied), /\*\*Notes\*\*\n• Alex's must-go Taipei 101 was left out/)
+  // Long notes stay inside Discord's limits however many and however long.
+  const huge = Array.from({ length: 8 }, (_, index) => ({ code: 'VOTE_TIE', message: `${index}` + '<'.repeat(1000) }))
+  const long = buildChangeProposalCard(view, { ...view.pending[0], warnings: huge }, appOrigin)
+  assert.ok((long.embeds[0].description ?? '').length <= 4096)
+  assert.match(description(long), /\+5 more notes in the app$/)
+})
+
+test('a card that hides change lines says how many of the hidden ones are removals', () => {
+  const stop = (n: number, start: string) => ({ id: `s${n}`, candidateId: `c${n}`, start: `2026-11-20T${start}:00+08:00`, end: `2026-11-20T${start.replace(/^\d\d/, h => String(Number(h) + 1).padStart(2, '0'))}:00+08:00`, sourceIds: [] })
+  const hours = ['08', '09', '10', '11', '12', '13', '14', '15', '16', '17']
+  const day = (stops: ReturnType<typeof stop>[]) => ({ date: '2026-11-20', departAt: '2026-11-20T07:00:00+08:00', stops, legs: [], split: null })
+  const base = { days: [day(hours.map((hour, index) => stop(index, `${hour}:00`)))] }
+  // Eight stops move half an hour later and two are dropped: the 8 shown lines are the moves, the 2 hidden are removals.
+  const preview = { days: [day(hours.slice(0, 8).map((hour, index) => stop(index, `${hour}:30`)))] }
+  const view = {
+    trip: { id: tripId, name: 'T', channelId: 'c', timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-20' },
+    members: [{ id: 'mia', name: 'Mia' }], collection: 'active', epoch: 1, scope: null,
+    memory: { revision: 4, preferences: [], sources: [], summaries: [], candidates: [] },
+    accepted: { version: 1, itinerary: base, confirmedBy: [] }, pending: [],
+  } as unknown as TripView
+  const proposal = { id: 'p', base: { planVersion: 1, memoryRevision: 4 }, status: 'pending' as const, preview, differences: [], warnings: [], sourceIds: [] }
+  assert.match(description(buildChangeProposalCard(view, proposal, appOrigin, base)), /\n\+2 more changes in the app, incl\. 2 removals\./)
+  const one = { days: [day(hours.slice(0, 9).map((hour, index) => stop(index, `${hour}:30`)))] }
+  assert.match(description(buildChangeProposalCard(view, { ...proposal, preview: one }, appOrigin, base)), /\n\+2 more changes in the app, incl\. 1 removal\./)
+  // Nothing hidden that takes a place out: no removal count.
+  const moves = { days: [day(hours.map((hour, index) => stop(index, `${hour}:30`)))] }
+  assert.match(description(buildChangeProposalCard(view, { ...proposal, preview: moves }, appOrigin, base)), /\n\+2 more changes in the app\./)
+  // The version card's one-line summary counts them too: three lines shown, seven hidden, two of them removals.
+  const applied = { ...proposal, status: 'accepted' as const }
+  const card = buildVersionCard({ ...view, accepted: { version: 2, itinerary: preview, confirmedBy: [] } }, applied, appOrigin, base)
+  assert.match(card.embeds[0].description!.split('\n')[0], /\+7 more, incl\. 2 removals$/)
+})
+
+test('#21 shows the planner notes of the version, up to two, with the left-out places first', () => {
+  const preview = { days: [{ date: '2026-11-20', departAt: '2026-11-20T09:00:00+08:00', stops: [], legs: [], split: null }] }
+  const view = {
+    trip: { id: tripId, name: 'T', channelId: 'c', timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-20' },
+    members: [{ id: 'mia', name: 'Mia' }], collection: 'active', epoch: 1, scope: null,
+    memory: { revision: 4, preferences: [], sources: [], summaries: [], candidates: [] },
+    accepted: { version: 2, itinerary: preview, confirmedBy: [] }, pending: [],
+  } as unknown as TripView
+  const warnings = [
+    { code: 'HOURS_UNKNOWN', message: 'Opening hours are not known for Bopiliao.' },
+    { code: 'VOTE_TIE', message: "Alex's must-go Taipei 101 was left out because of a tie." },
+    { code: 'NOTE', message: 'Lunch is late.' }, { code: 'NOTE', message: 'Third.' },
+  ]
+  const proposal = { id: 'p', base: { planVersion: 1, memoryRevision: 4 }, status: 'accepted' as const, preview, differences: [], warnings, sourceIds: [] }
+  const card = buildVersionCard(view, proposal, appOrigin, { days: [] }, 'Mia')
+  assert.match(description(card), /\n\n\*\*Notes\*\*\n• Alex's must-go Taipei 101 was left out because of a tie\.\n• Lunch is late\.\n\+2 more notes in the app$/)
+  assert.equal(buildVersionCard(view, { ...proposal, warnings: [] }, appOrigin, { days: [] }).embeds[0].description!.includes('Note'), false)
 })

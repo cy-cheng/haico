@@ -1,4 +1,4 @@
-import type { AcceptedPlan, Day, Id, Itinerary, Proposal, Stop, TripView } from '@waymark/contracts'
+import type { AcceptedPlan, Day, Id, Itinerary, Proposal, Stop, TripView, Warning } from '@waymark/contracts'
 
 // Left bars of the #20 and #21 artboards: orange pending, green applied, grey closed, blurple version.
 export const colors = { pending: 0xefa12a, applied: 0x248046, closed: 0x4e5058, version: 0x5865f2 } as const
@@ -237,12 +237,19 @@ const maxRows = 8
 
 type Described = { days: string | null; proposed: string[]; applied: string[]; unchanged: string | null; summary: string }
 
-function describe(view: TripView, proposal: Proposal, base: Itinerary | null): Described {
+// ", incl. 1 removal": how many of the lines a card does not show take a place out of the plan. A place that only moves to another day is
+// not a removal.
+function removals(count: number): string {
+  return count ? `, incl. ${plural(count, 'removal')}` : ''
+}
+
+function describe(view: TripView, proposal: Proposal, base: Itinerary | null, rowLimit = maxRows): Described {
   const timezone = view.trip.timezone
   if (!base) {
     // Without the base version, fall back to the stored change list in trip time.
     const rows = proposal.differences.slice(0, 4).map(diff => `• ${plain(readableTimes(diff, timezone), 170)}`)
-    if (proposal.differences.length > rows.length) rows.push('More changes in the app.')
+    const hidden = proposal.differences.slice(rows.length)
+    if (hidden.length) rows.push(`+${hidden.length} more changes in the app${removals(hidden.filter(diff => /\bremov/i.test(diff)).length)}.`)
     const count = proposal.differences.length
     return { days: null, proposed: rows.length ? rows : ['No itinerary changes.'], applied: rows.length ? rows : ['No itinerary changes.'],
       unchanged: null, summary: count ? plural(count, 'change') : 'No itinerary changes' }
@@ -290,8 +297,12 @@ function describe(view: TripView, proposal: Proposal, base: Itinerary | null): D
     }
   }
   function rows(render: (change: Change) => string): string[] {
-    const shown = changes.slice(0, maxRows).map(render)
-    if (changes.length > shown.length) shown.push('More changes in the app.')
+    const shown = changes.slice(0, rowLimit).map(render)
+    const hidden = changes.slice(rowLimit)
+    if (hidden.length) {
+      const taken = hidden.filter(change => change.kind === 'remove' && typeof change.outcome !== 'number').length
+      shown.push(`+${hidden.length} more changes in the app${removals(taken)}.`)
+    }
     return shown.length ? shown : ['No itinerary changes.']
   }
   // A place moved to another day shows up twice (taken off one day, added to the other). The summary says it once, as the move.
@@ -299,7 +310,10 @@ function describe(view: TripView, proposal: Proposal, base: Itinerary | null): D
     ? [`${change.at.stop.candidateId}@${change.outcome}`] : []))
   const told = changes.filter(change => !(change.kind === 'add' && moved.has(`${change.at.stop.candidateId}@${change.day}`)))
   const items = told.slice(0, 3).map(summary)
-  if (told.length > items.length) items.push(`+${told.length - items.length} more`)
+  if (told.length > items.length) {
+    const taken = told.slice(3).filter(change => change.kind === 'remove' && typeof change.outcome !== 'number').length
+    items.push(`+${told.length - items.length} more${removals(taken)}`)
+  }
   return {
     days: changed.length ? dayList(changed) : null,
     proposed: rows(proposed),
@@ -316,11 +330,68 @@ export function knownBase(view: TripView, proposal: Proposal): Itinerary | null 
   return view.accepted?.version === proposal.base.planVersion ? view.accepted.itinerary : null
 }
 
+// What a planner warning is about, for choosing which few fit on a card. Warnings that tell the group something was left out, tied on
+// votes or went against a constraint come first; the routine "opening hours unknown" and "travel is tight" notes come last.
+const routineWarnings = new Set(['HOURS_UNKNOWN', 'TRAVEL_TIGHT'])
+const importantCode = /VOTE|TIE|LEFT|OMIT|DROP|SKIP|EXCLUD|UNSCHEDUL|NOT_SCHEDUL|NOT_FIT|CONSTRAINT|MUST|CONFLICT|CLOSED|REQUIRE/i
+const importantWords = /must[- ]?go|left out|leave out|leaving out|left off|did(?: not|n't) fit|could(?: not|n't) fit|no room|\btie\b|\btied\b|votes?\b|constraint|必去|沒有排|沒排|未排|排不下|平手|票數|投票|限制/i
+
+function warningRank(warning: Warning): number {
+  if (routineWarnings.has(warning.code)) return 2
+  return importantCode.test(warning.code) || importantWords.test(warning.message) ? 0 : 1
+}
+
+// The warnings a card shows, most important first (each tier keeps the planner's order).
+export function rankWarnings(warnings: readonly Warning[]): Warning[] {
+  return warnings.map((warning, index) => ({ warning, index })).sort((a, b) => warningRank(a.warning) - warningRank(b.warning) || a.index - b.index)
+    .map(item => item.warning)
+}
+
+// "**Notes**" with up to `max` bullets, each cut to `each` characters before escaping, and "+N more notes in the app" when some are left out.
+function noteLines(warnings: readonly Warning[], max: number, each: number): string[] {
+  const ranked = rankWarnings(warnings.filter(warning => warning.message.trim()))
+  const shown = ranked.slice(0, max)
+  if (!shown.length) return []
+  const out = ranked.length === 1 ? [`**Note** ${plain(shown[0].message, each)}`]
+    : ['**Notes**', ...shown.map(warning => `• ${plain(warning.message, each)}`)]
+  if (ranked.length > shown.length) out.push(`+${ranked.length - shown.length} more ${ranked.length - shown.length === 1 ? 'note' : 'notes'} in the app`)
+  return out
+}
+
+// Discord's limit for an embed description is 4096. The usual card is far below it; a card with long names and long notes is shortened
+// step by step (fewer change lines, shorter notes) until it fits.
+const descriptionBudget = 3900
+function fitted(make: (rowLimit: number, each: number) => string): string {
+  for (const [rowLimit, each] of [[maxRows, 180], [5, 120], [3, 80], [2, 50]] as const) {
+    const text = make(rowLimit, each)
+    if (text.length <= descriptionBudget) return text
+  }
+  return clip(make(1, 40), descriptionBudget)
+}
+
+// "Restore version 3" is the first line of a proposal made by the app's Restore this version.
+function restoredVersion(proposal: Proposal): number | null {
+  const match = /^Restore version (\d+)$/.exec(proposal.differences[0] ?? '')
+  return match ? Number(match[1]) : null
+}
+
+// Whether a review card has reached a state that nothing will change any more: a proposal that was kept, went out of date or was replaced, an
+// applied version once another version is the current one, a version card of a version that is no longer current. Such a card is drawn once
+// more without buttons and the adapter stops watching it.
+export function isClosedReview(card: 'proposal' | 'version', proposal: Proposal, view: TripView): boolean {
+  if (proposal.status === 'stale' || proposal.status === 'rejected') return true
+  if (proposal.status === 'pending') return false
+  return (view.accepted?.version ?? 0) !== proposal.base.planVersion + 1 && (card === 'version' || (view.accepted?.version ?? 0) > proposal.base.planVersion + 1)
+}
+
+// What #20 needs to know to close itself when it went out of date. `botId` turns "Waymark" into a mention chip in the text. `newer` is the
+// proposal that replaced this one (with the link to its Discord card when it has one).
+export type ClosingContext = { botId?: string; newer?: { proposalId: Id; jumpUrl?: string | null } | null }
+
 // #20. `base` is the accepted itinerary at `proposal.base.planVersion`, or null to list stored differences.
 export function buildChangeProposalCard(view: TripView, proposal: Proposal, appOrigin: string,
-  base: Itinerary | null = knownBase(view, proposal)): ReviewMessage {
+  base: Itinerary | null = knownBase(view, proposal), closing: ClosingContext = {}): ReviewMessage {
   const tripId = view.trip.id
-  const text = describe(view, proposal, base)
   const created = proposal.base.planVersion + 1
   const current = view.accepted?.version ?? 0
   const details = {
@@ -328,24 +399,29 @@ export function buildChangeProposalCard(view: TripView, proposal: Proposal, appO
     footer: { text: `Based on v${proposal.base.planVersion} · memory revision ${proposal.base.memoryRevision}`
       + (view.trip.applyPolicy === 'organizer' && proposal.status === 'pending' ? ' · Only the organizer can apply' : '') },
   }
+  const text = describe(view, proposal, base)
   const title = `Change proposal${text.days ? ` · ${text.days}` : ''}`
   const proposalLink = (label: string) => appButton(appOrigin, label, tripId, { proposalId: proposal.id })
+  const restored = restoredVersion(proposal)
+  const restore = restored === null ? null : `↩ **Restores version ${restored}**`
   switch (proposal.status) {
-    case 'pending': {
-      const warning = proposal.warnings[0]
-      return message({ title, color: colors.pending, ...details, description: lines([
-        ...text.proposed, '', text.unchanged, warning && `**Note** ${plain(warning.message, 180)}`,
-      ]) }, [
+    case 'pending':
+      return message({ title, color: colors.pending, ...details, description: fitted((rowLimit, each) => {
+        const shown = describe(view, proposal, base, rowLimit)
+        return lines([restore, ...shown.proposed, '', shown.unchanged, ...noteLines(proposal.warnings, 3, each)])
+      }) }, [
         commandButton(tripId, 'apply', proposal.id, 'Apply', 3),
         commandButton(tripId, 'reject', proposal.id, 'Keep original', 2),
         proposalLink('Open in app'),
       ])
-    }
     case 'accepted': {
       const isCurrent = current === created
-      return message({ title: `✓ Applied · Itinerary v${created}`, color: colors.applied, ...details, description: lines([
-        ...text.applied, ...(isCurrent ? [] : ['', `Itinerary v${current} is now current.`]),
-      ]) }, [
+      return message({ title: `✓ Applied · Itinerary v${created}`, color: isCurrent ? colors.applied : colors.closed, ...details,
+        description: fitted((rowLimit, each) => {
+          const shown = describe(view, proposal, base, rowLimit)
+          return lines(isCurrent ? [restore, ...shown.applied, '', ...noteLines(proposal.warnings, 3, each)]
+            : [`**Replaced by version ${current}.**`, '', restore, ...shown.applied])
+        }) }, [
         ...(isCurrent ? [commandButton(tripId, 'version', created, 'Confirm version', 1)] : []),
         appButton(appOrigin, 'Open in app', tripId),
       ])
@@ -357,10 +433,18 @@ export function buildChangeProposalCard(view: TripView, proposal: Proposal, appO
         ...(kept ? {} : { description: `Itinerary v${current} is now current.` }),
       }, [proposalLink('View proposal again')])
     }
-    case 'stale':
-      return message({ title, color: colors.closed, ...details, description: lines([
-        '**Out of date.** The trip changed after this proposal. Open the app for the current version.', '', ...text.proposed,
-      ]) }, [proposalLink('Open in app')])
+    case 'stale': {
+      const bot = closing.botId && /^\d{1,25}$/.test(closing.botId) ? `<@${closing.botId}>` : 'Waymark'
+      const newer = closing.newer
+      const reason = newer
+        ? '**Replaced by a newer proposal.** Apply or keep the newer one instead.'
+        : `**Out of date:** the trip changed after this proposal (for example a place was removed). Mention ${bot} to ask again.`
+      const jump = newer?.jumpUrl ? [{ type: 2 as const, style: 5 as const, label: 'Jump to the newer proposal', url: newer.jumpUrl }] : []
+      const open = newer ? appButton(appOrigin, 'Open newer proposal', tripId, { proposalId: newer.proposalId }) : proposalLink('Open in app')
+      return message({ title, color: colors.closed, ...details, description: fitted((rowLimit, _each) => lines([
+        reason, '', 'It proposed:', ...describe(view, proposal, base, Math.min(rowLimit, 4)).proposed,
+      ])) }, [...jump, open])
+    }
   }
 }
 
@@ -372,14 +456,26 @@ function confirmations(view: TripView, plan: AcceptedPlan) {
   return { list: shown.join(' '), count: `\`${members.length} / ${view.members.length}\``, names: members.map(member => plain(member.name, 40)) }
 }
 
+// "1 of 4 confirmed — waiting for Alex, Ben, Yuki", or that everyone has confirmed.
+function progress(view: TripView, plan: AcceptedPlan): string {
+  const confirmed = new Set(plan.confirmedBy)
+  const missing = view.members.filter(member => !confirmed.has(member.id))
+  const done = view.members.length - missing.length
+  if (!missing.length) return `everyone has confirmed ✓ (${done} of ${view.members.length})`
+  const names = missing.slice(0, 6).map(member => plain(member.name, 40))
+  if (missing.length > names.length) names.push(`${missing.length - names.length} more`)
+  return `${done} of ${view.members.length} confirmed — waiting for ${names.join(', ')}`
+}
+
 function acceptedVersion(proposal: Proposal): number {
   if (proposal.status !== 'accepted') throw new Error('The proposal has not been accepted.')
   return proposal.base.planVersion + 1
 }
 
-// #21, posted below #20 by Confirm version. It follows the accepted version the proposal created.
+// #21, posted below #20 by Confirm version. It follows the accepted version the proposal created. `appliedBy` is the name of the member
+// who applied it in the app, for the card the bot posts then: it opens with who applied it, how many have confirmed and who is missing.
 export function buildVersionCard(view: TripView, proposal: Proposal, appOrigin: string,
-  base: Itinerary | null = knownBase(view, proposal)): ReviewMessage {
+  base: Itinerary | null = knownBase(view, proposal), appliedBy?: string): ReviewMessage {
   const tripId = view.trip.id
   const version = acceptedVersion(proposal)
   const summary = describe(view, proposal, base).summary
@@ -387,7 +483,7 @@ export function buildVersionCard(view: TripView, proposal: Proposal, appOrigin: 
   const accepted = view.accepted
   if (accepted?.version !== version) {
     return message({ title: `Itinerary v${version}`, color: colors.closed, description: lines([
-      summary, '', `Itinerary v${accepted?.version ?? 0} is now current. Open the app to review it.`,
+      `**Replaced by version ${accepted?.version ?? 0}.** Open the app to review it.`, '', summary,
     ]) }, [open])
   }
   const { list, count } = confirmations(view, accepted)
@@ -401,7 +497,11 @@ export function buildVersionCard(view: TripView, proposal: Proposal, appOrigin: 
       `Itinerary v${version} · ${count} confirmed`, '', list,
     ]) }, [open, commandButton(tripId, 'download', version, 'Download .ics', 2)])
   }
-  return message({ title: `Itinerary v${version}`, color: colors.version, description: lines([summary, '', list, count]) },
+  // What the group should know before confirming: the planner's notes, the ones about votes and left-out places first.
+  const notes = lines(noteLines(proposal.warnings, 2, 140))
+  const description = appliedBy === undefined ? lines([summary, '', list, count, ...(notes ? ['', notes] : [])])
+    : lines([`**${plain(appliedBy, 40)} applied version ${version}** · ${progress(view, accepted)}`, summary, '', list, ...(notes ? ['', notes] : [])])
+  return message({ title: `Itinerary v${version}`, color: colors.version, description },
     [...confirm, commandButton(tripId, 'finish', version, 'Save & finish', 2), open])
 }
 

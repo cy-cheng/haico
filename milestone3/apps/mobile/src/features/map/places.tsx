@@ -21,6 +21,7 @@ import { AddPlaceSheet } from './AddPlaceSheet'
 import { ExcludedList } from './ExcludedList'
 import { emptyPlaces, excludedPlaces, removePrompt } from './excluded'
 import { correctionLines } from './corrections'
+import { firstPlanLabel, noPlanYet, scheduleControls } from './schedule'
 
 const popoverShadow = shadow(8, 22, 0.18)
 const sheetShadow = shadow(-8, 24, 0.14)
@@ -455,7 +456,7 @@ const shortDate = (iso: string, timeZone: string) => new Intl.DateTimeFormat('en
  * page and Remove sits at the bottom.
  */
 export function PlaceScreen({
-  view, candidate, actor, busy, onEdit, onPlan, onSearch, onExternal, resolveAvailable = true, onCollapse, onClose, onRemove, onOpenDay,
+  view, candidate, actor, busy, onEdit, onPlan, onSearch, onExternal, resolveAvailable = true, onCollapse, onClose, onRemove, onOpenDay, onFirstPlan,
 }: {
   resolveAvailable?: boolean; view: TripView; candidate: Candidate; actor: string; busy: boolean; onEdit(edit: MemoryEdit): void;
   onPlan(slot: { date: string; start: string; end: string }): void; onSearch(query: string): Promise<Place[]>; onExternal(url: string): void;
@@ -463,6 +464,7 @@ export function PlaceScreen({
   /** Sheet mode: close the sheet and clear the selection. */ onClose?(): void
   /** Remove (exclude) a resolved place from the trip. Omit when the server cannot do it. */ onRemove?(): void
   /** Show a scheduled day in Trip. */ onOpenDay?(date: string): void
+  /** Start the request for the trip's first plan (the same action as the AI Chat "Plan our 3 days" button). Omit when the server has no planner. */ onFirstPlan?(): void
 }) {
   const wide = useWide()
   const confirm = useConfirm()
@@ -650,7 +652,12 @@ export function PlaceScreen({
         <Copy size={13.5} color={p.soft} style={common.grow}>{entry.text}</Copy>
       </View>)}
     </>
-  const scheduleBlock = (candidate.state === 'resolved' || visits.length > 0) && <View style={{ gap: 8 }}>
+  const controls = scheduleControls(view, candidate, visits.length > 0, !!onFirstPlan)
+  const noPlanBlock = controls.kind === 'no-plan' && <View style={{ gap: 8 }}>
+      <Copy muted size={13.5}>{noPlanYet}</Copy>
+      {!!onFirstPlan && <Button kind="primary" icon="spark" label={firstPlanLabel} disabled={busy} onPress={onFirstPlan} />}
+    </View>
+  const scheduleBlock = controls.kind === 'no-plan' ? noPlanBlock : controls.kind === 'days' && <View style={{ gap: 8 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {days.map((value, index) => {
           const scheduled = booked.has(value)

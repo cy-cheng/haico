@@ -100,7 +100,7 @@ export function applyAdmin(db: DatabaseSync, view: TripView, memberId: string, c
 // database (the Discord bookkeeping is created only when the bot connects) are skipped.
 const tripTables = [
   'review_jobs', 'job_queue', 'review_proposals', 'review_versions', 'review_operations', 'trip_operations', 'memory_collections', 'memory_sources',
-  'memory_places', 'route_options', 'provider_attempts', 'discord_cards', 'discord_reviews', 'discord_dialogs', 'trip_invites',
+  'memory_places', 'route_options', 'provider_attempts', 'discord_cards', 'discord_reviews', 'discord_dialogs', 'discord_welcomes', 'trip_invites',
 ]
 
 function exists(db: DatabaseSync, table: string): boolean {

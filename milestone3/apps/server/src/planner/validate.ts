@@ -4,6 +4,8 @@ import { manualPreview, relinkLegs } from '../review/manual.js'
 import { TripError } from '../review/service.js'
 import { buildItinerary } from './build.js'
 import { checkPreview, type CheckContext, type Issue } from './check.js'
+import { membersLanguage, offLanguage, type TextKind } from './language.js'
+import { joinDates, planMessages } from './messages.js'
 import { readOutput } from './schema.js'
 
 export type Planned =
@@ -20,13 +22,38 @@ function stopsOf(itinerary: Itinerary): Stop[] {
   return itinerary.days.flatMap(day => [...day.stops, ...(day.split?.branches.flatMap(branch => branch.stops) ?? [])])
 }
 
+// How often each candidate is scheduled, by date. A place both groups of a split visit on one day counts once for that day,
+// and a split's meetup stop is a rendezvous (often the station the trip started at), not a visit, so it is left out.
+function placements(itinerary: Itinerary): Map<string, string[]> {
+  const found = new Map<string, string[]>()
+  const add = (candidateId: string, date: string) => found.set(candidateId, [...(found.get(candidateId) ?? []), date])
+  for (const day of itinerary.days) {
+    for (const stop of day.stops) if (stop.id !== day.split?.meetingStopId) add(stop.candidateId, day.date)
+    const inBranches = new Set(day.split?.branches.flatMap(branch => branch.stops.map(stop => stop.candidateId)) ?? [])
+    for (const candidateId of inBranches) add(candidateId, day.date)
+  }
+  return found
+}
+
 // The deterministic check of a model answer. Pass the result to `generateValidated`. After the call, `lastIssues()`
 // says whether what still failed was impossible (INFEASIBLE) or the model not following the rules (UPSTREAM_UNAVAILABLE).
 export function createPlanValidator(options: ValidatorOptions): Validator<Planned> & { lastIssues(): Issue[] } {
   let last: Issue[] = []
   const { view, base, sourceIds } = options
+  const language = membersLanguage(options.request, view.memory.sources, view.trip.timezone)
+  // A duplicate is asked about once; if the repair still has it, the members get a warning instead.
+  let duplicateAsked = false
+  // The language is asked about once too: text in the wrong language is worse than right, but a plan is better than a failed job.
+  let languageAsked = false
+  let languageAsking = false
+  const wrongLanguage = (texts: { text: string; kind?: TextKind }[], what: string): Issue[] => {
+    if (languageAsked || !texts.some(item => offLanguage(item.text, language, item.kind))) return []
+    languageAsking = true
+    return [{ message: `Write the ${what} in ${language.name}, the members' language.`, conflict: false }]
+  }
   const validate = ((raw: unknown) => {
     const fail = (issues: Issue[]) => {
+      if (languageAsking) languageAsked = true
       last = issues
       return { ok: false as const, errors: issues.map(issue => issue.message) }
     }
@@ -38,16 +65,23 @@ export function createPlanValidator(options: ValidatorOptions): Validator<Planne
       for (const id of ids) if (!sourceIds.has(id)) issues.push({ message: `${where} cites unknown source "${id}". Use only source IDs from the input.`, conflict: false })
     }
 
-    if (output.kind === 'infeasible') return { ok: true as const, value: { kind: 'infeasible' as const, reason: output.reason } }
+    if (output.kind === 'infeasible') {
+      const wrong = wrongLanguage([{ text: output.reason }], 'reason')
+      if (wrong.length) return fail(wrong)
+      return { ok: true as const, value: { kind: 'infeasible' as const, reason: output.reason } }
+    }
 
     if (output.kind === 'clarify') {
       if (!options.allowClarify) return fail([{ message: 'Do not ask another question. Answer with a patch or a drafted plan.', conflict: false }])
       for (const option of output.options) unknown(option.sourceIds, `Option "${option.id}"`)
+      issues.push(...wrongLanguage([{ text: output.question }], 'question'),
+        ...wrongLanguage(output.options.map(option => ({ text: option.label, kind: 'label' as const })), 'option labels'))
       if (issues.length) return fail(issues)
       return { ok: true as const, value: { kind: 'clarify' as const, question: output.question, options: output.options } }
     }
 
     unknown(output.sourceIds, 'The plan')
+    issues.push(...wrongLanguage(output.warnings.map(warning => ({ text: warning.message })), 'warnings'))
     let preview: Itinerary
     if (output.kind === 'patch') {
       if (!base) return fail([{ message: 'There is no itinerary to patch. Answer with a drafted plan.', conflict: false }])
@@ -79,11 +113,27 @@ export function createPlanValidator(options: ValidatorOptions): Validator<Planne
       if (built.errors.length) return fail(built.errors.map(message => ({ message, conflict: false })))
       preview = built.itinerary
     }
-    const checked = checkPreview({ ...options, allowNoChange: output.warnings.length > 0 }, preview)
+    const checked = checkPreview({ ...options, language, allowNoChange: output.warnings.length > 0 }, preview)
     issues.push(...checked.issues)
-    if (issues.length) return fail(issues)
+    const duplicates: Warning[] = []
+    let asking = false
+    const before = base ? placements(base) : new Map<string, string[]>()
+    for (const [candidateId, dates] of placements(preview)) {
+      if (dates.length < 2 || dates.length <= (before.get(candidateId)?.length ?? 0)) continue
+      const name = view.memory.candidates.find(item => item.id === candidateId)?.label ?? candidateId
+      if (!duplicateAsked) {
+        asking = true
+        issues.push({ message: `${name} would be on ${joinDates(dates)}. Move it instead of adding it again, unless the request asks for a second visit.`, conflict: false })
+      } else {
+        duplicates.push({ code: 'DUPLICATE_PLACE', message: planMessages(language).duplicate({ name, dates }), date: dates.at(-1) })
+      }
+    }
+    if (issues.length) {
+      if (asking) duplicateAsked = true
+      return fail(issues)
+    }
     last = []
-    return { ok: true as const, value: { kind: 'proposal' as const, preview, sourceIds: [...new Set(output.sourceIds)], warnings: [...output.warnings, ...checked.warnings] } }
+    return { ok: true as const, value: { kind: 'proposal' as const, preview, sourceIds: [...new Set(output.sourceIds)], warnings: [...output.warnings, ...checked.warnings, ...duplicates] } }
   }) as Validator<Planned> & { lastIssues(): Issue[] }
   validate.lastIssues = () => last
   return validate

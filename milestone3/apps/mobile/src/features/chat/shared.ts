@@ -110,7 +110,7 @@ function unresolved(entries: readonly ServerEntry[]): Map<string, Extract<Server
   for (const entry of entries) {
     if (!('jobId' in entry)) continue
     if (entry.kind === 'status' && entry.state === 'working') running.set(entry.jobId, entry)
-    else if (entry.kind === 'clarify' || entry.kind === 'proposal' || entry.kind === 'status') running.delete(entry.jobId)
+    else if (entry.kind === 'clarify' || entry.kind === 'proposal' || entry.kind === 'answer' || entry.kind === 'status') running.delete(entry.jobId)
   }
   return running
 }
@@ -185,6 +185,10 @@ export function buildThread(input: ThreadInput): ChatEntry[] {
         else if (input.unavailable?.has(entry.proposalId)) thread.push({ role: 'waymark', text: 'A preview was prepared here, but it cannot be shown right now.', key: `srv-${entry.id}` })
         break
       }
+      case 'answer':
+        if (claimed.has(entry.jobId)) break
+        thread.push({ kind: 'nothing', id: `nothing-${entry.jobId}`, notes: entry.notes })
+        break
       case 'status':
         if (claimed.has(entry.jobId)) break
         if (entry.state === 'working') {

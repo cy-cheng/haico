@@ -16,6 +16,7 @@ import { localDate } from '../planner/time.js'
 import { appendChat, listChat, planSteps, type NewChatEntry } from '../chat/index.js'
 import { createTrip, joinTrip } from './lifecycle.js'
 import { refuseWhenArchived } from './admin.js'
+import { planRequestText } from './request-text.js'
 import { presentView, tripSummary } from './roles.js'
 
 // Job kinds for the commands that run in the background. A module that serves one registers a handler under the same name.
@@ -64,6 +65,18 @@ function person(db: DatabaseSync, memberId: string) {
 
 // The in-process implementation of the parts of TripPort that exist today. Every method checks membership itself.
 export function createTripService({ db, queue, channelAccess, now = Date.now, facts }: TripServiceDeps): LocalTripPort {
+  // What a member's request says, as the planner reads it and the app shows it as a source: their own words, never the command's JSON.
+  function requestText(view: TripView, command: BackgroundCommand): string {
+    if (command.kind === 'plan') return command.request.kind === 'manual' ? '' : planRequestText(view, command.request)
+    if (command.kind === 'answer') {
+      if (command.text?.trim()) return command.text.trim()
+      const row = db.prepare('SELECT result FROM job_queue WHERE trip_id = ? AND id = ?').get(view.trip.id, command.jobId)
+      const clarify = row?.result ? JSON.parse(String(row.result)) as Extract<Outcome, { kind: 'clarify' }> : null
+      return clarify?.options?.find(option => option.id === command.optionId)?.label ?? 'Picked an option'
+    }
+    return ''
+  }
+
   function requestSource(view: TripView, memberId: string, command: BackgroundCommand, discordSource?: Source): string | null {
     if (command.kind !== 'plan' && command.kind !== 'answer') return null
     if (discordSource) {
@@ -71,8 +84,7 @@ export function createTripService({ db, queue, channelAccess, now = Date.now, fa
       return discordSource.id
     }
     const source: Source = {
-      id: randomUUID(), origin: 'app', authorId: memberId, at: new Date().toISOString(), url: null,
-      text: command.kind === 'plan' ? JSON.stringify(command.request) : command.text ?? JSON.stringify({ optionId: command.optionId }),
+      id: randomUUID(), origin: 'app', authorId: memberId, at: new Date().toISOString(), url: null, text: requestText(view, command),
     }
     view.memory.sources.push(source)
     return source.id

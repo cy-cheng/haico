@@ -4,15 +4,21 @@ import { explainGone } from './gone.js'
 import type { BotRun } from './ports.js'
 import {
   appHttpsOrigin, buildAlreadySavedNote, buildCalendarLinkNote, buildCancelledNote, buildChangeProposalCard, buildExpiredDialogNote, buildFinishDialog,
-  buildSavedNote, buildVersionCard, knownBase,
-  parseReviewComponent, type ReviewComponent, type ReviewMessage,
+  buildSavedNote, buildVersionCard, isClosedReview, knownBase,
+  parseReviewComponent, type ClosingContext, type ReviewComponent, type ReviewMessage,
 } from './review-cards.js'
 
 export type ReviewMessageAddress = { channelId: Id; messageId: Id }
 // `proposal` is the #20 change card. `version` is the #21 card that Confirm version posts below it.
 export type ReviewCardKind = 'proposal' | 'version'
-export type ReviewCardBinding = ReviewMessageAddress & { tripId: Id; proposalId: Id; card?: ReviewCardKind }
-type Card = Required<ReviewCardBinding>
+// `appliedBy` is set on a version card the bot posted for a version applied in the app: the member who applied it. `closed` is set once the card
+// was drawn in its last state (kept, out of date, replaced, or an old version) and has no buttons left; it is not drawn again after that.
+export type ReviewCardBinding = ReviewMessageAddress & { tripId: Id; proposalId: Id; card?: ReviewCardKind; appliedBy?: Id; closed?: boolean }
+export type ReviewCard = ReviewCardBinding & { card: ReviewCardKind }
+type Card = ReviewCard
+// What decides whether the version card of an app-applied version is posted: one caller takes the claim, posts, then marks it done; a
+// failed post gives it back. See `claimVersion` in store.ts.
+export type VersionClaim = { take(): boolean; done(): void; release(): void }
 // An ephemeral Save & finish dialog, opened from the #21 card `versionCard`.
 export type ReviewDialog = ReviewMessageAddress & { tripId: Id; versionCard: Id; planVersion: number }
 type Dialog = ReviewDialog & { createdAt?: number }
@@ -20,8 +26,8 @@ type Dialog = ReviewDialog & { createdAt?: number }
 // Where the adapter keeps what it must not forget across a restart: which messages are #20 and #21 cards, and the open
 // Save & finish dialogs. Synchronous because the adapter registers cards while it handles a click.
 export interface ReviewStore {
-  saveCard(card: Required<ReviewCardBinding>): void
-  cards(): Required<ReviewCardBinding>[]
+  saveCard(card: ReviewCard): void
+  cards(): ReviewCard[]
   saveDialog(dialog: ReviewDialog, createdAt: number): void
   dialog(address: ReviewMessageAddress): (ReviewDialog & { createdAt: number }) | null
 }
@@ -35,6 +41,10 @@ export type ReviewAdapterOptions = {
   now?: () => number
   // Called after Apply or Keep original went through, so other cards that show the proposal (the #19 draft card) can close.
   onProposalChanged?: (actor: Actor, tripId: Id, proposalId: Id) => Promise<void>
+  // The bot's own user ID, so a card can say "Mention @Waymark" with a real mention. Without it the card says "Mention Waymark".
+  botId?: () => string | undefined
+  // The guild of a channel, for the jump link from a replaced proposal to the newer one. Without it the card has no jump link.
+  guildOf?: (channelId: Id) => Promise<string | undefined>
 }
 
 // The transport has already authenticated the event and resolved the clicker's member ID.
@@ -69,7 +79,7 @@ function wrongCard(): never {
 }
 
 function staleVersion(view: TripView): never {
-  throw new TripError(409, 'STALE_BASE', 'Refresh this trip and review the new version.',
+  throw new TripError(409, 'STALE_BASE', `Version ${view.accepted?.version ?? 0} replaced this one. Open the app to review the current version.`,
     { planVersion: view.accepted?.version ?? 0, memoryRevision: view.memory.revision })
 }
 
@@ -86,6 +96,7 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     const card: Card = { ...binding, card: binding.card ?? 'proposal' }
     if (card.card !== 'proposal' && card.card !== 'version') throw new Error('Unknown review card kind.')
     const prior = bindings.get(card.messageId)
+    if (!card.closed && prior?.closed) card.closed = true
     if (prior && (prior.channelId !== card.channelId || prior.tripId !== card.tripId || prior.proposalId !== card.proposalId
       || prior.card !== card.card)) {
       throw new Error('A review message cannot be rebound to another channel, trip, proposal, or card.')
@@ -145,7 +156,18 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     }
   }
 
-  async function render(actor: Actor, card: Card): Promise<{ message: ReviewMessage; view: TripView }> {
+  // What a stale #20 says about why it closed: replaced by a newer proposal (with a link to its card when it has one), or out of date.
+  async function closingFor(card: Card, view: TripView, proposal: Proposal): Promise<ClosingContext> {
+    const botId = options.botId?.()
+    if (proposal.status !== 'stale') return { botId }
+    const newer = view.pending.filter(item => item.status === 'pending' && item.id !== proposal.id).at(-1)
+    if (!newer) return { botId }
+    const there = [...bindings.values()].find(item => item.card === 'proposal' && item.tripId === card.tripId && item.proposalId === newer.id)
+    const guildId = there ? await options.guildOf?.(there.channelId).catch(() => undefined) : undefined
+    return { botId, newer: { proposalId: newer.id, jumpUrl: there && guildId ? `https://discord.com/channels/${guildId}/${there.channelId}/${there.messageId}` : null } }
+  }
+
+  async function render(actor: Actor, card: Card): Promise<{ message: ReviewMessage; view: TripView; closed: boolean }> {
     let proposal = await trips.proposal(actor, card.tripId, card.proposalId)
     let view = await trips.view(actor, card.tripId)
     if (proposal.status === 'pending' && !view.pending.some(item => item.id === card.proposalId)) {
@@ -155,15 +177,21 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     }
     if (view.trip.id !== card.tripId || view.trip.channelId !== card.channelId) wrongCard()
     const base = await baseItinerary(actor, view, proposal)
+    const appliedBy = card.appliedBy === undefined ? undefined : view.members.find(member => member.id === card.appliedBy)?.name ?? 'Someone'
     const message = card.card === 'version'
-      ? buildVersionCard(view, proposal, origin, base)
-      : buildChangeProposalCard(view, proposal, origin, base)
-    return { message, view }
+      ? buildVersionCard(view, proposal, origin, base, appliedBy)
+      : buildChangeProposalCard(view, proposal, origin, base, await closingFor(card, view, proposal))
+    return { message, view, closed: isClosedReview(card.card, proposal, view) }
   }
 
   async function repaint(actor: Actor, card: Card): Promise<{ message: ReviewMessage; view: TripView }> {
-    const painted = await render(actor, card)
+    const { closed, ...painted } = await render(actor, card)
     await transport.editMessage({ channelId: card.channelId, messageId: card.messageId }, painted.message)
+    // Drawn in its last state: nothing changes it from here, so it is not watched or drawn again.
+    if (closed && !card.closed) {
+      card.closed = true
+      options.store?.saveCard(card)
+    }
     return painted
   }
 
@@ -191,6 +219,11 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
   // Confirm version records the clicker's confirmation, then shows #21 once below #20.
   async function confirmVersion(actor: Actor, card: Card, planVersion: number, key: Id): Promise<void> {
     await run(actor, card, { kind: 'confirm', planVersion }, key)
+    await showVersionCard(actor, card)
+  }
+
+  // #21 below the #20 `card`: redrawn when it exists, posted once when it does not.
+  async function showVersionCard(actor: Actor, card: Card): Promise<void> {
     if (versionCards.has(card.messageId)) return repaintVersionCard(actor, card)
     const versionCard: Card = { ...card, card: 'version' }
     const { message } = await render(actor, versionCard)
@@ -282,6 +315,109 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     }
   }
 
+  function hasProposalCard(tripId: Id, proposalId: Id): boolean {
+    return cardsOf(tripId, proposalId).some(card => card.card === 'proposal')
+  }
+
+  function cardsOf(tripId: Id, proposalId: Id): Card[] {
+    return [...bindings.values()].filter(card => card.tripId === tripId && card.proposalId === proposalId)
+  }
+
+  // Redraws every card in the list, each in its own message order; a failure is thrown once all were tried.
+  async function redraw(actor: Actor, cards: Card[]): Promise<void> {
+    let failure: unknown
+    for (const card of cards) {
+      try {
+        await inMessageOrder(card.messageId, () => repaint(actor, card))
+      } catch (error) {
+        failure ??= error
+      }
+    }
+    if (failure) throw failure
+  }
+
+  // A proposal was applied outside Discord's own buttons (in the app). If the proposal already has a #20 (or #21) in the channel, those are
+  // redrawn into the applied state and nothing is posted. Otherwise the version card is posted once, claimed through `claimFor(version)`
+  // so a repeat, a restart or a second hook never posts it twice. `appliedBy` is the member who applied it.
+  async function versionApplied(actor: Actor, tripId: Id, proposalId: Id, appliedBy: Id,
+    claimFor: (version: number) => VersionClaim): Promise<void> {
+    const proposal = await trips.proposal(actor, tripId, proposalId)
+    if (proposal.status !== 'accepted') return
+    const known = cardsOf(tripId, proposalId)
+    if (known.length) return redraw(actor, known)
+    const version = proposal.base.planVersion + 1
+    const view = await trips.view(actor, tripId)
+    // A trip that was archived, or a version another apply already replaced, has nothing to confirm.
+    if (view.trip.archived || view.accepted?.version !== version) return
+    const claim = claimFor(version)
+    if (!claim.take()) return
+    let posted = false
+    try {
+      const card: Card = { channelId: view.trip.channelId, messageId: '', tripId, proposalId, card: 'version', appliedBy }
+      const { message } = await render(actor, card)
+      const sent = await transport.postMessage(card.channelId, message)
+      posted = true
+      if (sent.channelId !== card.channelId) throw new Error('Discord posted the version card in another channel.')
+      register({ ...card, messageId: sent.messageId })
+    } catch (error) {
+      if (posted) claim.done()
+      else claim.release()
+      throw error
+    }
+    claim.done()
+  }
+
+  // Someone confirmed or unconfirmed `version` outside Discord's own buttons. Its version card shows the new count and who is missing,
+  // edited in place. With only a #20 (nobody confirmed in Discord yet) the first confirmation shows #21 below it, as Confirm version does.
+  async function confirmationsChanged(actor: Actor, tripId: Id, version: number): Promise<void> {
+    const view = await trips.view(actor, tripId)
+    if (view.accepted?.version !== version) return
+    const proposalIds = new Set([...bindings.values()].filter(card => card.tripId === tripId).map(card => card.proposalId))
+    for (const proposalId of proposalIds) {
+      const proposal = await trips.proposal(actor, tripId, proposalId).catch(() => null)
+      if (proposal?.status !== 'accepted' || proposal.base.planVersion + 1 !== version) continue
+      const cards = cardsOf(tripId, proposalId)
+      const below = cards.find(card => card.card === 'version')
+      const above = cards.find(card => card.card === 'proposal')
+      if (below) return redraw(actor, [below])
+      if (above && view.accepted.confirmedBy.length) await inMessageOrder(above.messageId, () => showVersionCard(actor, above))
+      return
+    }
+  }
+
+  // Something in the trip changed, whichever way (a command from the app or a button, a finished job). Every #20 and #21 of the trip that
+  // has reached its last state is drawn once more without buttons: a proposal that went out of date or was replaced (a place was removed, a
+  // newer proposal came), one the app kept, and the cards of versions that a newer version replaced. A card is closed once, so this is
+  // cheap to call after every command; a card that failed to draw is tried again the next time. The first failure is thrown after the rest.
+  async function settle(actor: Actor, tripId: Id): Promise<void> {
+    const open = [...bindings.values()].filter(card => card.tripId === tripId && !card.closed)
+    if (!open.length) return
+    const view = await trips.view(actor, tripId)
+    const closedProposals = new Set<Id>()
+    let failure: unknown
+    for (const card of open) {
+      try {
+        await inMessageOrder(card.messageId, async () => {
+          if (card.closed) return
+          const proposal = await trips.proposal(actor, tripId, card.proposalId)
+          if (!isClosedReview(card.card, proposal, view)) return
+          await repaint(actor, card)
+          if (proposal.status === 'stale' || proposal.status === 'rejected') closedProposals.add(card.proposalId)
+        })
+      } catch (error) {
+        if (!(error instanceof TripError && error.code === 'NOT_FOUND')) failure ??= error
+      }
+    }
+    // The #19 draft cards that show a proposal which was closed behind the buttons' back close too.
+    for (const proposalId of closedProposals) await options.onProposalChanged?.(actor, tripId, proposalId).catch(() => undefined)
+    if (failure) throw failure
+  }
+
+  // The trips that still have a #20 or #21 that could close, for the catch-up at start.
+  function openTrips(): Id[] {
+    return [...new Set([...bindings.values()].filter(card => !card.closed).map(card => card.tripId))]
+  }
+
   async function handle(event: AuthenticatedReviewInteraction): Promise<boolean> {
     const component = parseReviewComponent(event.customId)
     if (!component || !/^[1-9]\d{0,19}$/.test(event.id)) return false
@@ -322,5 +458,5 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     return handled
   }
 
-  return { register, restore, refresh, refreshProposal, handle }
+  return { register, restore, refresh, refreshProposal, versionApplied, confirmationsChanged, settle, openTrips, hasProposalCard, handle }
 }

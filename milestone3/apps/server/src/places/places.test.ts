@@ -134,3 +134,64 @@ test('missing periods or a malformed period stay unknown, while HTTP and mismatc
   await assert.rejects(places.facts('cafe', day2, timezone), { code: 'UPSTREAM_UNAVAILABLE', httpStatus: 503 })
   await assert.rejects(places.facts('cafe', day2, timezone), { code: 'UPSTREAM_UNAVAILABLE', reason: 'invalid_response' })
 })
+
+// Weekly hours as Google sends them: a day (0 is Sunday) and a time, no date.
+const weekly = (open: [number, number, number], close?: [number, number, number]) => ({
+  open: { day: open[0], hour: open[1], minute: open[2] }, ...(close && { close: { day: close[0], hour: close[1], minute: close[2] } }),
+})
+
+test('beyond the seven days of dated hours, the usual weekly hours answer and say so', async () => {
+  const kit = (...details: Record<string, unknown>[]) => replayFetch(...details.map((detail, index) => replayPlaceDetails(`weekly${index}`, { id: `weekly${index}`, timeZone: { id: timezone }, ...detail })))
+  const masks: (string | null)[] = []
+  const fetch = kit(
+    // Closed Mondays; Saturday 18:00 to Sunday 02:00 crosses midnight.
+    { regularOpeningHours: { periods: [weekly([2, 9, 0], [2, 17, 0]), weekly([6, 18, 0], [0, 2, 0])] } },
+    { regularOpeningHours: { periods: [weekly([2, 9, 0], [2, 17, 0]), weekly([6, 18, 0], [0, 2, 0])] } },
+    { regularOpeningHours: { periods: [weekly([2, 9, 0], [2, 17, 0]), weekly([6, 18, 0], [0, 2, 0])] } },
+    { regularOpeningHours: { periods: [weekly([0, 0, 0])] } },
+    { regularOpeningHours: { periods: [weekly([2, 9, 0], [2, 17, 0])] }, businessStatus: 'CLOSED_TEMPORARILY' },
+    { regularOpeningHours: { periods: [weekly([2, 9, 0])] } },
+  )
+  const places = createGooglePlaces({ now: placesFixtureNow, fetch: (url, init) => { masks.push(new Headers(init.headers).get('x-goog-fieldmask')); return fetch(url, init) } })
+  // 2026-12-22 is a Tuesday, 30 days ahead: open 09:00 to 17:00 Taipei time.
+  assert.deepEqual(await places.facts('weekly0', '2026-12-22', timezone), { placeId: 'weekly0', regularHours: true,
+    openingIntervals: [{ start: '2026-12-22T01:00:00.000Z', end: '2026-12-22T09:00:00.000Z' }] })
+  assert.ok(masks[0]?.includes('regularOpeningHours.periods') && masks[0].includes('currentOpeningHours.periods'))
+  // A Monday has no period: closed.
+  assert.deepEqual((await places.facts('weekly1', '2026-12-21', timezone)).openingIntervals, [])
+  // Saturday night crosses midnight: the Sunday 2026-12-27 holds its tail, 00:00 to 02:00, and Saturday its start, 18:00 to the end of the day.
+  const sunday = await places.facts('weekly2', '2026-12-27', timezone)
+  assert.deepEqual(sunday.openingIntervals, [{ start: '2026-12-26T16:00:00.000Z', end: '2026-12-26T18:00:00.000Z' }])
+  // A 24-hour place is one period from Sunday 00:00 with no close: open the whole date.
+  assert.deepEqual(await places.facts('weekly3', '2026-12-23', timezone), { placeId: 'weekly3', regularHours: true,
+    openingIntervals: [{ start: '2026-12-22T16:00:00.000Z', end: '2026-12-23T16:00:00.000Z' }] })
+  // A temporary closure is not in the weekly pattern, and a period without a close is malformed: both stay unknown.
+  assert.deepEqual(await places.facts('weekly4', '2026-12-22', timezone), { placeId: 'weekly4', openingIntervals: null })
+  assert.deepEqual(await places.facts('weekly5', '2026-12-22', timezone), { placeId: 'weekly5', openingIntervals: null })
+})
+
+test('the Saturday night period also reaches its own Saturday, and the date in the place zone decides the weekday', async () => {
+  const hoursFor = (id: string) => replayPlaceDetails(id, { id, timeZone: { id: timezone },
+    regularOpeningHours: { periods: [weekly([6, 18, 0], [0, 2, 0])] } })
+  const places = createGooglePlaces({ now: placesFixtureNow, fetch: replayFetch(hoursFor('night1'), hoursFor('night2')) })
+  assert.deepEqual((await places.facts('night1', '2026-12-26', timezone)).openingIntervals, [{ start: '2026-12-26T10:00:00.000Z', end: '2026-12-26T16:00:00.000Z' }])
+  // The trip is in UTC but the place is in Taipei: 2026-12-26 UTC runs 08:00 to 24:00 Taipei time on Saturday and then 00:00 to 08:00 Sunday.
+  assert.deepEqual((await places.facts('night2', '2026-12-26', 'UTC')).openingIntervals, [{ start: '2026-12-26T10:00:00.000Z', end: '2026-12-26T18:00:00.000Z' }])
+})
+
+test('dated hours are still preferred inside their seven days, holiday closure included, and the weekly hours stay out of it', async () => {
+  const both = (id: string, current: unknown) => replayPlaceDetails(id, { id, timeZone: { id: timezone }, currentOpeningHours: current,
+    regularOpeningHours: { periods: [weekly([6, 9, 0], [6, 17, 0])] } })
+  const places = createGooglePlaces({ now: placesFixtureNow, fetch: replayFetch(
+    // 2026-11-21 is a Saturday: the dated hours say 10:00 to 12:00 (not the usual 09:00 to 17:00).
+    both('dated', { periods: [{ open: { ...point(21, 10), day: 6 }, close: { ...point(21, 12), day: 6 } }] }),
+    // A holiday: the dated hours are empty although the usual Saturday is open.
+    both('holiday', { periods: [] }),
+    both('later', { periods: [{ open: { ...point(21, 10), day: 6 }, close: { ...point(21, 12), day: 6 } }] }),
+  ) })
+  assert.deepEqual(await places.facts('dated', day2, timezone), { placeId: 'dated', openingIntervals: [{ start: '2026-11-21T02:00:00.000Z', end: '2026-11-21T04:00:00.000Z' }] })
+  assert.deepEqual(await places.facts('holiday', day2, timezone), { placeId: 'holiday', openingIntervals: [] })
+  // Saturday 2026-11-28 is past the dated hours: the usual 09:00 to 17:00.
+  assert.deepEqual(await places.facts('later', '2026-11-28', timezone), { placeId: 'later', regularHours: true,
+    openingIntervals: [{ start: '2026-11-28T01:00:00.000Z', end: '2026-11-28T09:00:00.000Z' }] })
+})

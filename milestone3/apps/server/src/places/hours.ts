@@ -59,6 +59,71 @@ export function currentOpeningIntervals(
   }))
 }
 
+/**
+ * Opening hours for a date: Google's dated hours when they cover it (they include holiday exceptions), otherwise the usual weekly hours,
+ * flagged `regularHours`. Google's dated hours reach only seven days ahead, so any later date would otherwise be unknown.
+ */
+export function openingFacts(
+  payload: Record<string, unknown>, window: Window, now: Date,
+): Pick<PlaceFacts, 'openingIntervals' | 'regularHours'> {
+  const current = currentOpeningIntervals(payload, window, now)
+  if (current !== null) return { openingIntervals: current }
+  const regular = regularOpeningIntervals(payload, window)
+  return regular === null ? { openingIntervals: null } : { openingIntervals: regular, regularHours: true }
+}
+
+// The weekly pattern (`regularOpeningHours.periods`: day 0 is Sunday, no date) laid over the place-local dates that touch the window.
+// A period may cross midnight, so the day before is read too. A place open around the clock has one period from Sunday 00:00 and no close.
+function regularOpeningIntervals(payload: Record<string, unknown>, window: Window): PlaceFacts['openingIntervals'] {
+  const zone = record(payload.timeZone)?.id
+  const periods = record(payload.regularOpeningHours)?.periods
+  // A temporary closure is not in the weekly pattern, so for a date Google's dated hours do not reach it is unknown, not "open".
+  if (typeof zone !== 'string' || !Array.isArray(periods) || periods.length === 0 || payload.businessStatus === 'CLOSED_TEMPORARILY') return null
+  let formatter: Intl.DateTimeFormat
+  try {
+    formatter = clock(zone)
+  } catch {
+    return null
+  }
+  const first = localDay(window.start, formatter)
+  const last = localDay(window.end - 1, formatter)
+  if (!Number.isFinite(first) || !Number.isFinite(last)) return null
+
+  const parsed: { open: Record<string, unknown>; close: Record<string, unknown> | undefined }[] = []
+  for (const value of periods as unknown[]) {
+    const period = record(value)
+    const open = record(period?.open)
+    const close = record(period?.close)
+    if (!open || !integer(open.day, 0, 6) || !integer(open.hour, 0, 23) || !integer(open.minute, 0, 59)) return null
+    if (close && (!integer(close.day, 0, 6) || !integer(close.hour, 0, 23) || !integer(close.minute, 0, 59))) return null
+    parsed.push({ open, close })
+  }
+  const aroundTheClock = parsed.length === 1 && !parsed[0]!.close && parsed[0]!.open.day === 0 && parsed[0]!.open.hour === 0 && parsed[0]!.open.minute === 0
+  if (!aroundTheClock && parsed.some(period => !period.close)) return null
+
+  const intervals: Window[] = []
+  for (let day = first - DAY; day <= last; day += DAY) {
+    const weekday = new Date(day).getUTCDay()
+    for (const { open, close } of parsed) {
+      if (!aroundTheClock && open.day !== weekday) continue
+      let from: number | null
+      let until: number | null
+      if (aroundTheClock) {
+        from = instantAt(day, formatter)
+        until = instantAt(day + DAY, formatter)
+      } else {
+        const closeAt = close!
+        const spans = ((closeAt.day as number) - weekday + 7) % 7
+        from = instantAt(day + MINUTE * ((open.hour as number) * 60 + (open.minute as number)), formatter)
+        until = instantAt(day + spans * DAY + MINUTE * ((closeAt.hour as number) * 60 + (closeAt.minute as number)), formatter)
+      }
+      if (from === null || until === null || until <= from) return null
+      if (from < window.end && until > window.start) intervals.push({ start: Math.max(from, window.start), end: Math.min(until, window.end) })
+    }
+  }
+  return mergeIntervals(intervals).map(({ start, end }) => ({ start: new Date(start).toISOString(), end: new Date(end).toISOString() }))
+}
+
 function mergeIntervals(intervals: Window[]): Window[] {
   const merged: Window[] = []
   for (const interval of intervals.sort((a, b) => a.start - b.start)) {

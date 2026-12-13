@@ -5,11 +5,14 @@ import type {
 } from '@waymark/contracts'
 import { appendChat } from '../chat/index.js'
 import { readTrip, saveTrip } from '../db/index.js'
+import { canonical } from '../jobs/canonical.js'
 import { JobFailure, type JobContext, type JobHandler, type JobQueue } from '../jobs/index.js'
 import { generateValidated, ProviderError } from '../model/index.js'
 import { manualDifferences } from '../review/manual-differences.js'
 import { memberTrip, pendingProposal, requireBase, storeProposal, TripError } from '../review/service.js'
 import { collectFacts } from './facts.js'
+import { membersLanguage } from './language.js'
+import { planMessages } from './messages.js'
 import { instruction, renderInput } from './prompt.js'
 import { outputSchema } from './schema.js'
 import { localDate, tripDates, validInstant } from './time.js'
@@ -187,7 +190,8 @@ export function createPlannerHandlers(deps: PlannerDeps): {
       })
     }
 
-    const travelWarnings = await estimateTravel(planned, start, result.preview, services.routes, signal)
+    const travelWarnings = await estimateTravel(planned, start, result.preview, services.routes, signal,
+      membersLanguage(command.request, planned.memory.sources, planned.trip.timezone))
     const warnings = [...result.warnings, ...travelWarnings]
     return ctx.commit((): Outcome => {
       // The trip may have moved on while the model was thinking. Check again with the write.
@@ -197,6 +201,21 @@ export function createPlannerHandlers(deps: PlannerDeps): {
       if (replaced) requireBase(current, replaced.base)
       const accepted = current.accepted?.itinerary ?? withoutStops(result.preview)
       const { differences, sourceIds } = manualDifferences(current, accepted, result.preview)
+      // The model answered with a note and nothing differs from the accepted itinerary: there is nothing to apply or keep, so no proposal is
+      // stored. The member gets the note as the answer. (A first plan has no accepted itinerary and always differs from it.)
+      if (current.accepted && differences.length === 0 && sameItinerary(result.preview, accepted)) {
+        if (replaced) {
+          // The member was changing a pending proposal and the answer is "as it is": that proposal is superseded, not left waiting.
+          storeProposal(db, job.tripId, { ...replaced, status: 'stale' })
+          current.pending = current.pending.filter(other => other.id !== replaced.id)
+          saveTrip(db, current)
+        }
+        const notes = warnings.map(warning => warning.message).filter(Boolean)
+        const language = membersLanguage(command.request, planned.memory.sources, planned.trip.timezone)
+        const answered = notes.length > 0 ? notes : [planMessages(language).nothingToChange]
+        appendChat(db, job.tripId, { kind: 'answer', jobId: job.id, notes: answered })
+        return { kind: 'answer', notes: answered }
+      }
       const proposal: Proposal = {
         id: randomUUID(), status: 'pending', base: command.base, preview: result.preview, differences, warnings,
         sourceIds: [...new Set([...result.sourceIds, ...sourceIds, ...(answer?.rootSourceId ? [answer.rootSourceId] : []),
@@ -214,6 +233,9 @@ export function createPlannerHandlers(deps: PlannerDeps): {
     })
   }
 }
+
+const sameItinerary = (a: Itinerary, b: Itinerary) =>
+  a.days.length === b.days.length && a.days.every((day, index) => canonical(day) === canonical(b.days[index]))
 
 function withoutStops(itinerary: Itinerary): Itinerary {
   return { days: itinerary.days.map(day => ({ date: day.date, departAt: day.departAt, stops: [], legs: [], split: null })) }

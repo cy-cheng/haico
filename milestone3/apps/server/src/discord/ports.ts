@@ -1,10 +1,15 @@
-import type { Actor, AsyncCommand, Id, JobRef, Source, SyncCommand, TripPort, TripView } from '@waymark/contracts'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import type { Actor, AsyncCommand, Id, JobRef, Source, SyncCommand, TripPort, TripView, VersionSummary } from '@waymark/contracts'
 import type { AuthenticatedReviewInteraction, ReviewCardBinding, ReviewMessageAddress, ReviewMessageTransport } from './review-adapter.js'
 import type { CardModal, ClarifyPending, EarlierInfo, SummaryChoice, SummaryDecision } from './cards.js'
 import type { ReviewMessage } from './review-cards.js'
 import type { RequestPort } from '../memory/index.js'
 
 // Everything the #18, #11, #22, #12 and #19 cards need from the rest of the server. A later package connects these.
+
+// Set while a command runs on the bot's behalf (a button press or a mention), so a run hook can tell Discord's door from the app's:
+// `server.runHooks.after` fires for both, and it starts inside the caller's async context. `discordTrips` (server-ports.ts) sets it.
+export const discordDoor = new AsyncLocalStorage<true>()
 
 // The slice of TripPort the cards call. `run` carries `collect`, `summarize`, `plan`, `answer` and `edit_memory` (vote, resolve, exclude,
 // vote_option) with the interaction ID as the Idempotency-Key, `job` feeds #19's progress and `searchPlaces` backs Add place.
@@ -17,6 +22,8 @@ export type BotRun = {
 export type CardTrips = Pick<TripPort, 'forChannel' | 'view' | 'proposal' | 'job' | 'searchPlaces'> & { run: BotRun }
   // Reading an @mention that asks for something (memory/assist.ts), and saving the places it asks for. Absent without a model or Places.
   & Partial<RequestPort>
+  // Every accepted version, newest first (GET /trips/{t}/versions), for the restore card. Absent: the bot cannot list versions.
+  & { versions?(actor: Actor, tripId: Id): Promise<VersionSummary[]> }
 
 // The slice of the #20/#21 adapter the generate card needs, so a finished draft shows up as a #20 card the review adapter owns.
 export interface ReviewCards {
@@ -24,6 +31,8 @@ export interface ReviewCards {
   refresh(actor: Actor, address: ReviewMessageAddress): Promise<ReviewMessage>
   // Redraws every #20 and #21 card of a proposal (it was replaced, so they should say so). Optional.
   refreshProposal?(actor: Actor, tripId: Id, proposalId: Id): Promise<void>
+  // Whether the proposal already has a #20 card. A press that arrives twice must not post a second one. Optional.
+  hasProposalCard?(tripId: Id, proposalId: Id): boolean
 }
 
 // A click, or a dialog submit, that the transport has already authenticated.
@@ -52,6 +61,8 @@ export type CardBinding = Base & (
   | { kind: 'clarify'; candidateId: Id; pending?: ClarifyPending | null }
   | { kind: 'summary'; summaryId: Id; decision?: SummaryDecision | null; decisionKey?: Id; generateMessageId?: Id; pollMessageId?: Id }
   | { kind: 'poll'; summaryId: Id }
+  // The list of earlier versions a member can ask to restore. `lead` is the one sentence the model wrote in the members' language.
+  | { kind: 'restore'; lead?: string | null }
   | {
     kind: 'generate'; jobId: Id; summaryId?: Id; by: Id; proposalId?: Id; reviewMessageId?: Id
     // The accepted plan version when the plan was asked for. A failed card stops offering Try again once a later version is applied.

@@ -51,9 +51,11 @@ export function createGoogleRoutes({ fetch, now = () => new Date(), observe }: {
       if (!fromPlaceId || !toPlaceId || !Number.isFinite(departure)) throw new RangeError('Expected two place IDs and an ISO departure time')
       const clock = now().getTime()
       // TRANSIT accepts a departure 7 days back to 100 days ahead. DRIVE, WALK and BICYCLE reject a past time, so no time is sent.
+      // Outside that window transit is asked for the same weekday and time one to eight days from now and marked as estimated.
       const transitOpen = departure >= clock - 7 * DAY && departure <= clock + 100 * DAY
-      const requests = plan(modes).filter(item => item.travelMode !== 'TRANSIT' || transitOpen)
-      const settled = await Promise.allSettled(requests.map(item => compute(item, fromPlaceId, toPlaceId, departure)))
+      const proxy = transitOpen ? departure : typicalWeekDeparture(departure, clock)
+      const settled = await Promise.allSettled(plan(modes).map(item =>
+        compute(item, fromPlaceId, toPlaceId, item.travelMode === 'TRANSIT' ? proxy : departure, item.travelMode === 'TRANSIT' && !transitOpen ? departure : undefined)))
       const failed = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected')
       // One mode failing must not hide the others. Only when nothing worked is it an upstream failure.
       if (failed && settled.every(result => result.status === 'rejected')) throw failed.reason
@@ -71,7 +73,8 @@ export function createGoogleRoutes({ fetch, now = () => new Date(), observe }: {
     },
   }
 
-  function compute(item: Plan, from: string, to: string, departure: number): Promise<RouteOption[]> {
+  // `real` is the departure that was asked for when `departure` stands in for it (a typical-week estimate).
+  function compute(item: Plan, from: string, to: string, departure: number, real?: number): Promise<RouteOption[]> {
     const body: Record<string, unknown> = {
       origin: { placeId: from }, destination: { placeId: to }, travelMode: item.travelMode, languageCode: 'en-US', units: 'METRIC',
     }
@@ -85,9 +88,19 @@ export function createGoogleRoutes({ fetch, now = () => new Date(), observe }: {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-fieldmask': fieldMask }, body: JSON.stringify(body),
         signal: AbortSignal.timeout(requestTimeoutMs),
       }, details)
-      return parseRoutes(result, `${from}>${to}@${item.key === 'transit' ? departure : 0}`)
+      // The ID is made from the departure that was asked for, so it stays the same from one day to the next while the proxy moves.
+      const options = parseRoutes(result, `${from}>${to}@${item.key === 'transit' ? real ?? departure : 0}${real === undefined ? '' : '~typical-week'}`)
+      return real === undefined ? options : options.map(option => ({ ...option, estimated: true as const }))
     })
   }
+}
+
+/**
+ * A stand-in departure for a time Google will not plan transit for: the same weekday and wall-clock time, moved by whole weeks
+ * to fall 1 to 8 days after `clock`. Whole weeks of the instant keep the weekday and the time except across a daylight-saving change.
+ */
+export function typicalWeekDeparture(departure: number, clock: number): number {
+  return departure + Math.ceil((clock + DAY - departure) / (7 * DAY)) * 7 * DAY
 }
 
 function parseRoutes(value: unknown, scope: string): RouteOption[] {

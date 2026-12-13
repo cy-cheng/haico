@@ -5,6 +5,7 @@ import { openDatabase, seedDemo } from '../db/index.js'
 import { bearer, fakeChannels, inviteFor, publicUrl, signIn, testServer, type Readable } from '../http/test-support.js'
 import { seedReviewDemo } from '../review/seed-proposal.js'
 import { calendarLinks, signCalendarUrl, verifyCalendarLink } from './calendar-link.js'
+import { planRequestText } from './request-text.js'
 import { jobKind } from './service.js'
 
 const newTrip = {
@@ -199,6 +200,7 @@ test('a draft request stores its source and is checked against the current versi
   assert.equal(view.memory.sources[0].origin, 'app')
   assert.equal(view.memory.sources[0].authorId, '111')
   assert.equal(view.memory.sources[0].url, null)
+  assert.equal(view.memory.sources[0].text, 'Three relaxed days', 'the source is what the member asked, not the command JSON')
   assert.equal(view.memory.revision, 0)
   await api.queue.drain()
   const job = (await api.app.inject({ url: `/api/v1/trips/${info.id}/jobs/${accepted.json<JobRef>().jobId}`, headers: api.mia })).json<Job>()
@@ -210,6 +212,21 @@ test('a draft request stores its source and is checked against the current versi
   ]) {
     assert.equal((await post(bad, 'bad')).statusCode, 422, JSON.stringify(bad))
   }
+})
+
+test('a request without words is stored as a readable line, never as JSON', async t => {
+  const api = await twoPeople(t)
+  const info = (await api.create(api.mia, newTrip)).json<TripInfo>()
+  api.queue.register('plan.draft', { async run() { return { kind: 'clarify', question: 'ok' } } })
+  const post = (payload: object, key: string) => api.app.inject({
+    method: 'POST', url: `/api/v1/trips/${info.id}/commands`, headers: { ...api.mia, 'idempotency-key': key }, payload,
+  })
+  assert.equal((await post({ kind: 'plan', base: { planVersion: 0, memoryRevision: 0 }, request: { kind: 'draft' } }, 'empty')).statusCode, 202)
+  const view = (await api.app.inject({ url: `/api/v1/trips/${info.id}`, headers: api.mia })).json<TripView>()
+  assert.deepEqual(view.memory.sources.map(source => source.text), ['Plan the trip'])
+  const none = { memory: { summaries: [] } } as never
+  assert.equal(planRequestText(none, { kind: 'revise', instruction: '   ' }), 'Revise the plan')
+  assert.equal(planRequestText(none, { kind: 'draft', instruction: ' Plan our 3 days ' }), 'Plan our 3 days')
 })
 
 test('a signed calendar link downloads one accepted version for one member until it expires', async t => {

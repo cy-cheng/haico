@@ -83,7 +83,7 @@ test('Ben taps Other branches, then a branch: the place switches for everyone, t
   assert.match(shown.message.embeds[0].fields!.find(field => field.name === 'Original post')!.value, /This riverside cafe looks lovely/)
   assert.ok(labels(shown.message).some(([label]) => label === 'Other branches · 2'), 'the branch that was left is on the list')
   // The votes stay.
-  assert.ok(labels(shown.message).some(([label]) => label === '1'))
+  assert.ok(labels(shown.message).some(([label]) => label === 'Must go 1'))
 
   // The private list is answered and used up.
   assert.match(sent.updates.at(-1)!.message.embeds[0].title, /Switched to Chun Shui Tang Taipei Station Branch/)

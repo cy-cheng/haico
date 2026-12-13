@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { Job, ManualChange, Proposal, TripView } from '@waymark/contracts'
-import { openDatabase, seedDemo } from '../db/index.js'
+import { openDatabase, readTrip, saveTrip, seedDemo } from '../db/index.js'
 import { buildLocalServer } from '../http/server.js'
 import { seedReviewDemo } from './seed-proposal.js'
 
@@ -74,7 +74,10 @@ test('a replacement compares its final schedule with the accepted itinerary and 
   assert.equal(appSources.length, 1)
   assert.equal(appSources[0].authorId, 'alex')
   assert.equal(appSources[0].url, null)
-  assert.deepEqual(JSON.parse(appSources[0].text), request.request)
+  // The source reads as a sentence about the edit, not as the command's JSON.
+  assert.match(appSources[0].text, /^Manual edit: /)
+  assert.match(appSources[0].text, /Add Bopiliao Historic Block/)
+  assert.doesNotMatch(appSources[0].text, /[{}"]|retime_day|remove_stop/)
   for (const sourceId of ['m3', 'm1', 'm2', 'ky1', appSources[0].id]) assert.ok(proposal.sourceIds.includes(sourceId))
   const sync = { kind: 'decide', proposalId: proposal.id, action: 'apply' }
   assert.equal((await api.post(sync, 'edit')).json().error.code, 'KEY_REUSED')
@@ -120,11 +123,32 @@ test('an infeasible edit keeps its predecessor pending and its failed job surviv
   assert.deepEqual(view.pending.map(p => p.id), ['p7'])
   assert.equal(view.pending[0].status, 'pending')
   assert.equal(view.accepted?.version, 1)
-  assert.equal(view.memory.sources.filter(source => source.origin === 'app').length, 1)
+  // A refused edit is not kept as a source: nothing for the planner to read.
+  assert.equal(view.memory.sources.filter(source => source.origin === 'app').length, 0)
   assert.equal((await restored.app.inject({ url: root + '/jobs/' + job.id })).statusCode, 401)
   assert.equal((await restored.app.inject({ url: root + '/jobs/' + job.id, headers: { authorization: 'Bearer outsider' } })).statusCode, 403)
   assert.equal((await restored.app.inject({ url: '/api/v1/trips/another/jobs/' + job.id, headers: token })).statusCode, 404)
   assert.equal((await restored.get('/jobs/missing')).statusCode, 404)
+})
+
+test('a manual edit the server refuses never becomes a trip source the planner could read', async t => {
+  const api = server(t)
+  const before = (await api.get('')).json<TripView>().memory.sources.map(source => source.id)
+  const job = await api.plan(manual([{ kind: 'remove_stop', stopId: 'sMeet' }]), 'refused')
+  assert.equal(job.status, 'failed')
+  const after = (await api.get('')).json<TripView>().memory.sources
+  assert.deepEqual(after.map(source => source.id), before)
+  assert.ok(!after.some(source => /remove_stop|Manual edit/.test(source.text)))
+  // Without an accepted itinerary a manual add is refused as well, and leaves no source behind.
+  const trip = readTrip(api.db, 'taipei')!
+  trip.accepted = null
+  trip.pending = []
+  saveTrip(api.db, trip)
+  const none = await api.plan({ ...manual([{ kind: 'remove_stop', stopId: 's1' }]), base: { planVersion: 0, memoryRevision: 4 } }, 'no-itinerary')
+  assert.ok(none.status === 'failed')
+  assert.match(none.error.message, /accepted itinerary is needed/)
+  const view = (await api.get('')).json<TripView>()
+  assert.equal(view.memory.sources.filter(source => source.origin === 'app').length, 0)
 })
 
 test('a failed job write rolls back the replacement, predecessor status, source and operation receipt', async t => {

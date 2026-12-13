@@ -28,6 +28,8 @@ import { LateSheet } from './LateSheet'
 import { MoveSheet, type MoveOption } from './MoveSheet'
 import { SplitSheet, type SplitTime } from './SplitSheet'
 import { todayIn } from '../../platform/trips'
+import { readableSourceText } from '../memory/sources'
+import { isEmptyProposal, proposalNote } from '../chat/proposals'
 
 export { TransportScreen } from './TransportScreen'
 export type { Segment } from './model'
@@ -631,6 +633,9 @@ export function ProposalScreen({ proposal, view, busy, decideNote, onApply, onRe
   const preview = showAll || changed.length === 0 ? proposal.preview.days : changed
   const unchanged = proposal.preview.days.length - changed.length
   const waiting = proposal.status === 'pending'
+  // A plan that changes nothing: no Apply, one way to close it.
+  const empty = isEmptyProposal(proposal, view.accepted?.itinerary)
+  const notes = proposalNote(proposal)
   const from = proposal.base.planVersion
   const isWide = useWide()
   const confirm = useConfirm()
@@ -650,20 +655,21 @@ export function ProposalScreen({ proposal, view, busy, decideNote, onApply, onRe
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <VersionChips from={from} to={from + 1} pending={waiting} faded={proposal.status === 'stale' || proposal.status === 'rejected'} />
         <Mono size={11.5} color={p.soft} letterSpacing={0.6}>{statusText[proposal.status].toUpperCase()}</Mono>
-        <Meta style={{ marginLeft: 'auto' }}>{proposal.id}</Meta>
       </View>
-      <Copy muted>{waiting ? 'This preview does not change the accepted itinerary until you apply it.'
+      <Copy muted>{waiting && empty ? 'Nothing to change. The itinerary stays as it is.' : waiting ? 'This preview does not change the accepted itinerary until you apply it.'
         : proposal.status === 'stale' ? 'The trip changed after this proposal was made. Review the current itinerary before proposing a new change.'
           : `The current accepted version is v${view.accepted?.version ?? 0}.`}</Copy>
       {waiting && !!decideNote && <Notice tone="info" icon="blocked" accessibilityLabel={decideNote}><Text style={[font('body', 500), { fontSize: 13, lineHeight: 18, color: p.ink }]}>{decideNote}</Text></Notice>}
-      {waiting && !decideNote && <ButtonPair disabled={busy} primary={{ label: 'Apply', onPress: () => void apply() }} secondary={{ label: 'Keep original', onPress: () => void keep() }} />}
-      {waiting && onEdit && <Button kind="quiet" icon="spark" label="Change it with AI" disabled={busy} onPress={onEdit} style={{ alignSelf: 'flex-start' }} />}
+      {waiting && empty && notes.map((note, index) => <Copy key={index}>{note}</Copy>)}
+      {waiting && !decideNote && empty && <Button kind="quiet" label="Close" disabled={busy} onPress={onReject} style={{ alignSelf: 'flex-start' }} />}
+      {waiting && !decideNote && !empty && <ButtonPair disabled={busy} primary={{ label: 'Apply', onPress: () => void apply() }} secondary={{ label: 'Keep original', onPress: () => void keep() }} />}
+      {waiting && !empty && onEdit && <Button kind="quiet" icon="spark" label="Change it with AI" disabled={busy} onPress={onEdit} style={{ alignSelf: 'flex-start' }} />}
     </Panel>
     <Panel style={panelWide}>
       <Heading>What changes</Heading>
-      {proposal.differences.length === 0 && <Copy muted>No recorded differences.</Copy>}
+      {proposal.differences.length === 0 && <Copy muted>{empty ? 'Nothing to change.' : 'No recorded differences.'}</Copy>}
       {proposal.differences.map((difference, index) => <Copy key={index}>• {difference}</Copy>)}
-      {proposal.warnings.map((warning, index) => <Notice key={index} tone="amber" accessibilityLabel={`${warningLabel(warning.code)}. ${warning.message}`}>
+      {!(waiting && empty) && proposal.warnings.map((warning, index) => <Notice key={index} tone="amber" accessibilityLabel={`${warningLabel(warning.code)}. ${warning.message}`}>
         <Text style={[font('body', 500), { fontSize: 13, lineHeight: 18, color: p.amber }]}><Text style={font('body', 700)}>{warningLabel(warning.code)}</Text>{warning.message ? ` · ${warning.message}` : ''}</Text>
       </Notice>)}
     </Panel>
@@ -685,7 +691,7 @@ export function ProposalScreen({ proposal, view, busy, decideNote, onApply, onRe
       <Heading>Sources for this proposal</Heading>
       {proposal.sourceIds.map((id) => {
         const source = view.memory.sources.find((entry) => entry.id === id)
-        return <Copy key={id}>{source ? source.text : id}</Copy>
+        return source ? <Copy key={id}>{readableSourceText(source.text)}</Copy> : null
       })}
     </Panel>}
   </ProposalShell>

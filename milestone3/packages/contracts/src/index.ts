@@ -92,6 +92,9 @@ export type Mode = 'walk' | 'rail' | 'bus' | 'taxi' | 'bike' | 'drive'
 export type RouteOption = {
   id: Id; minutes: number | null; fare: { amount: number; currency: string } | null
   transfers: number | null; steps: { mode: Mode; label: string; minutes: number | null }[]
+  // True when the transit times come from a typical week (the same weekday and time, one to eight days ahead) because Google
+  // plans no transit for the real departure. Absent for times computed for the departure itself.
+  estimated?: true
 }
 export type Stop = {
   id: Id; candidateId: Id; start: string; end: string; sourceIds: Id[]
@@ -159,6 +162,9 @@ export type Proposal = {
 export type PlanningOption = { id: Id; label: string; sourceIds: Id[] }
 export type Outcome =
   | { kind: 'proposal'; proposalId: Id }
+  // The AI looked at the request and nothing has to change (the preview equals the accepted itinerary). No proposal is stored, so there is
+  // nothing to apply or keep; `notes` are the model's own words on why, in the members' language (never empty).
+  | { kind: 'answer'; notes: string[] }
   | { kind: 'clarify'; question: string; options?: PlanningOption[] }
   | { kind: 'memory'; revision: number }
   | { kind: 'summary'; summaryId: Id; sourceIds: Id[] }
@@ -257,6 +263,8 @@ export interface TripPort {
 }
 export type PlaceFacts = {
   placeId: Id; openingIntervals: { start: string; end: string }[] | null
+  // True when the intervals come from the usual weekly hours because Google's dated hours do not reach the date (holidays may differ).
+  regularHours?: true
 }
 export interface MemoryPort {
   ingest(input: ScopedSource): Promise<void>
@@ -341,6 +349,8 @@ export type ChatEntry = { id: Id; at: string } & (
   | { kind: 'clarify'; jobId: Id; question: string; options?: PlanningOption[] }
   // The AI's result: a pending change. Read it with GET /trips/{t}/proposals/{proposalId} (its status says whether it was applied or kept).
   | { kind: 'proposal'; jobId: Id; proposalId: Id }
+  // The AI's result when nothing has to change: only its note, no proposal (the `answer` Outcome of the job). Shown as "Nothing to change".
+  | { kind: 'answer'; jobId: Id; notes: string[] }
   // The job's progress line. `working` is written when the request is accepted, with the steps the app shows; a job that ended without a result
   // writes `failed` or `cancelled` (with the error). A `working` entry with no later entry of the same jobId is still running.
   | { kind: 'status'; jobId: Id; state: 'working'; steps: string[] }

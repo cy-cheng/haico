@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Candidate, Place } from '@waymark/contracts'
-import { interpretValidator, nearWords } from './assist.js'
+import type { Candidate, Place, TripView } from '@waymark/contracts'
+import { interpretInstruction, interpretSchema, interpretValidator, nearWords, requestText } from './assist.js'
 import { extractValidator } from './extract.js'
 import { searchSpec } from './import.js'
 
@@ -61,4 +61,36 @@ test('a search that names a landmark looks the landmark up and lists what is aro
   await searchSpec(places, 't', { label: '鼎泰豐', city: null, near: null, note: null }, { center: at(25.04, 121.53), city: null })
   assert.deepEqual(calls, ['near 鼎泰豐 25.04,121.53 30000'])
   assert.ok(nearWords.test('台北101附近的星巴克') && nearWords.test('Starbucks near Taipei 101') && !nearWords.test('鼎泰豐'))
+})
+
+test('the request text labels every accepted day with its number and weekday, and the interpreter is told to keep the member\'s day numbers', () => {
+  const stop = (id: string, candidateId: string) => ({ id, candidateId, start: '2027-04-03T09:00:00+08:00', end: '2027-04-03T11:00:00+08:00', sourceIds: [] })
+  const day = (date: string, stops: ReturnType<typeof stop>[]) => ({ date, departAt: date + 'T08:00:00+08:00', stops, legs: [], split: null })
+  const view = {
+    trip: { name: 'Taipei', firstDate: '2027-04-02', lastDate: '2027-04-04', timezone: 'Asia/Taipei', details: null },
+    members: [], collection: 'active', pending: [],
+    memory: { candidates: [{ ...candidate('npm'), label: 'National Palace Museum' }], summaries: [] },
+    accepted: { version: 1, confirmedBy: [], itinerary: { days: [day('2027-04-02', []), day('2027-04-03', [stop('s1', 'npm')]), day('2027-04-04', [])] } },
+  } as unknown as TripView
+  const text = requestText(view, { text: 'Day 3 可以晚一點出發嗎？', hasLinks: false })
+  const plan = JSON.parse(/^acceptedPlan: (.*)$/m.exec(text)![1])
+  assert.deepEqual(plan.days.map((item: { day: number; label: string; date: string }) => [item.day, item.label, item.date]), [
+    [1, 'Day 1 · Fri 2027-04-02', '2027-04-02'], [2, 'Day 2 · Sat 2027-04-03', '2027-04-03'], [3, 'Day 3 · Sun 2027-04-04', '2027-04-04'],
+  ])
+  assert.match(plan.days[1].stops[0], /National Palace Museum/)
+  assert.match(interpretInstruction, /keep the member's day numbers and dates exactly as written \(Day 3 stays Day 3/)
+  assert.match(interpretInstruction, /never resolve a day by guessing which day holds a place/)
+})
+
+test('going back to an earlier version is its own action, with a short lead-in in the member\'s language, and is never read as a plan change', () => {
+  const validate = interpretValidator([], { text: '我覺得舊的 Day 3 比較好，可以改回上一版嗎？', repliedText: null, hasLinks: false })
+  const none = { places: [], targetId: null, instruction: null, answer: null }
+  assert.deepEqual(validate({ ...none, action: 'restore', answer: '好的，我列出之前的版本，你可以選一個。' }),
+    { ok: true, value: { action: 'restore', answer: '好的，我列出之前的版本，你可以選一個。' } })
+  assert.deepEqual(validate({ ...none, action: 'restore' }), { ok: true, value: { action: 'restore', answer: null } })
+  assert.deepEqual(validate({ ...none, action: 'restore', answer: 'x'.repeat(500) }), { ok: true, value: { action: 'restore', answer: 'x'.repeat(300) } })
+  assert.ok((interpretSchema.properties.action.enum as string[]).includes('restore'))
+  assert.match(interpretInstruction, /"restore": they want to go back to, undo to or use an earlier version of the whole plan/)
+  assert.match(interpretInstruction, /改回上一版/)
+  assert.match(interpretInstruction, /never answer these with "plan"/)
 })

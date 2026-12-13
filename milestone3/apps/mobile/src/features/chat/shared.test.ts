@@ -115,6 +115,16 @@ const base = (entries: Entry[], extra: Partial<ThreadInput> = {}): ThreadInput =
 })
 const kinds = (thread: ChatEntry[]) => thread.map((entry) => entry.kind ?? entry.role)
 
+test('an answer that changes nothing shows as the note, ends the running line, and is not a proposal', () => {
+  const answered: Entry = { id: '3', at, kind: 'answer', jobId: 'j1', notes: ['Day 2 stays free, as you chose.'] }
+  const thread = buildThread(base([message(1, 'mia', 'Keep Day 2 free', 'j1'), working(2, 'j1'), answered]))
+  assert.deepEqual(kinds(thread), ['member', 'nothing'])
+  assert.deepEqual(thread[1], { kind: 'nothing', id: 'nothing-j1', notes: ['Day 2 stays free, as you chose.'] })
+  // A saved-poll card of this device that already owns the job shows it itself.
+  assert.deepEqual(kinds(buildThread(base([message(1, 'mia', 'Keep Day 2 free', 'j1'), answered], { claimed: new Set(['j1']) }))), ['member'])
+  assert.deepEqual(proposalIdsOf([answered]), [])
+})
+
 test('messages carry who sent them: "You" for the viewer, the member\'s name for others, "(left)" for someone gone', () => {
   const thread = buildThread(base([message(1, 'alex', 'Plan day 2'), message(2, 'mia', 'Make it slower'), message(3, 'ben', 'Add the night market'), message(4, 'zed', 'hi')]))
   assert.deepEqual(thread.map((entry) => entry.kind ? '' : `${entry.role}:${entry.author}:${entry.text}`), [

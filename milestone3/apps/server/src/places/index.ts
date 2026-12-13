@@ -1,7 +1,7 @@
 import type { MemoryPort, Place } from '@waymark/contracts'
 import { fetchProviderJson, ProviderError, providerAttempt, record, withRetry } from '../model/provider.js'
 import type { AttemptDetails, ObserveProvider, ProviderFetch, RetryOptions } from '../model/provider.js'
-import { currentOpeningIntervals, tripDayWindow } from './hours.js'
+import { openingFacts, tripDayWindow } from './hours.js'
 
 export const PLACES_BASE_URL = 'https://places.googleapis.com/v1/places'
 
@@ -14,7 +14,7 @@ const requestTimeoutMs = 10_000
 const searchFields = 'places.id,places.displayName,places.formattedAddress,places.addressComponents,places.location,places.primaryType,places.types,places.photos'
 // The same fields as one result of a text search, for Place Details by ID (same Pro tier, no `places.` prefix).
 const detailFields = 'id,displayName,formattedAddress,addressComponents,location,primaryType,types,photos'
-const factsFields = 'id,timeZone,businessStatus,currentOpeningHours.periods'
+const factsFields = 'id,timeZone,businessStatus,currentOpeningHours.periods,regularOpeningHours.periods'
 // Which address component names the city, in order of preference. Google's levels mean different things in different countries:
 // in Taiwan level 1 is the city or county ("Taipei City", "New Taipei City"), while level 3 is a village or a district, so level 3 would
 // answer "Liming Village". Elsewhere a locality (or UK postal town) is the city, and the old fallback to level 3 stays for places without
@@ -111,7 +111,7 @@ export function createGooglePlaces({ fetch, now = () => new Date(), observe, ret
             method: 'GET', headers: { 'x-goog-fieldmask': factsFields }, signal: AbortSignal.timeout(requestTimeoutMs),
           }, details))
         if (payload?.id !== placeId) throw new ProviderError('google_places', 'invalid_response')
-        return { placeId, openingIntervals: currentOpeningIntervals(payload, window, now()) }
+        return { placeId, ...openingFacts(payload, window, now()) }
       })
     },
   }

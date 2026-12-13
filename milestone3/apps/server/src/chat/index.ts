@@ -43,6 +43,7 @@ function clean(entry: NewChatEntry): NewChatEntry {
     case 'clarify':
       return { ...entry, question: cut(entry.question, maxChatText),
         ...(entry.options && { options: entry.options.slice(0, maxOptions).map(option => ({ ...option, label: cut(option.label, maxLabel) })) }) }
+    case 'answer': return { ...entry, notes: entry.notes.slice(0, maxOptions).map(note => cut(note, maxChatText)) }
     case 'status':
       if (entry.state === 'failed') return { ...entry, error: { code: entry.error.code, message: cut(entry.error.message, maxMessage) } }
       return entry

@@ -1,6 +1,8 @@
 import type { GenerationInput, Itinerary, PlanRequest, TripView } from '@waymark/contracts'
-import { localClock, offsetFor } from './time.js'
+import { localClock, offsetFor, tripDates } from './time.js'
 import { factsKey, type FactsMap } from './check.js'
+import { dayLabel, dayNumber } from './day-label.js'
+import { membersLanguage } from './language.js'
 
 export const instruction = `You plan trips for a group. Answer with one JSON object that matches the schema. Never write anything else.
 
@@ -10,14 +12,16 @@ Rules
 - Keep the stops of a day in time order. To change their order use a reorder change; a retime must not move a stop past its neighbour.
 - Stops on one day must not overlap, and there must be time to travel between places. Do not schedule a place outside its opening hours when hours are given. If hours are null, the hours are unknown.
 - A day may have a split: two groups go separately after one stop and meet again at a meetup stop at a fixed time. Never change a split, its groups or its meetup unless the request names it. People listed in formerMembers have left the trip: keep them in an existing split exactly as it is, and never put them in a new group.
-- If the request has a window, put every new stop inside it and leave everything outside it exactly as it is. If it has a date, change only that day.
+- If the request has a window, put every new stop inside it and leave everything outside it exactly as it is. If it has a date, change only that day, except that a place may move between that day and another one (remove it there, add it here, or the reverse); leave everything else on the other day as it is.
+- Day numbers in the request ("Day 3") refer to the "day" labels in the input (Day 1 is the first date). If the request names a day and a place that is on a different day, do not change a different day: answer with kind "clarify" and ask which one the members mean.
+- Never add a place that is already in the itinerary. To put it on another day, move it: remove its stop and add the place on the new day in the same patch. Add a second stop for it only when the request asks for a second visit.
 - A window or a day does not have to be filled. When the members want time left free ("leave the rest free", "keep only X", "keep time free"), schedule only what they named, remove stops they no longer want in that window, and never add a stop to fill the rest. Free time is a valid plan.
 - kind "patch": use it to change an existing itinerary with the fewest changes. Fill "changes" and set "days" to []. When the itinerary already is what the members asked for (for example the window is already free and no named place has to be added), send "changes" as [] and one warning in "warnings" that says what stays as it is and why; do not invent a change.
 - kind "drafted": use it only to build a plan from nothing or to rebuild it. Fill "days" with every day of the trip and set "changes" to [].
 - kind "clarify": use it only when the request cannot be planned without a choice, and no choice or answer was given. Ask one question with two to four options, each with an id, a short label and the source IDs that support it. Set "changes" and "days" to [].
 - kind "infeasible": use it when the request cannot be satisfied. Put the concrete conflict in "reason" so the members can fix it.
 - Members react to each candidate: "votes" lists who chose mustGo (must go), want (want to go), noOpinion or skip (do not want to go), by member name. Plan around them: schedule mustGo places first, then want places. Never schedule a place that any member put under skip unless the request names it or more members chose mustGo or want than skip. Places nobody has reacted to are open for the plan to use. Spread the places over the days of the trip instead of piling them onto one day, and do not leave a day empty while places the group wants are still unscheduled.
-- Write every text a member will read (warnings, reasons, questions, option labels) in the language the members mostly write in, which the sources and the request show. Keep IDs, keys and kind values exactly as the schema names them.
+- Write every text a member will read (warnings, reasons, questions, option labels) in exactly the language named by "language" in the input. Keep IDs, keys and kind values exactly as the schema names them.
 - Fill unused fields with null or []. "sourceIds" lists the sources that justify the plan. Add a warning for anything the members should double-check.`
 
 const reactionNames = { heart: 'mustGo', check: 'want', minus: 'noOpinion', cross: 'skip' } as const
@@ -40,7 +44,7 @@ function itineraryView(itinerary: Itinerary, view: TripView) {
   const stop = (item: Itinerary['days'][number]['stops'][number]) =>
     ({ id: item.id, candidateId: item.candidateId, label: name(item.candidateId), start: item.start, end: item.end })
   return itinerary.days.map(day => ({
-    date: day.date, departAt: day.departAt, stops: day.stops.map(stop),
+    day: dayNumber(day.date, view.trip.firstDate), label: dayLabel(day.date, view.trip.firstDate), date: day.date, departAt: day.departAt, stops: day.stops.map(stop),
     split: day.split && { afterStopId: day.split.afterStopId, meetingStopId: day.split.meetingStopId,
       groups: day.split.branches.map(branch => ({ memberIds: branch.memberIds, stops: branch.stops.map(stop) })) },
     legs: day.legs.filter(leg => leg.minutes !== null).map(leg => ({ from: leg.fromStopId, to: leg.toStopId, minutes: leg.minutes })),
@@ -64,7 +68,9 @@ export function renderInput(input: GenerationInput, start: Itinerary | null, vie
   }
   const data = {
     trip: { name: input.trip.name, timezone: zone, firstDate: input.trip.firstDate, lastDate: input.trip.lastDate,
-      utcOffsets: Object.fromEntries(dates.map(date => [date, offsetFor(date, zone)])), details: input.trip.details },
+      utcOffsets: Object.fromEntries(dates.map(date => [date, offsetFor(date, zone)])), details: input.trip.details,
+      days: tripDates(input.trip.firstDate, input.trip.lastDate).map(date => ({ day: dayNumber(date, input.trip.firstDate), label: dayLabel(date, input.trip.firstDate), date })) },
+    language: membersLanguage(request, input.memory.sources, zone).name,
     members: input.members,
     ...(view.formerMembers?.length && { formerMembers: view.formerMembers }),
     request: { kind: request.kind, instruction: request.instruction ?? null, context: request.context ?? null },

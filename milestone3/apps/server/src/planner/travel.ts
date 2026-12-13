@@ -1,9 +1,13 @@
 import type { Day, Itinerary, Leg, RoutesPort, Stop, TripView, Warning } from '@waymark/contracts'
 import { canonical } from '../jobs/canonical.js'
+import type { MemberLanguage } from './language.js'
+import { planMessages } from './messages.js'
 import { localClock } from './time.js'
 
 const maxLookups = 8
 const MINUTE = 60_000
+// A walking-only answer longer than this is not trusted as the travel time: transit was wanted and is missing from the answer.
+const maxWalkOnlyMinutes = 30
 
 type Located = { day: Day; leg: Leg; from: Stop; to: Stop }
 
@@ -11,7 +15,7 @@ type Located = { day: Day; leg: Leg; from: Stop; to: Stop }
 // The time is written only when the gap between the two stops allows for it. Otherwise the leg stays unknown and a
 // warning says the trip is tight. A Routes failure leaves the leg unknown: the plan is still reviewable.
 export async function estimateTravel(
-  view: TripView, base: Itinerary | null, preview: Itinerary, routes: RoutesPort | undefined, signal?: AbortSignal,
+  view: TripView, base: Itinerary | null, preview: Itinerary, routes: RoutesPort | undefined, signal?: AbortSignal, language?: MemberLanguage,
 ): Promise<Warning[]> {
   const warnings: Warning[] = []
   if (!routes) return warnings
@@ -36,18 +40,28 @@ export async function estimateTravel(
     const toPlace = placeOf(to)
     if (!fromPlace || !toPlace || fromPlace === toPlace) continue
     let minutes: number | null = null
+    let estimated = false
+    let walkingOnly = true
     try {
       const options = await routes.options(fromPlace, toPlace, from.end, ['rail', 'bus', 'walk'])
-      for (const option of options) if (option.minutes !== null && (minutes === null || option.minutes < minutes)) minutes = option.minutes
+      for (const option of options) {
+        if (option.minutes === null) continue
+        if (option.steps.length === 0 || option.steps.some(step => step.mode !== 'walk')) walkingOnly = false
+        if (minutes === null || option.minutes < minutes) { minutes = option.minutes; estimated = option.estimated === true }
+      }
     } catch {
       continue
     }
     if (minutes === null) continue
+    // Transit was asked for. When only walking came back, the transit answer is missing (no transit planned for that time, or that request
+    // failed), and a long walk says nothing about the real travel time: the leg stays unknown instead of being warned about.
+    if (walkingOnly && minutes > maxWalkOnlyMinutes) continue
     const gap = Math.floor((Date.parse(to.start) - Date.parse(from.end)) / MINUTE)
     if (gap >= minutes) leg.minutes = minutes
     else {
       warnings.push({ code: 'TRAVEL_TIGHT', stopId: to.id,
-        message: `${label(from)} to ${label(to)} takes about ${minutes} min, but ${gap} min are planned between ${localClock(from.end, view.trip.timezone)} and ${localClock(to.start, view.trip.timezone)} on ${day.date}.` })
+        message: planMessages(language).travelTight({ from: label(from), to: label(to), minutes, estimated, gap,
+          start: localClock(from.end, view.trip.timezone), end: localClock(to.start, view.trip.timezone), date: day.date }) })
     }
   }
   return warnings

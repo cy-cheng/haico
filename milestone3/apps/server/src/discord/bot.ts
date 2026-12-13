@@ -7,6 +7,7 @@ import { createCardAdapter, type CardAdapter, type CardAdapterOptions } from './
 import { createMessageCollector, createMessageHandler, type IncomingMessage, type MessageLifecycle } from './messages.js'
 import type { CardInteraction, CardStore, CardTrips, ScopeStart } from './ports.js'
 import { createReviewAdapter, type ReviewAdapterOptions } from './review-adapter.js'
+import type { ReviewMessage } from './review-cards.js'
 import { createDiscordTransport, type MemberResolver } from './transport.js'
 
 // The environment variable that holds the bot token. This file is the only place that reads it.
@@ -53,6 +54,10 @@ export type DiscordBot = {
   cards: CardAdapter
   // The #20/#21 adapter. Cards saved in `reviewStore` are already registered when `startDiscordBot` returns.
   review: ReturnType<typeof createReviewAdapter>
+  // Posts a message of the bot's own in a channel (the one-time welcome). Rejects when the channel cannot be written to.
+  post(channelId: string, message: ReviewMessage): Promise<unknown>
+  // The bot's own Discord user ID, once it is logged in.
+  userId(): string | undefined
   // The guild a channel belongs to, for jump links. Undefined for a channel the bot cannot see.
   guildOf(channelId: string): Promise<string | undefined>
   // Reads a channel's earlier messages into the trip (bounded, oldest first, safe to repeat). `since` is the first message wanted.
@@ -121,8 +126,12 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
   }
   // The review adapter tells the card adapter when a proposal was decided, so the #19 draft card closes. The card adapter is built next.
   const late: { cards?: CardAdapter } = {}
+  async function guildOf(channelId: string): Promise<string | undefined> {
+    const channel = await client.channels.fetch(channelId).catch(() => null)
+    return channel && 'guildId' in channel && channel.guildId ? channel.guildId : undefined
+  }
   const review = createReviewAdapter(deps.trips, transport, deps.appOrigin, {
-    calendarLinks: deps.calendarLinks, store: deps.reviewStore,
+    calendarLinks: deps.calendarLinks, store: deps.reviewStore, botId: () => client.user?.id, guildOf,
     onProposalChanged: async (actor, tripId, proposalId) => { await late.cards?.refreshProposal(actor, tripId, proposalId) },
   })
   review.restore()
@@ -222,10 +231,9 @@ export async function startDiscordBot(deps: DiscordBotDeps): Promise<DiscordBot>
   }
   return {
     client, cards, review, backfill, catchUp, readEarlier: { forSummary: readForSummary, afterCollect: readAfterCollect },
-    async guildOf(channelId) {
-      const channel = await client.channels.fetch(channelId).catch(() => null)
-      return channel && 'guildId' in channel && channel.guildId ? channel.guildId : undefined
-    },
+    guildOf,
+    post: (channelId, message) => transport.postMessage(channelId, message),
+    userId: () => client.user?.id,
     idle,
     async close() {
       await idle()

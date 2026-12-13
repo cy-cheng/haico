@@ -20,7 +20,9 @@ import { inviteLink, readDestination, readLink } from './src/platform/destinatio
 import type { SavedSummary } from '@waymark/contracts'
 import { ChatHeader, ChatScreen, votesLine, type ChatContext, type ChatEntry, type ChatWorking, type Clarification, type ProposalCard } from './src/features/chat/ChatScreen'
 import { firstChangedDate, wantsFullDraft } from './src/features/chat/diff'
-import { dateFromText, dayContext, dayLabel, dayOptions, pollInstruction, pollTarget, windowLabel, type QuickPrompt, type Window } from './src/features/chat/prompts'
+import { editHint, withCurrentHints } from './src/features/chat/proposals'
+import { baseOf, isStaleBase, sendOnLatest } from './src/features/chat/resend'
+import { dateFromText, dayContext, dayLabel, dayOptions, pollInstruction, pollTarget, quickPrompts, windowLabel, type QuickPrompt, type Window } from './src/features/chat/prompts'
 import { CreateTripScreen } from './src/features/manage/CreateTripScreen'
 import { ManageScreen } from './src/features/manage/ManageScreen'
 import { MemoryScreen } from './src/features/memory/MemoryScreen'
@@ -187,6 +189,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   const [clarify, setClarify] = useState<Clarification | null>(null)
   const [context, setContext] = useState<ChatContext | null>(null)
   const [editing, setEditing] = useState('')
+  // Changing a proposal with AI ends with that proposal: once it is applied, kept or replaced, later messages are new requests.
+  useEffect(() => { if (editing && view && !view.pending.some((entry) => entry.id === editing)) setEditing('') }, [view, editing])
   /** Text typed while a request was running: handed to the chat composer instead of being dropped. */
   const [chatDraft, setChatDraft] = useState('')
   const [working, setWorking] = useState<ChatWorking | null>(null)
@@ -736,15 +740,16 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   /** What the thread shows: the server's conversation (or, in the offline demo, the local one) and the entries only this device has. */
   const claimed = useMemo(() => claimedJobs(chat), [chat])
   const conversation = useMemo<ChatEntry[]>(() => {
-    if (!sharedOn || !view || !member) return chat
+    const local = view ? withCurrentHints(chat, view.pending.map((entry) => entry.id), editing) : chat
+    if (!sharedOn || !view || !member) return local
     const thread = buildThread({
       entries: shared.entries, viewerId: member.id, people: view, proposals: knownProposals, unavailable: unreadable, claimed, echoes, picks,
       before: (entry) => entry.status === 'pending' ? view.accepted?.itinerary ?? null : entry.base.planVersion > 0 ? baseMap[entry.base.planVersion] ?? null : null,
       detail: (option) => optionDetail(view, option),
     })
-    return [...thread, ...chat]
+    return [...thread, ...local]
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sharedOn, view, member, shared.entries, knownProposals, unreadable, claimed, echoes, picks, baseMap, chat])
+  }, [sharedOn, view, member, shared.entries, knownProposals, unreadable, claimed, echoes, picks, baseMap, chat, editing])
   /** The AI's open question: the composer's reply answers it. */
   const openQuestion = sharedOn ? openClarification(shared.entries) : clarify
   /** Statuses the server has told us (decided proposals) win over what this device last recorded. */
@@ -818,6 +823,13 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
                 setChat((old) => [...old, { role: 'waymark', text: 'Your preview is ready to review.' }])
                 setStack((current) => [...current.filter((entry) => entry.kind !== 'proposal'), { kind: 'proposal', id: result.proposalId }])
               }
+            } else if (result.kind === 'answer') {
+              // Nothing to change: the AI's note, and no proposal to review. On a server the conversation shows it itself, except under a
+              // saved-poll card of this device that already owns this job.
+              setClarify(null)
+              setEditing('')
+              if (!target) { setTab('chat'); setStack([]) }
+              if (!sharedOn || target?.entryId) setChat((old) => [...old, { kind: 'nothing', id: `nothing-${jobId}`, notes: result.notes }])
             } else if (result.kind === 'clarify') {
               const asked = jobId
               setTab('chat')
@@ -845,7 +857,11 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
 
   function plan(request: PlanRequest, replacesProposalId?: string, target?: ChatTarget): Promise<boolean> {
     if (!view) return Promise.resolve(false)
-    return work({ kind: 'plan', base: { planVersion: view.accepted?.version ?? 0, memoryRevision: view.memory.revision }, request, replacesProposalId }, target)
+    // A new request in words runs again on the latest trip when it was made against an old one (409 STALE_BASE): it applies nothing.
+    return sendOnLatest({
+      view, replaces: replacesProposalId, request, error: () => lastError.current, reload: () => refresh(tripId),
+      send: (snapshot, replaces) => work({ kind: 'plan', base: baseOf(snapshot), request, replacesProposalId: replaces }, target),
+    })
   }
 
   /**
@@ -871,6 +887,18 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     else sendChat(prompt.text, { context: undefined, editing: '', clarify: null })
   }
 
+  /** The first-plan request, from the place sheet: the same message as the "Plan our 3 days" button in AI Chat, sent from the chat. */
+  function firstPlan() {
+    const prompt = view ? quickPrompts(view, date)[0] : undefined
+    if (!prompt) return
+    setTab('chat')
+    setStack([])
+    setClarify(null)
+    setEditing('')
+    setFailure(null)
+    quick(prompt)
+  }
+
   /** A typed message: answers an open question, drafts the whole trip ("Plan our 3 days", C1) or revises the accepted plan. */
   function sendChat(instruction: string, state: { context?: PlanContext; editing: string; clarify: Clarification | null } = { context: context?.data, editing, clarify: openQuestion }) {
     if (!view || offlineBlock('chat')) return
@@ -878,8 +906,10 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     const accepted = view.accepted
     const days = dateRange(view.trip.firstDate, view.trip.lastDate)
     // On a server the message shows at once and is replaced by the server's entry; in the demo it stays in the local thread.
-    if (sharedOn) setEchoes((old) => [...old, { id: actionKey(), text: instruction, after: latestId(sharedRef.current) }])
-    else setChat((old) => [...old, { role: 'you', text: instruction }])
+    const echo = { id: actionKey(), text: instruction, after: latestId(sharedRef.current) }
+    const bubble: ChatEntry = { role: 'you', text: instruction }
+    if (sharedOn) setEchoes((old) => [...old, echo])
+    else setChat((old) => [...old, bubble])
     if (state.clarify) {
       const asked = state.clarify.jobId
       const entry = conversation.find((item) => item.kind === 'choice' && item.origin.kind === 'clarify' && item.origin.jobId === asked)
@@ -890,8 +920,14 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     // A message that names one day of the trip ("Day 2 afternoon", "the last day") plans that day; naming none leaves the day to the planner.
     const named = !state.editing && accepted ? dateFromText(instruction, days) : undefined
     const requestContext = whole ? undefined : state.context ?? (named ? { date: named } : undefined)
-    plan(whole || (!accepted && !state.editing) ? { kind: 'draft', instruction, context: requestContext } : { kind: 'revise', instruction, context: requestContext },
-      state.editing || undefined, { context: requestContext })
+    void plan(whole || (!accepted && !state.editing) ? { kind: 'draft', instruction, context: requestContext } : { kind: 'revise', instruction, context: requestContext },
+      state.editing || undefined, { context: requestContext }).then((done) => {
+      // Still out of date after the automatic second try: the words go back into the composer, so nothing typed is lost, and the error stays on screen.
+      if (done || !active.current || !isStaleBase(lastError.current)) return
+      setEchoes((old) => old.filter((entry) => entry.id !== echo.id))
+      setChat((old) => old.filter((entry) => entry !== bubble))
+      setChatDraft(instruction)
+    })
   }
 
   /** C7: picking an A/B/C option. A new pick replaces the still-pending proposal of the previous pick. */
@@ -1119,6 +1155,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       candidate={entry} actor={actor} busy={locked} resolveAvailable={features.placeLookup} onEdit={(edit) => void command({
         kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit,
       })} onPlan={(slot) => plan({ kind: 'manual', changes: [{ kind: 'add_stop', candidateId: entry.id, ...slot }] })}
+      onFirstPlan={features.planning && !snapshot.accepted ? firstPlan : undefined}
       onSearch={(query) => client.search(tripId, query)} onExternal={secureExternal} {...sheet}
       onRemove={() => excludePlace(entry.id, sheet ? undefined : async () => back())}
       onOpenDay={(day) => { setStack([]); setTab('trip'); setDate(day); setDateChosen(true) }} />
@@ -1157,7 +1194,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           setContext(null)
           setClarify(null)
           setEditing(proposal.id)
-          setChat((old) => [...old, { role: 'waymark', text: `What should change in proposal ${proposal.id}?` }])
+          setChat((old) => [...old, { role: 'waymark', text: editHint, hintFor: proposal.id }])
         } : undefined} />
     }
     if (screen?.kind === 'transport') return <TransportScreen key={`${screen.segment.from}/${screen.segment.to}`} segment={screen.segment}
