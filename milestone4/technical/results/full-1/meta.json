@@ -1,0 +1,28 @@
+{
+ "runId": "full-1",
+ "startedAt": "2026-12-13T04:05:55.187Z",
+ "model": "anthropic/claude-sonnet-5.5",
+ "cases": [
+  "T01",
+  "T02",
+  "T03",
+  "T04",
+  "T05",
+  "T06",
+  "T07",
+  "T08",
+  "T09",
+  "T10",
+  "T11",
+  "T12"
+ ],
+ "conditions": [
+  "W",
+  "A1",
+  "B0"
+ ],
+ "runs": 3,
+ "commit": "096419e",
+ "node": "v22.23.1",
+ "maxTokens": 6000
+}

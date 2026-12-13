@@ -50,7 +50,7 @@ results/<runId>/{meta.json,scores.csv,summary.txt}
 
 * `frozenHours`: `"placeId|date"` -> `["10:00-17:00"]` (intervals, trip-local), `[]` (closed all day) or `null` (unknown). The runner serves exactly this as the Places lookup (`collectFacts`); B0 gets the same values as text. Every condition sees identical facts.
 * Travel times are frozen in the trip file (`eval.travelMinutes`, by candidate pair, derived once from the coordinates). The runner serves them as the Routes port (`estimateTravel`); existing legs of the accepted itinerary carry them, so W and B0 both see them on existing legs only.
-* The member's request is stored as an app source (JSON text of the request), like `trip/service.ts` does, so W's `requestSourceId` and `sources` look like production. B0 gets it as the `REQUEST` section instead of a chat line.
+* The member's request is stored as an app source (readable text from `trip/request-text.ts` `planRequestText`), like `trip/service.ts` does, so W's `requestSourceId` and `sources` look like production. B0 gets it as the `REQUEST` section instead of a chat line.
 * `expected.kinds`: acceptable response kinds among `proposal`, `no_change` (a patch that changes nothing), `clarify`, `infeasible`.
 * `expected.scope`: `dates` the request may touch, optional `window` ("HH:MM" pair), `mayChange` (candidate IDs or `"*"`), `departAtDates`, `splitMayChange`. `null` for the draft case.
 * `expected.named`: candidates the request names (exempt from V6). `expected.forbiddenCandidates`: scheduling one counts as V6.
