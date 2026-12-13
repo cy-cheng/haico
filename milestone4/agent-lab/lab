@@ -1,0 +1,54 @@
+#!/bin/sh
+# Agent lab: the real Waymark server with a simulated Discord channel, plus the Waymark web app in a headless browser.
+#   lab <slot> up [sim flags...]   start slot 1–5 (fresh database every time)
+#   lab <slot> discord <args...>   the group chat (see: lab <slot> discord help)
+#   lab <slot> app <args...>       the Waymark app (see: lab <slot> app help)
+#   lab <slot> status | down
+set -eu
+LAB=$(cd "$(dirname "$0")" && pwd)
+M3="$LAB/../../milestone3"
+SLOT=${1:?usage: lab <slot 1-5> up|down|status|discord|app ...}
+shift
+CMD=${1:?usage: lab <slot> up|down|status|discord|app ...}
+shift
+case "$SLOT" in [1-5]) ;; *) echo "slot must be 1-5" >&2; exit 2 ;; esac
+SIM_PORT=$((4100 + SLOT * 10)); API_PORT=$((4200 + SLOT * 10)); BROWSER_PORT=$((4300 + SLOT * 10))
+RUN="$LAB/runs/slot$SLOT"
+export SIM_PORT BROWSER_PORT
+
+case "$CMD" in
+  up)
+    "$0" "$SLOT" down >/dev/null 2>&1 || true
+    rm -rf "$RUN"; mkdir -p "$RUN"
+    if [ "$#" -eq 0 ]; then
+      set -- --cast mia:Mia,alex:Alex,ben:Ben,yuki:Yuki --trip-name "Taipei Spring Trip" --first-date 2027-04-02 --last-date 2027-04-04 \
+        --timezone Asia/Taipei --channel-name taipei-trip --cities Taipei
+    fi
+    # The whole group is redirected, so no process keeps the caller's stdout open.
+    ( cd "$M3" && exec setsid node --env-file=.env --import tsx tools/discord-sim/sim.ts --port "$SIM_PORT" --api-port "$API_PORT" \
+        --web-dir "$LAB/.web" --out "$RUN" "$@" ) > "$RUN/sim.log" 2>&1 < /dev/null &
+    echo $! > "$RUN/sim.pid"
+    i=0; until curl -sf "http://127.0.0.1:$SIM_PORT/health" >/dev/null 2>&1; do
+      i=$((i + 1)); [ $i -gt 90 ] && { echo "sim did not start; see $RUN/sim.log" >&2; tail -20 "$RUN/sim.log" >&2; exit 1; }; sleep 1; done
+    ( exec setsid node "$LAB/browser.mjs" --port "$BROWSER_PORT" --sim "http://127.0.0.1:$SIM_PORT" --app "http://127.0.0.1:$API_PORT" \
+        --out "$RUN" ) > "$RUN/browser.log" 2>&1 < /dev/null &
+    echo $! > "$RUN/browser.pid"
+    i=0; until curl -sf "http://127.0.0.1:$BROWSER_PORT/health" >/dev/null 2>&1; do
+      i=$((i + 1)); [ $i -gt 60 ] && { echo "browser did not start; see $RUN/browser.log" >&2; exit 1; }; sleep 1; done
+    echo "slot $SLOT up: chat sim :$SIM_PORT, app :$API_PORT, browser :$BROWSER_PORT, files in $RUN"
+    ;;
+  down)
+    for name in browser sim; do
+      if [ -f "$RUN/$name.pid" ]; then kill "$(cat "$RUN/$name.pid")" 2>/dev/null || true; rm -f "$RUN/$name.pid"; fi
+    done
+    curl -sf -X POST "http://127.0.0.1:$SIM_PORT/stop" >/dev/null 2>&1 || true
+    echo "slot $SLOT down"
+    ;;
+  status)
+    curl -sf "http://127.0.0.1:$SIM_PORT/health" && echo " (chat sim)" || echo "chat sim not running"
+    curl -sf "http://127.0.0.1:$BROWSER_PORT/health" >/dev/null && echo "browser ok" || echo "browser not running"
+    ;;
+  discord) exec node "$M3/tools/discord-sim/sim-cli.mjs" "$@" ;;
+  app) exec node "$LAB/app-cli.mjs" "$@" ;;
+  *) echo "unknown command $CMD" >&2; exit 2 ;;
+esac

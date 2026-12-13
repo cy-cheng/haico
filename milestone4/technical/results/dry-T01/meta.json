@@ -1,0 +1,17 @@
+{
+ "runId": "dry-T01",
+ "startedAt": "2026-12-12T19:51:00.571Z",
+ "model": "anthropic/claude-sonnet-5.5",
+ "cases": [
+  "T01"
+ ],
+ "conditions": [
+  "W",
+  "A1",
+  "B0"
+ ],
+ "runs": 1,
+ "commit": "75244bd",
+ "node": "v22.23.1",
+ "maxTokens": 6000
+}

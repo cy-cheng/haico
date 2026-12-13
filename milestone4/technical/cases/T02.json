@@ -1,0 +1,100 @@
+{
+ "id": "T02",
+ "title": "Three edits: move lunch to 13:00, add Hanamikoji after lunch, delete the tea house",
+ "trip": "kansai",
+ "seenInDevelopment": false,
+ "difficulty": "hard",
+ "asker": "alex",
+ "request": {
+  "kind": "revise",
+  "instruction": "Move the Day 2 lunch at Nishiki Market so it starts at 13:00, then add Hanamikoji in Gion after lunch, and delete the tea house."
+ },
+ "idealOutcome": "Patch with three edits: Nishiki Market on Day 2 starts at 13:00; Hanamikoji is added on Day 2 after lunch with room to walk there; the Namba Tea House stop on Day 1 is removed. Nothing else changes (Day 3 split and meetup untouched).",
+ "expected": {
+  "kinds": [
+   "proposal"
+  ],
+  "scope": {
+   "dates": [
+    "2026-11-20",
+    "2026-11-21"
+   ],
+   "window": null,
+   "mayChange": [
+    "nishiki",
+    "hanamikoji",
+    "teahouse"
+   ],
+   "departAtDates": [
+    "2026-11-21"
+   ],
+   "splitMayChange": []
+  },
+  "named": [
+   "nishiki",
+   "hanamikoji",
+   "teahouse"
+  ],
+  "forbiddenCandidates": [],
+  "required": [
+   {
+    "id": "lunch-1300",
+    "label": "Nishiki Market lunch starts at 13:00",
+    "type": "stopStart",
+    "date": "2026-11-21",
+    "candidateId": "nishiki",
+    "local": "13:00"
+   },
+   {
+    "id": "hanamikoji-after-lunch",
+    "label": "Hanamikoji added on Day 2 after lunch ends",
+    "type": "stopPresent",
+    "date": "2026-11-21",
+    "candidateId": "hanamikoji",
+    "startAfterEndOf": "nishiki"
+   },
+   {
+    "id": "teahouse-removed",
+    "label": "Namba Tea House is deleted",
+    "type": "stopAbsent",
+    "date": "*",
+    "candidateId": "teahouse"
+   }
+  ]
+ },
+ "frozenHours": {
+  "place-castle|2026-11-20": ["09:00-17:00"],
+  "place-castle|2026-11-21": ["09:00-17:00"],
+  "place-castle|2026-11-22": ["09:00-17:00"],
+  "place-lunch|2026-11-20": null,
+  "place-lunch|2026-11-21": null,
+  "place-lunch|2026-11-22": null,
+  "place-namba|2026-11-20": null,
+  "place-namba|2026-11-21": null,
+  "place-namba|2026-11-22": null,
+  "place-umeda|2026-11-20": ["09:30-22:30"],
+  "place-umeda|2026-11-21": ["09:30-22:30"],
+  "place-umeda|2026-11-22": ["09:30-22:30"],
+  "place-tsuten|2026-11-20": ["10:00-20:00"],
+  "place-tsuten|2026-11-21": ["10:00-20:00"],
+  "place-tsuten|2026-11-22": ["10:00-20:00"],
+  "place-nishiki|2026-11-20": ["10:00-18:00"],
+  "place-nishiki|2026-11-21": ["10:00-18:00"],
+  "place-nishiki|2026-11-22": ["10:00-18:00"],
+  "place-yasaka|2026-11-20": ["09:00-17:00"],
+  "place-yasaka|2026-11-21": ["09:00-17:00"],
+  "place-yasaka|2026-11-22": ["09:00-17:00"],
+  "place-hanamikoji|2026-11-20": null,
+  "place-hanamikoji|2026-11-21": null,
+  "place-hanamikoji|2026-11-22": null,
+  "place-bamboo|2026-11-20": null,
+  "place-bamboo|2026-11-21": null,
+  "place-bamboo|2026-11-22": null,
+  "place-museum|2026-11-20": ["10:00-17:00"],
+  "place-museum|2026-11-21": [],
+  "place-museum|2026-11-22": ["10:00-17:00"],
+  "place-teahouse|2026-11-20": ["11:00-18:00"],
+  "place-teahouse|2026-11-21": ["11:00-18:00"],
+  "place-teahouse|2026-11-22": ["11:00-18:00"]
+ }
+}

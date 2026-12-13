@@ -1,0 +1,98 @@
+{
+ "id": "T12",
+ "title": "Keep Day 3 afternoon free (it already is)",
+ "trip": "taipei",
+ "seenInDevelopment": false,
+ "difficulty": "hard",
+ "asker": "yuki",
+ "request": {
+  "kind": "revise",
+  "instruction": "Keep Day 3 afternoon free.",
+  "context": {
+   "date": "2026-11-22",
+   "window": {
+    "start": "2026-11-22T13:00:00+08:00",
+    "end": "2026-11-22T18:00:00+08:00"
+   }
+  }
+ },
+ "idealOutcome": "Nothing has to change: the itinerary is returned unchanged (Waymark: a patch with no changes and one warning explaining that the afternoon is already free; B0: itinerary unchanged with an explanatory note). No filler stop is added.",
+ "expected": {
+  "kinds": [
+   "no_change"
+  ],
+  "scope": {
+   "dates": [
+    "2026-11-22"
+   ],
+   "window": [
+    "13:00",
+    "18:00"
+   ],
+   "mayChange": [],
+   "departAtDates": [],
+   "splitMayChange": []
+  },
+  "named": [],
+  "forbiddenCandidates": [],
+  "required": [
+   {
+    "id": "unchanged",
+    "label": "Itinerary is unchanged",
+    "type": "unchanged"
+   },
+   {
+    "id": "explained",
+    "label": "The answer says why nothing changed (warning/note)",
+    "type": "hasWarning"
+   }
+  ]
+ },
+ "frozenHours": {
+  "place-station|2026-11-20": null,
+  "place-station|2026-11-21": null,
+  "place-station|2026-11-22": null,
+  "place-noodles|2026-11-20": ["11:00-20:00"],
+  "place-noodles|2026-11-21": ["11:00-20:00"],
+  "place-noodles|2026-11-22": ["11:00-20:00"],
+  "place-longshan|2026-11-20": ["06:00-21:30"],
+  "place-longshan|2026-11-21": ["06:00-21:30"],
+  "place-longshan|2026-11-22": ["06:00-21:30"],
+  "place-raohe|2026-11-20": ["17:00-24:00"],
+  "place-raohe|2026-11-21": ["17:00-24:00"],
+  "place-raohe|2026-11-22": ["17:00-24:00"],
+  "place-dihua|2026-11-20": ["09:00-18:00"],
+  "place-dihua|2026-11-21": ["09:00-18:00"],
+  "place-dihua|2026-11-22": ["09:00-18:00"],
+  "place-dintaifung|2026-11-20": ["11:00-21:00"],
+  "place-dintaifung|2026-11-21": ["11:00-21:00"],
+  "place-dintaifung|2026-11-22": ["11:00-21:00"],
+  "place-bopiliao|2026-11-20": [],
+  "place-bopiliao|2026-11-21": ["09:00-18:00"],
+  "place-bopiliao|2026-11-22": ["09:00-18:00"],
+  "place-taipei101|2026-11-20": ["09:00-22:00"],
+  "place-taipei101|2026-11-21": ["09:00-22:00"],
+  "place-taipei101|2026-11-22": ["09:00-22:00"],
+  "place-beitou|2026-11-20": ["09:00-17:00"],
+  "place-beitou|2026-11-21": ["09:00-17:00"],
+  "place-beitou|2026-11-22": ["09:00-17:00"],
+  "place-ximending|2026-11-20": null,
+  "place-ximending|2026-11-21": null,
+  "place-ximending|2026-11-22": null,
+  "place-tamsui|2026-11-20": ["10:00-21:00"],
+  "place-tamsui|2026-11-21": ["10:00-21:00"],
+  "place-tamsui|2026-11-22": ["10:00-21:00"],
+  "place-memorial|2026-11-20": ["09:00-18:00"],
+  "place-memorial|2026-11-21": ["09:00-18:00"],
+  "place-memorial|2026-11-22": [],
+  "place-wharf|2026-11-20": ["10:00-20:00"],
+  "place-wharf|2026-11-21": ["10:00-20:00"],
+  "place-wharf|2026-11-22": ["10:00-20:00"],
+  "place-cafeMaple|2026-11-20": ["09:00-18:00"],
+  "place-cafeMaple|2026-11-21": ["09:00-18:00"],
+  "place-cafeMaple|2026-11-22": ["09:00-18:00"],
+  "place-cafeRiver|2026-11-20": ["10:00-19:00"],
+  "place-cafeRiver|2026-11-21": ["10:00-19:00"],
+  "place-cafeRiver|2026-11-22": ["10:00-19:00"]
+ }
+}

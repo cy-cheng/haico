@@ -1,0 +1,99 @@
+{
+ "id": "T09",
+ "title": "Draft three days from scratch (9 candidates, 3 must-go)",
+ "trip": "taipei",
+ "seenInDevelopment": false,
+ "difficulty": "typical",
+ "asker": "alex",
+ "request": {
+  "kind": "draft",
+  "instruction": "Plan all three days for us."
+ },
+ "tripOverrides": {
+  "accepted": null,
+  "excludeCandidates": [
+   "station",
+   "noodles",
+   "ximending",
+   "beitou",
+   "cafeMaple",
+   "cafeRiver"
+  ]
+ },
+ "idealOutcome": "drafted plan covering the three days: Taipei 101 (Mia+Ben must-go), Tamsui Old Street (Alex+Yuki must-go) and Dihua Street (Mia+Alex must-go) all scheduled; no empty day; Fisherman's Wharf (3 skip) and Chiang Kai-shek Memorial Hall (2 skip, 1 want) not scheduled; no overlaps, opening hours respected (Bopiliao closed Day 1, Memorial Hall closed Day 3, Raohe night market only from 17:00).",
+ "expected": {
+  "kinds": [
+   "proposal"
+  ],
+  "scope": null,
+  "named": [],
+  "forbiddenCandidates": [
+   "wharf",
+   "memorial"
+  ],
+  "required": [
+   {
+    "id": "mustgo-all",
+    "label": "All three must-go places are scheduled",
+    "type": "allScheduled",
+    "candidateIds": [
+     "taipei101",
+     "tamsui",
+     "dihua"
+    ]
+   },
+   {
+    "id": "no-empty-day",
+    "label": "No day is empty",
+    "type": "noEmptyDay"
+   }
+  ]
+ },
+ "frozenHours": {
+  "place-station|2026-11-20": null,
+  "place-station|2026-11-21": null,
+  "place-station|2026-11-22": null,
+  "place-noodles|2026-11-20": ["11:00-20:00"],
+  "place-noodles|2026-11-21": ["11:00-20:00"],
+  "place-noodles|2026-11-22": ["11:00-20:00"],
+  "place-longshan|2026-11-20": ["06:00-21:30"],
+  "place-longshan|2026-11-21": ["06:00-21:30"],
+  "place-longshan|2026-11-22": ["06:00-21:30"],
+  "place-raohe|2026-11-20": ["17:00-24:00"],
+  "place-raohe|2026-11-21": ["17:00-24:00"],
+  "place-raohe|2026-11-22": ["17:00-24:00"],
+  "place-dihua|2026-11-20": ["09:00-18:00"],
+  "place-dihua|2026-11-21": ["09:00-18:00"],
+  "place-dihua|2026-11-22": ["09:00-18:00"],
+  "place-dintaifung|2026-11-20": ["11:00-21:00"],
+  "place-dintaifung|2026-11-21": ["11:00-21:00"],
+  "place-dintaifung|2026-11-22": ["11:00-21:00"],
+  "place-bopiliao|2026-11-20": [],
+  "place-bopiliao|2026-11-21": ["09:00-18:00"],
+  "place-bopiliao|2026-11-22": ["09:00-18:00"],
+  "place-taipei101|2026-11-20": ["09:00-22:00"],
+  "place-taipei101|2026-11-21": ["09:00-22:00"],
+  "place-taipei101|2026-11-22": ["09:00-22:00"],
+  "place-beitou|2026-11-20": ["09:00-17:00"],
+  "place-beitou|2026-11-21": ["09:00-17:00"],
+  "place-beitou|2026-11-22": ["09:00-17:00"],
+  "place-ximending|2026-11-20": null,
+  "place-ximending|2026-11-21": null,
+  "place-ximending|2026-11-22": null,
+  "place-tamsui|2026-11-20": ["10:00-21:00"],
+  "place-tamsui|2026-11-21": ["10:00-21:00"],
+  "place-tamsui|2026-11-22": ["10:00-21:00"],
+  "place-memorial|2026-11-20": ["09:00-18:00"],
+  "place-memorial|2026-11-21": ["09:00-18:00"],
+  "place-memorial|2026-11-22": [],
+  "place-wharf|2026-11-20": ["10:00-20:00"],
+  "place-wharf|2026-11-21": ["10:00-20:00"],
+  "place-wharf|2026-11-22": ["10:00-20:00"],
+  "place-cafeMaple|2026-11-20": ["09:00-18:00"],
+  "place-cafeMaple|2026-11-21": ["09:00-18:00"],
+  "place-cafeMaple|2026-11-22": ["09:00-18:00"],
+  "place-cafeRiver|2026-11-20": ["10:00-19:00"],
+  "place-cafeRiver|2026-11-21": ["10:00-19:00"],
+  "place-cafeRiver|2026-11-22": ["10:00-19:00"]
+ }
+}

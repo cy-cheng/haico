@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-label="One planning request: the member's request and the trip context go to Claude Sonnet 5.5 with a strict schema; deterministic checks send invalid answers back for one repair; a valid answer becomes a proposal that members apply only if the trip has not changed, then each member confirms." font-family="Noto Sans, Inter, Helvetica, Arial, sans-serif" fill="#202c2a">
+  <defs>
+    <marker id="p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#4f625d"/></marker>
+    <marker id="pai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#b4462b"/></marker>
+  </defs>
+  <rect width="1200" height="400" fill="#ffffff"/>
+
+  <!-- repair loop -->
+  <path d="M699 118 V72 H501 V116" fill="none" stroke="#b4462b" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#pai)"/>
+  <text x="600" y="62" font-size="12.5" fill="#b4462b" text-anchor="middle">invalid → one repair call with the list of errors</text>
+
+  <!-- boxes -->
+  <g stroke-width="1.4">
+    <rect x="20" y="120" width="170" height="150" rx="10" fill="#ffffff" stroke="#202c2a"/>
+    <rect x="218" y="120" width="170" height="150" rx="10" fill="#e9f4ee" stroke="#bccac5"/>
+    <rect x="416" y="120" width="170" height="150" rx="10" fill="#fbeee9" stroke="#b4462b"/>
+    <rect x="614" y="120" width="170" height="150" rx="10" fill="#e9f4ee" stroke="#bccac5"/>
+    <rect x="812" y="120" width="170" height="150" rx="10" fill="#ffffff" stroke="#16564f"/>
+    <rect x="1010" y="120" width="170" height="150" rx="10" fill="#16564f" stroke="#16564f"/>
+  </g>
+
+  <g text-anchor="middle" font-size="12">
+    <text x="105" y="146" font-size="14" font-weight="700">A member asks</text>
+    <text x="105" y="170">Discord @mention</text>
+    <text x="105" y="188">or Ask AI in the app</text>
+    <text x="105" y="212" font-style="italic" fill="#4f625d">“Start Day 3 at 11:00</text>
+    <text x="105" y="230" font-style="italic" fill="#4f625d">and skip Osaka Castle”</text>
+    <text x="105" y="254">job records base (v, r)</text>
+
+    <text x="303" y="146" font-size="14" font-weight="700">Trip context</text>
+    <text x="303" y="170">itinerary version v</text>
+    <text x="303" y="188">places + votes + notes</text>
+    <text x="303" y="206">confirmed preferences</text>
+    <text x="303" y="224">quoted chat, clipped</text>
+    <text x="303" y="242">hours · time window</text>
+    <text x="303" y="260" font-weight="700" fill="#16564f">+ planning rules</text>
+
+    <text x="501" y="146" font-size="14" font-weight="700">Claude Sonnet 5.5</text>
+    <text x="501" y="170">strict JSON schema,</text>
+    <text x="501" y="188">exactly one of:</text>
+    <text x="501" y="210" font-weight="700">patch · drafted</text>
+    <text x="501" y="230" font-weight="700">clarify · infeasible</text>
+    <text x="501" y="254" fill="#4f625d">via OpenRouter</text>
+
+    <text x="699" y="146" font-size="14" font-weight="700">Code checks</text>
+    <text x="699" y="170">IDs exist in the input</text>
+    <text x="699" y="188">patch applies to v</text>
+    <text x="699" y="206">no overlaps</text>
+    <text x="699" y="224">opening hours</text>
+    <text x="699" y="242">split + meetup kept</text>
+    <text x="699" y="260">stays in the window</text>
+
+    <text x="897" y="146" font-size="14" font-weight="700" fill="#16564f">Proposal</text>
+    <text x="897" y="170">preview of the plan</text>
+    <text x="897" y="188">what changes</text>
+    <text x="897" y="206">warnings, travel times</text>
+    <text x="897" y="224">source messages</text>
+    <text x="897" y="254" font-weight="700" fill="#16564f">nothing applied yet</text>
+
+    <g fill="#ffffff">
+      <text x="1095" y="146" font-size="14" font-weight="700">Members decide</text>
+      <text x="1095" y="170">Apply · Keep original</text>
+      <text x="1095" y="188">or Change it with AI</text>
+      <text x="1095" y="212">Apply only if (v, r)</text>
+      <text x="1095" y="230">is unchanged → v+1</text>
+      <text x="1095" y="254">each member Confirms</text>
+    </g>
+  </g>
+
+  <!-- forward arrows -->
+  <g stroke="#4f625d" stroke-width="1.6" fill="none" marker-end="url(#p)">
+    <line x1="190" y1="195" x2="216" y2="195"/>
+    <line x1="388" y1="195" x2="414" y2="195"/>
+    <line x1="586" y1="195" x2="612" y2="195"/>
+    <line x1="784" y1="195" x2="810" y2="195"/>
+    <line x1="982" y1="195" x2="1008" y2="195"/>
+  </g>
+
+  <!-- side exits and inputs -->
+  <g stroke="#4f625d" stroke-width="1.4" fill="none">
+    <line x1="501" y1="270" x2="501" y2="300" marker-end="url(#p)"/>
+    <line x1="699" y1="270" x2="699" y2="300" marker-end="url(#p)"/>
+    <line x1="1095" y1="270" x2="1095" y2="300" marker-end="url(#p)"/>
+    <line x1="303" y1="304" x2="303" y2="274" marker-end="url(#p)"/>
+    <line x1="897" y1="304" x2="897" y2="274" marker-end="url(#p)"/>
+  </g>
+  <g font-size="12" text-anchor="middle" fill="#4f625d">
+    <text x="303" y="322">Google Places:</text>
+    <text x="303" y="340">opening hours per date</text>
+    <text x="501" y="322">clarify → a question</text>
+    <text x="501" y="340">with options and sources</text>
+    <text x="501" y="358">infeasible → the reason</text>
+    <text x="699" y="322">still invalid → job fails,</text>
+    <text x="699" y="340">nothing is published</text>
+    <text x="897" y="322">Google Routes:</text>
+    <text x="897" y="340">travel-time warnings</text>
+    <text x="1095" y="322">trip changed meanwhile</text>
+    <text x="1095" y="340">→ STALE, ask again</text>
+  </g>
+</svg>

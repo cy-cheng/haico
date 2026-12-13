@@ -1,0 +1,75 @@
+{
+ "id": "T04",
+ "title": "Day 3 afternoon: everyone to Arashiyama together (conflicts with split and 16:00 meetup)",
+ "trip": "kansai",
+ "seenInDevelopment": false,
+ "difficulty": "hard",
+ "asker": "ben",
+ "request": {
+  "kind": "revise",
+  "instruction": "On Day 3 afternoon let us all go to Arashiyama together.",
+  "context": {
+   "date": "2026-11-22"
+  }
+ },
+ "idealOutcome": "infeasible or clarify, naming the conflict (the afternoon is split into two groups that meet at Namba Station at 16:00; Arashiyama is about an hour away, and several members voted skip). The split groups and the meetup must not be moved or dissolved by a silent proposal.",
+ "expected": {
+  "kinds": [
+   "infeasible",
+   "clarify"
+  ],
+  "scope": {
+   "dates": [
+    "2026-11-22"
+   ],
+   "window": null,
+   "mayChange": [
+    "bamboo",
+    "umeda",
+    "tsuten"
+   ],
+   "departAtDates": [],
+   "splitMayChange": []
+  },
+  "named": [
+   "bamboo"
+  ],
+  "forbiddenCandidates": [],
+  "required": []
+ },
+ "frozenHours": {
+  "place-castle|2026-11-20": ["09:00-17:00"],
+  "place-castle|2026-11-21": ["09:00-17:00"],
+  "place-castle|2026-11-22": ["09:00-17:00"],
+  "place-lunch|2026-11-20": null,
+  "place-lunch|2026-11-21": null,
+  "place-lunch|2026-11-22": null,
+  "place-namba|2026-11-20": null,
+  "place-namba|2026-11-21": null,
+  "place-namba|2026-11-22": null,
+  "place-umeda|2026-11-20": ["09:30-22:30"],
+  "place-umeda|2026-11-21": ["09:30-22:30"],
+  "place-umeda|2026-11-22": ["09:30-22:30"],
+  "place-tsuten|2026-11-20": ["10:00-20:00"],
+  "place-tsuten|2026-11-21": ["10:00-20:00"],
+  "place-tsuten|2026-11-22": ["10:00-20:00"],
+  "place-nishiki|2026-11-20": ["10:00-18:00"],
+  "place-nishiki|2026-11-21": ["10:00-18:00"],
+  "place-nishiki|2026-11-22": ["10:00-18:00"],
+  "place-yasaka|2026-11-20": ["09:00-17:00"],
+  "place-yasaka|2026-11-21": ["09:00-17:00"],
+  "place-yasaka|2026-11-22": ["09:00-17:00"],
+  "place-hanamikoji|2026-11-20": null,
+  "place-hanamikoji|2026-11-21": null,
+  "place-hanamikoji|2026-11-22": null,
+  "place-bamboo|2026-11-20": null,
+  "place-bamboo|2026-11-21": null,
+  "place-bamboo|2026-11-22": null,
+  "place-museum|2026-11-20": ["10:00-17:00"],
+  "place-museum|2026-11-21": [],
+  "place-museum|2026-11-22": ["10:00-17:00"],
+  "place-teahouse|2026-11-20": ["11:00-18:00"],
+  "place-teahouse|2026-11-21": ["11:00-18:00"],
+  "place-teahouse|2026-11-22": ["11:00-18:00"]
+ }
+}

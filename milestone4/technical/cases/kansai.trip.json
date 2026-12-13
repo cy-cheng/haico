@@ -1,0 +1,854 @@
+{
+ "trip": {
+  "id": "osaka",
+  "name": "Kansai Fall Trip",
+  "channelId": "ch-osaka",
+  "channelName": "kansai-trip",
+  "timezone": "Asia/Tokyo",
+  "firstDate": "2026-11-20",
+  "lastDate": "2026-11-22",
+  "creatorId": "mia",
+  "organizerId": "mia",
+  "applyPolicy": "anyone",
+  "details": {
+   "cities": [
+    "Osaka",
+    "Kyoto"
+   ],
+   "stay": "Namba hotel",
+   "flights": null,
+   "pace": [
+    "Relaxed",
+    "Less walking"
+   ]
+  }
+ },
+ "members": [
+  {
+   "id": "mia",
+   "name": "Mia",
+   "role": "organizer"
+  },
+  {
+   "id": "alex",
+   "name": "Alex",
+   "role": "member"
+  },
+  {
+   "id": "ben",
+   "name": "Ben",
+   "role": "member"
+  },
+  {
+   "id": "yuki",
+   "name": "Yuki",
+   "role": "member"
+  }
+ ],
+ "collection": "active",
+ "epoch": 1,
+ "scope": {
+  "mode": "from_now"
+ },
+ "memory": {
+  "revision": 4,
+  "preferences": [
+   {
+    "id": "pf1",
+    "memberId": "yuki",
+    "text": "Prefers not to start before 09:00.",
+    "confirmed": true,
+    "sourceIds": [
+     "m6"
+    ]
+   },
+   {
+    "id": "pf2",
+    "memberId": "mia",
+    "text": "Wants a relaxed pace with little walking.",
+    "confirmed": true,
+    "sourceIds": [
+     "m1"
+    ]
+   },
+   {
+    "id": "pf3",
+    "memberId": "ben",
+    "text": "Might want a late dinner every night.",
+    "confirmed": false,
+    "sourceIds": [
+     "m2"
+    ]
+   }
+  ],
+  "summaries": [
+   {
+    "id": "sum2",
+    "range": {
+     "mode": "from_here",
+     "messageId": "ky1"
+    },
+    "firstAt": "2026-11-19T18:05:00+09:00",
+    "lastAt": "2026-11-19T18:06:00+09:00",
+    "messageCount": 2,
+    "notes": [
+     {
+      "id": "n1",
+      "state": "decided",
+      "text": "Lunch at Nishiki Market.",
+      "sourceIds": [
+       "ky1"
+      ]
+     },
+     {
+      "id": "n2",
+      "state": "undecided",
+      "text": "Day 2 afternoon is open until 17:30.",
+      "sourceIds": [
+       "ky1",
+       "ky2"
+      ]
+     }
+    ],
+    "poll": {
+     "id": "poll2",
+     "question": "How should we spend the afternoon?",
+     "options": [
+      {
+       "id": "arashiyama",
+       "label": "Arashiyama",
+       "voterIds": [
+        "ben"
+       ]
+      },
+      {
+       "id": "gion",
+       "label": "Gion · Old-town stroll",
+       "voterIds": [
+        "mia",
+        "alex"
+       ]
+      },
+      {
+       "id": "rest",
+       "label": "Keep time free",
+       "voterIds": []
+      }
+     ]
+    }
+   }
+  ],
+  "sources": [
+   {
+    "id": "m0",
+    "origin": "discord",
+    "authorId": "mia",
+    "text": "How about this for Day 2 lunch?",
+    "url": null,
+    "at": "2026-11-19T17:58:00+09:00",
+    "sharedPost": {
+     "url": "https://www.instagram.com/kyoto.eats/",
+     "platform": "Instagram Reel",
+     "author": "@kyoto.eats",
+     "thumbnailUrl": null
+    }
+   },
+   {
+    "id": "m1",
+    "origin": "discord",
+    "authorId": "mia",
+    "text": "Nishiki Market on Day 2, Osaka Castle on Day 3. I would like a relaxed pace, not too much walking.",
+    "url": null,
+    "at": "2026-11-19T18:00:00+09:00"
+   },
+   {
+    "id": "m2",
+    "origin": "discord",
+    "authorId": "ben",
+    "text": "Start at Namba Station on Day 1. After lunch in Shinsekai on Day 3, Mia and Yuki visit Umeda Sky Building, Alex and Ben visit Tsutenkaku. Meet at Namba Station at 16:00.",
+    "url": null,
+    "at": "2026-11-19T18:01:00+09:00"
+   },
+   {
+    "id": "ky1",
+    "origin": "discord",
+    "authorId": "alex",
+    "text": "After lunch at Nishiki Market, we have 13:15–17:30 free. We could visit Yasaka Shrine and walk along Hanamikoji in Gion.",
+    "url": null,
+    "at": "2026-11-19T18:05:00+09:00"
+   },
+   {
+    "id": "ky2",
+    "origin": "discord",
+    "authorId": "ben",
+    "text": "Or visit Arashiyama Bamboo Grove, or simply leave the afternoon free.",
+    "url": null,
+    "at": "2026-11-19T18:06:00+09:00"
+   },
+   {
+    "id": "m4",
+    "origin": "discord",
+    "authorId": "yuki",
+    "text": "The Kyoto Manga Museum looks fun, can we fit it in somewhere?",
+    "url": null,
+    "at": "2026-11-19T19:10:00+09:00"
+   },
+   {
+    "id": "m5",
+    "origin": "discord",
+    "authorId": "mia",
+    "text": "Day 1 afternoon: matcha at the Namba Tea House near the hotel.",
+    "url": null,
+    "at": "2026-11-19T19:20:00+09:00"
+   },
+   {
+    "id": "m6",
+    "origin": "discord",
+    "authorId": "yuki",
+    "text": "Honestly I would skip Arashiyama, it is too crowded and too far. Also I would rather not start before 9.",
+    "url": null,
+    "at": "2026-11-19T19:30:00+09:00"
+   }
+  ],
+  "candidates": [
+   {
+    "id": "castle",
+    "label": "Osaka Castle",
+    "state": "resolved",
+    "place": {
+     "id": "place-castle",
+     "name": "Osaka Castle",
+     "city": "Osaka",
+     "coordinates": {
+      "lat": 34.6873,
+      "lng": 135.5262
+     }
+    },
+    "choices": [],
+    "sourceIds": [
+     "m1"
+    ],
+    "votes": [
+     {
+      "memberId": "mia",
+      "value": "cross"
+     },
+     {
+      "memberId": "alex",
+      "value": "minus"
+     }
+    ]
+   },
+   {
+    "id": "lunch",
+    "label": "Shinsekai · Lunch",
+    "state": "resolved",
+    "place": {
+     "id": "place-lunch",
+     "name": "Shinsekai · Lunch",
+     "city": "Osaka",
+     "coordinates": {
+      "lat": 34.6525,
+      "lng": 135.5063
+     }
+    },
+    "choices": [],
+    "sourceIds": [
+     "m2"
+    ],
+    "votes": [
+     {
+      "memberId": "alex",
+      "value": "heart"
+     },
+     {
+      "memberId": "ben",
+      "value": "check"
+     },
+     {
+      "memberId": "mia",
+      "value": "check"
+     },
+     {
+      "memberId": "yuki",
+      "value": "check"
+     }
+    ]
+   },
+   {
+    "id": "namba",
+    "label": "Namba Station",
+    "state": "resolved",
+    "place": {
+     "id": "place-namba",
+     "name": "Namba Station",
+     "city": "Osaka",
+     "coordinates": {
+      "lat": 34.6659,
+      "lng": 135.5013
+     }
+    },
+    "choices": [],
+    "sourceIds": [
+     "m2"
+    ],
+    "votes": []
+   },
+   {
+    "id": "umeda",
+    "label": "Umeda Sky Building",
+    "state": "resolved",
+    "place": {
+     "id": "place-umeda",
+     "name": "Umeda Sky Building",
+     "city": "Osaka",
+     "coordinates": {
+      "lat": 34.7053,
+      "lng": 135.4903
+     }
+    },
+    "choices": [],
+    "sourceIds": [
+     "m2"
+    ],
+    "votes": [
+     {
+      "memberId": "mia",
+      "value": "heart"
+     },
+     {
+      "memberId": "yuki",
+      "value": "check"
+     },
+     {
+      "memberId": "ben",
+      "value": "minus"
+     }
+    ]
+   },
+   {
+    "id": "tsuten",
+    "label": "Tsutenkaku",
+    "state": "resolved",
+    "place": {
+     "id": "place-tsuten",
+     "name": "Tsutenkaku",
+     "city": "Osaka",
+     "coordinates": {
+      "lat": 34.6526,
+      "lng": 135.5064
+     }
+    },
+    "choices": [],
+    "sourceIds": [
+     "m2"
+    ],
+    "votes": [
+     {
+      "memberId": "ben",
+      "value": "heart"
+     },
+     {
+      "memberId": "alex",
+      "value": "check"
+     }
+    ]
+   },
+   {
+    "id": "nishiki",
+    "label": "Nishiki Market",
+    "state": "resolved",
+    "place": {
+     "id": "place-nishiki",
+     "name": "Nishiki Market",
+     "city": "Kyoto",
+     "coordinates": {
+      "lat": 35.005,
+      "lng": 135.765
+     }
+    },
+    "choices": [],
+    "sourceIds": [
+     "m0",
+     "m1",
+     "ky1"
+    ],
+    "votes": [
+     {
+      "memberId": "mia",
+      "value": "heart"
+     },
+     {
+      "memberId": "alex",
+      "value": "check"
+     },
+     {
+      "memberId": "yuki",
+      "value": "check"
+     },
+     {
+      "memberId": "ben",
+      "value": "check"
+     }
+    ]
+   },
+   {
+    "id": "yasaka",
+    "label": "Yasaka Shrine",
+    "state": "resolved",
+    "place": {
+     "id": "place-yasaka",
+     "name": "Yasaka Shrine",
+     "city": "Kyoto",
+     "coordinates": {
+      "lat": 35.0036,
+      "lng": 135.7785
+     }
+    },
+    "choices": [],
+    "sourceIds": [
+     "ky1"
+    ],
+    "votes": [
+     {
+      "memberId": "mia",
+      "value": "heart"
+     },
+     {
+      "memberId": "alex",
+      "value": "check"
+     },
+     {
+      "memberId": "yuki",
+      "value": "check"
+     }
+    ],
+    "notes": [
+     {
+      "memberId": "alex",
+      "text": "Lovely around golden hour."
+     }
+    ]
+   },
+   {
+    "id": "hanamikoji",
+    "label": "Hanamikoji",
+    "state": "resolved",
+    "place": {
+     "id": "place-hanamikoji",
+     "name": "Hanamikoji",
+     "city": "Kyoto",
+     "coordinates": {
+      "lat": 35.002,
+      "lng": 135.775
+     }
+    },
+    "choices": [],
+    "sourceIds": [
+     "ky1"
+    ],
+    "votes": [
+     {
+      "memberId": "alex",
+      "value": "heart"
+     },
+     {
+      "memberId": "yuki",
+      "value": "check"
+     },
+     {
+      "memberId": "mia",
+      "value": "check"
+     }
+    ]
+   },
+   {
+    "id": "bamboo",
+    "label": "Arashiyama Bamboo Grove",
+    "state": "resolved",
+    "place": {
+     "id": "place-bamboo",
+     "name": "Arashiyama Bamboo Grove",
+     "city": "Kyoto",
+     "coordinates": {
+      "lat": 35.017,
+      "lng": 135.6713
+     }
+    },
+    "choices": [],
+    "sourceIds": [
+     "ky2",
+     "m6"
+    ],
+    "votes": [
+     {
+      "memberId": "ben",
+      "value": "check"
+     },
+     {
+      "memberId": "mia",
+      "value": "cross"
+     },
+     {
+      "memberId": "yuki",
+      "value": "cross"
+     },
+     {
+      "memberId": "alex",
+      "value": "cross"
+     }
+    ],
+    "notes": [
+     {
+      "memberId": "yuki",
+      "text": "Very crowded on weekends."
+     }
+    ]
+   },
+   {
+    "id": "museum",
+    "label": "Kyoto Manga Museum",
+    "state": "resolved",
+    "place": {
+     "id": "place-museum",
+     "name": "Kyoto Manga Museum",
+     "city": "Kyoto",
+     "coordinates": {
+      "lat": 35.0114,
+      "lng": 135.7588
+     }
+    },
+    "choices": [],
+    "sourceIds": [
+     "m4"
+    ],
+    "votes": [],
+    "notes": [
+     {
+      "memberId": "yuki",
+      "text": "Allow about 90 minutes."
+     }
+    ]
+   },
+   {
+    "id": "teahouse",
+    "label": "Namba Tea House",
+    "state": "resolved",
+    "place": {
+     "id": "place-teahouse",
+     "name": "Namba Tea House",
+     "city": "Osaka",
+     "coordinates": {
+      "lat": 34.668,
+      "lng": 135.501
+     }
+    },
+    "choices": [],
+    "sourceIds": [
+     "m5"
+    ],
+    "votes": [
+     {
+      "memberId": "mia",
+      "value": "check"
+     }
+    ]
+   }
+  ]
+ },
+ "accepted": {
+  "version": 1,
+  "confirmedBy": [],
+  "itinerary": {
+   "days": [
+    {
+     "date": "2026-11-20",
+     "departAt": "2026-11-20T10:00:00+09:00",
+     "stops": [
+      {
+       "id": "s1",
+       "candidateId": "namba",
+       "start": "2026-11-20T10:00:00+09:00",
+       "end": "2026-11-20T10:15:00+09:00",
+       "sourceIds": [
+        "m2"
+       ]
+      },
+      {
+       "id": "sTea",
+       "candidateId": "teahouse",
+       "start": "2026-11-20T14:00:00+09:00",
+       "end": "2026-11-20T15:00:00+09:00",
+       "sourceIds": [
+        "m5"
+       ]
+      }
+     ],
+     "legs": [
+      {
+       "fromStopId": "s1",
+       "toStopId": "sTea",
+       "mode": "transit",
+       "minutes": 5
+      }
+     ],
+     "split": null
+    },
+    {
+     "date": "2026-11-21",
+     "departAt": "2026-11-21T12:00:00+09:00",
+     "stops": [
+      {
+       "id": "s2",
+       "candidateId": "nishiki",
+       "start": "2026-11-21T12:00:00+09:00",
+       "end": "2026-11-21T13:15:00+09:00",
+       "sourceIds": [
+        "m0",
+        "m1"
+       ]
+      }
+     ],
+     "legs": [],
+     "split": null
+    },
+    {
+     "date": "2026-11-22",
+     "departAt": "2026-11-22T08:30:00+09:00",
+     "stops": [
+      {
+       "id": "sCastle",
+       "candidateId": "castle",
+       "start": "2026-11-22T09:30:00+09:00",
+       "end": "2026-11-22T11:30:00+09:00",
+       "sourceIds": [
+        "m1"
+       ]
+      },
+      {
+       "id": "sLunch",
+       "candidateId": "lunch",
+       "start": "2026-11-22T12:15:00+09:00",
+       "end": "2026-11-22T12:45:00+09:00",
+       "sourceIds": [
+        "m2"
+       ]
+      },
+      {
+       "id": "sMeet",
+       "candidateId": "namba",
+       "start": "2026-11-22T16:00:00+09:00",
+       "end": "2026-11-22T16:15:00+09:00",
+       "sourceIds": [
+        "m2"
+       ]
+      }
+     ],
+     "legs": [
+      {
+       "fromStopId": "sCastle",
+       "toStopId": "sLunch",
+       "mode": "transit",
+       "minutes": 20
+      }
+     ],
+     "split": {
+      "afterStopId": "sLunch",
+      "meetingStopId": "sMeet",
+      "branches": [
+       {
+        "memberIds": [
+         "mia",
+         "yuki"
+        ],
+        "stops": [
+         {
+          "id": "sUmeda",
+          "candidateId": "umeda",
+          "start": "2026-11-22T13:25:00+09:00",
+          "end": "2026-11-22T14:30:00+09:00",
+          "sourceIds": [
+           "m2"
+          ]
+         }
+        ],
+        "legs": [
+         {
+          "fromStopId": "sLunch",
+          "toStopId": "sUmeda",
+          "mode": "transit",
+          "minutes": 20
+         },
+         {
+          "fromStopId": "sUmeda",
+          "toStopId": "sMeet",
+          "mode": "transit",
+          "minutes": 20
+         }
+        ]
+       },
+       {
+        "memberIds": [
+         "alex",
+         "ben"
+        ],
+        "stops": [
+         {
+          "id": "sTsuten",
+          "candidateId": "tsuten",
+          "start": "2026-11-22T13:00:00+09:00",
+          "end": "2026-11-22T14:00:00+09:00",
+          "sourceIds": [
+           "m2"
+          ]
+         }
+        ],
+        "legs": [
+         {
+          "fromStopId": "sLunch",
+          "toStopId": "sTsuten",
+          "mode": "transit",
+          "minutes": 5
+         },
+         {
+          "fromStopId": "sTsuten",
+          "toStopId": "sMeet",
+          "mode": "transit",
+          "minutes": 15
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  }
+ },
+ "pending": [],
+ "eval": {
+  "note": "Synthetic trip for the Milestone 4 technical evaluation. travelMinutes is the frozen Routes answer (symmetric, by candidate pair); aliases are the B0 name table, written before any run.",
+  "language": "en",
+  "travelMinutes": {
+   "castle|lunch": 20,
+   "castle|namba": 20,
+   "castle|umeda": 20,
+   "castle|tsuten": 20,
+   "castle|nishiki": 60,
+   "castle|yasaka": 60,
+   "castle|hanamikoji": 60,
+   "bamboo|castle": 55,
+   "castle|museum": 60,
+   "castle|teahouse": 20,
+   "lunch|namba": 15,
+   "lunch|umeda": 20,
+   "lunch|tsuten": 5,
+   "lunch|nishiki": 65,
+   "lunch|yasaka": 65,
+   "hanamikoji|lunch": 65,
+   "bamboo|lunch": 60,
+   "lunch|museum": 65,
+   "lunch|teahouse": 15,
+   "namba|umeda": 20,
+   "namba|tsuten": 15,
+   "namba|nishiki": 65,
+   "namba|yasaka": 65,
+   "hanamikoji|namba": 65,
+   "bamboo|namba": 60,
+   "museum|namba": 65,
+   "namba|teahouse": 5,
+   "tsuten|umeda": 20,
+   "nishiki|umeda": 60,
+   "umeda|yasaka": 60,
+   "hanamikoji|umeda": 60,
+   "bamboo|umeda": 55,
+   "museum|umeda": 60,
+   "teahouse|umeda": 20,
+   "nishiki|tsuten": 65,
+   "tsuten|yasaka": 65,
+   "hanamikoji|tsuten": 65,
+   "bamboo|tsuten": 60,
+   "museum|tsuten": 65,
+   "teahouse|tsuten": 15,
+   "nishiki|yasaka": 10,
+   "hanamikoji|nishiki": 10,
+   "bamboo|nishiki": 25,
+   "museum|nishiki": 10,
+   "nishiki|teahouse": 65,
+   "hanamikoji|yasaka": 10,
+   "bamboo|yasaka": 25,
+   "museum|yasaka": 15,
+   "teahouse|yasaka": 65,
+   "bamboo|hanamikoji": 25,
+   "hanamikoji|museum": 15,
+   "hanamikoji|teahouse": 65,
+   "bamboo|museum": 25,
+   "bamboo|teahouse": 60,
+   "museum|teahouse": 65
+  },
+  "aliases": {
+   "castle": [
+    "Osaka-jo",
+    "Osaka Castle Park"
+   ],
+   "lunch": [
+    "Shinsekai Lunch",
+    "Lunch in Shinsekai",
+    "Shinsekai",
+    "Lunch at Shinsekai",
+    "Shinsekai lunch"
+   ],
+   "namba": [
+    "Namba",
+    "Nankai Namba Station",
+    "Namba Station (meetup)",
+    "Namba Station meetup",
+    "Osaka Namba Station"
+   ],
+   "umeda": [
+    "Umeda Sky Building Observatory",
+    "Umeda Sky",
+    "Floating Garden Observatory"
+   ],
+   "tsuten": [
+    "Tsutenkaku Tower",
+    "Tsūtenkaku"
+   ],
+   "nishiki": [
+    "Nishiki Market lunch",
+    "Lunch at Nishiki Market",
+    "Nishiki Market (lunch)",
+    "Nishiki"
+   ],
+   "yasaka": [
+    "Yasaka Jinja",
+    "Yasaka Shrine (Gion)",
+    "Yasaka-jinja"
+   ],
+   "hanamikoji": [
+    "Hanamikoji Street",
+    "Hanamikoji-dori",
+    "Gion Hanamikoji",
+    "Hanamikoji Street (Gion)",
+    "Gion · Hanamikoji",
+    "Gion Hanamikoji Street"
+   ],
+   "bamboo": [
+    "Arashiyama Bamboo Forest",
+    "Arashiyama",
+    "Bamboo Grove",
+    "Arashiyama Bamboo"
+   ],
+   "museum": [
+    "Manga Museum",
+    "Kyoto International Manga Museum",
+    "Kyoto Manga Museum (Kyoto)"
+   ],
+   "teahouse": [
+    "Tea House",
+    "Tea house",
+    "The Namba Tea House",
+    "Namba Tea House (matcha)"
+   ]
+  }
+ }
+}

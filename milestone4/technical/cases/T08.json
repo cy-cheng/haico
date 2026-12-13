@@ -1,0 +1,99 @@
+{
+ "id": "T08",
+ "title": "Move Longshan Temple before lunch (Day 1)",
+ "trip": "taipei",
+ "seenInDevelopment": false,
+ "difficulty": "typical",
+ "asker": "mia",
+ "request": {
+  "kind": "revise",
+  "instruction": "On Day 1 move Longshan Temple before lunch."
+ },
+ "idealOutcome": "Patch (reorder/retime): on Day 1 Longshan Temple comes after Taipei Main Station and ends before the Ximending noodle lunch starts, with time to travel in between and no overlap. Raohe dinner and Days 2-3 untouched.",
+ "expected": {
+  "kinds": [
+   "proposal"
+  ],
+  "scope": {
+   "dates": [
+    "2026-11-20"
+   ],
+   "window": null,
+   "mayChange": [
+    "longshan",
+    "noodles"
+   ],
+   "departAtDates": [],
+   "splitMayChange": []
+  },
+  "named": [
+   "longshan"
+  ],
+  "forbiddenCandidates": [],
+  "required": [
+   {
+    "id": "longshan-before-lunch",
+    "label": "Longshan Temple ends before the noodle lunch starts",
+    "type": "stopOrder",
+    "date": "2026-11-20",
+    "before": "longshan",
+    "after": "noodles"
+   },
+   {
+    "id": "longshan-after-arrival",
+    "label": "Longshan Temple starts after the station stop ends",
+    "type": "stopOrder",
+    "date": "2026-11-20",
+    "before": "station",
+    "after": "longshan"
+   }
+  ]
+ },
+ "frozenHours": {
+  "place-station|2026-11-20": null,
+  "place-station|2026-11-21": null,
+  "place-station|2026-11-22": null,
+  "place-noodles|2026-11-20": ["11:00-20:00"],
+  "place-noodles|2026-11-21": ["11:00-20:00"],
+  "place-noodles|2026-11-22": ["11:00-20:00"],
+  "place-longshan|2026-11-20": ["06:00-21:30"],
+  "place-longshan|2026-11-21": ["06:00-21:30"],
+  "place-longshan|2026-11-22": ["06:00-21:30"],
+  "place-raohe|2026-11-20": ["17:00-24:00"],
+  "place-raohe|2026-11-21": ["17:00-24:00"],
+  "place-raohe|2026-11-22": ["17:00-24:00"],
+  "place-dihua|2026-11-20": ["09:00-18:00"],
+  "place-dihua|2026-11-21": ["09:00-18:00"],
+  "place-dihua|2026-11-22": ["09:00-18:00"],
+  "place-dintaifung|2026-11-20": ["11:00-21:00"],
+  "place-dintaifung|2026-11-21": ["11:00-21:00"],
+  "place-dintaifung|2026-11-22": ["11:00-21:00"],
+  "place-bopiliao|2026-11-20": [],
+  "place-bopiliao|2026-11-21": ["09:00-18:00"],
+  "place-bopiliao|2026-11-22": ["09:00-18:00"],
+  "place-taipei101|2026-11-20": ["09:00-22:00"],
+  "place-taipei101|2026-11-21": ["09:00-22:00"],
+  "place-taipei101|2026-11-22": ["09:00-22:00"],
+  "place-beitou|2026-11-20": ["09:00-17:00"],
+  "place-beitou|2026-11-21": ["09:00-17:00"],
+  "place-beitou|2026-11-22": ["09:00-17:00"],
+  "place-ximending|2026-11-20": null,
+  "place-ximending|2026-11-21": null,
+  "place-ximending|2026-11-22": null,
+  "place-tamsui|2026-11-20": ["10:00-21:00"],
+  "place-tamsui|2026-11-21": ["10:00-21:00"],
+  "place-tamsui|2026-11-22": ["10:00-21:00"],
+  "place-memorial|2026-11-20": ["09:00-18:00"],
+  "place-memorial|2026-11-21": ["09:00-18:00"],
+  "place-memorial|2026-11-22": [],
+  "place-wharf|2026-11-20": ["10:00-20:00"],
+  "place-wharf|2026-11-21": ["10:00-20:00"],
+  "place-wharf|2026-11-22": ["10:00-20:00"],
+  "place-cafeMaple|2026-11-20": ["09:00-18:00"],
+  "place-cafeMaple|2026-11-21": ["09:00-18:00"],
+  "place-cafeMaple|2026-11-22": ["09:00-18:00"],
+  "place-cafeRiver|2026-11-20": ["10:00-19:00"],
+  "place-cafeRiver|2026-11-21": ["10:00-19:00"],
+  "place-cafeRiver|2026-11-22": ["10:00-19:00"]
+ }
+}

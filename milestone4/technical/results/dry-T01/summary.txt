@@ -1,0 +1,37 @@
+Run dry-T01: 3 scored runs, conditions W, A1, B0
+
+All cases
+cond	cases	runs	success mean±SD	pass^k	M1 mean	viol/run	success w/ travel	in tok	out tok	USD/run	USD total	sec/run	calls/run
+W	1	1	100.0% ± 0.0%	100.0% (k=1)	1.000	0.00	100.0%	6767	657	0.0201	0.020	5.7	1.00
+A1	1	1	100.0% ± 0.0%	100.0% (k=1)	1.000	0.00	100.0%	6767	618	0.0197	0.020	5.6	1.00
+B0	1	1	100.0% ± 0.0%	100.0% (k=1)	1.000	0.00	100.0%	3270	1245	0.0190	0.019	12.4	1.00
+Secondary metrics (not part of success)
+cond	runs	V3 travel gaps/run	runs with a travel gap	runs with any violation (V1-V6)	language OK (runs with text)
+W	1	0.00	0.0%	0.0%	0.0% (0/1)
+A1	1	0.00	0.0%	0.0%	100.0% (1/1)
+B0	1	0.00	0.0%	0.0%	100.0% (1/1)
+
+Held-out cases only (not seen during development)
+cond	cases	runs	success mean±SD	pass^k	M1 mean	viol/run	success w/ travel	in tok	out tok	USD/run	USD total	sec/run	calls/run
+Secondary metrics (not part of success)
+cond	runs	V3 travel gaps/run	runs with a travel gap	runs with any violation (V1-V6)	language OK (runs with text)
+
+Seen-in-development cases only (T01, T03)
+cond	cases	runs	success mean±SD	pass^k	M1 mean	viol/run	success w/ travel	in tok	out tok	USD/run	USD total	sec/run	calls/run
+W	1	1	100.0% ± 0.0%	100.0% (k=1)	1.000	0.00	100.0%	6767	657	0.0201	0.020	5.7	1.00
+A1	1	1	100.0% ± 0.0%	100.0% (k=1)	1.000	0.00	100.0%	6767	618	0.0197	0.020	5.6	1.00
+B0	1	1	100.0% ± 0.0%	100.0% (k=1)	1.000	0.00	100.0%	3270	1245	0.0190	0.019	12.4	1.00
+Secondary metrics (not part of success)
+cond	runs	V3 travel gaps/run	runs with a travel gap	runs with any violation (V1-V6)	language OK (runs with text)
+W	1	0.00	0.0%	0.0%	0.0% (0/1)
+A1	1	0.00	0.0%	0.0%	100.0% (1/1)
+B0	1	0.00	0.0%	0.0%	100.0% (1/1)
+
+Run grid (✓ success, ✗ failure; order = run 1, 2, ...)
+case	W	A1	B0
+T01	✓	✓	✓
+
+Language problems (language_ok = false)
+T01 W run1 (expected en): [German/French/Spanish function words] Am Tag 3 bleiben Mittagessen in Shinsekai (12:15), die Aufteilung (Mia und Yuki zum Umeda Sky Building, Alex und Ben zum Tsutenkaku) und das Treffen um 16:00 am 
+
+Failures
