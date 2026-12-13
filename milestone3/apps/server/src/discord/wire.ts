@@ -167,6 +167,17 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
     return tracked
   }
   hooks?.after.add(versionHook)
+  // A place edited in the app (a vote, a note, removed or restored, another branch) redraws its cards in the channel, so the vote
+  // counts on the buttons match the app. A press of the card's own button is redrawn by its handler (`discordDoor`).
+  const placeHook: RunHook = ({ actor, tripId, command }) => {
+    const edit = command.kind === 'edit_memory' ? command.edit as { candidateId?: unknown } | undefined : undefined
+    if (discordDoor.getStore() || typeof edit?.candidateId !== 'string') return Promise.resolve()
+    const work: Promise<void> = bot.cards.refreshCandidate(actor, tripId, edit.candidateId)
+      .catch(error => log('Waymark could not redraw the place card.', error)).finally(() => announcing.delete(work))
+    announcing.add(work)
+    return work
+  }
+  hooks?.after.add(placeHook)
   // Whatever the command was (an app edit that removed a place, a newer version, a kept proposal), the cards it made out of date close.
   // A card that is already in its last state is skipped, so this is cheap.
   const settleHook: RunHook = ({ actor, tripId }) => {

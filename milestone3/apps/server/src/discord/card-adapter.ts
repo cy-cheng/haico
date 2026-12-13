@@ -888,6 +888,11 @@ export function createCardAdapter(options: CardAdapterOptions) {
     for (const card of await store.byProposal(tripId, proposalId)) await refresh(actor, card).catch(() => undefined)
   }
 
+  // A place's cards redraw after an edit made in the app (a vote, a note, removing or restoring it, another branch), as a button would.
+  async function refreshCandidate(actor: Actor, tripId: Id, candidateId: Id): Promise<void> {
+    for (const card of await store.byCandidate(tripId, candidateId)) await refresh(actor, card).catch(() => undefined)
+  }
+
   // B1's job runner calls this when a job settles, so its #19 card (or summary chooser) updates without waiting for a poll.
   async function onJobFinished(jobId: Id): Promise<void> {
     for (const binding of await store.byJob(jobId)) {
@@ -902,7 +907,7 @@ export function createCardAdapter(options: CardAdapterOptions) {
   }
 
   return {
-    handle, onMention, postCandidateCard, postSummaryCard, postGenerateCard, onJobFinished, refreshProposal, close,
+    handle, onMention, postCandidateCard, postSummaryCard, postGenerateCard, onJobFinished, refreshProposal, refreshCandidate, close,
     refresh: async (actor: Actor, address: ReviewMessageAddress) => (await refresh(actor, address)).message,
   }
 }

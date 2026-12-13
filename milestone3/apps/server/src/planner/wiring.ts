@@ -6,6 +6,7 @@ import type { ObserveProvider, ProviderFetch } from '../model/provider.js'
 import type { MemoryAdapters } from '../memory/adapters.js'
 import { recordProviderAttempts } from '../usage/index.js'
 import type { PlannerDeps } from './handlers.js'
+import { studyFixturesFromEnv } from './study-fixtures.js'
 
 type Env = Record<string, string | undefined>
 
@@ -31,12 +32,16 @@ export function plannerFromEnv({ db, env, places, routes, fetcher = fetch }: {
 }): PlannerDeps | null {
   const key = env.OPENROUTER_API_KEY?.trim()
   const planning = env.WAYMARK_MODEL_PLANNING?.trim()
-  if (!key || !planning) return null
+  if (!key || !planning) {
+    if (env.WAYMARK_STUDY_FIXTURES?.trim()) console.log('WAYMARK_STUDY_FIXTURES is set but the planner is off (OPENROUTER_API_KEY and WAYMARK_MODEL_PLANNING are needed), so it has no effect.')
+    return null
+  }
   const chatFetch = bearer(fetcher, key)
   const extraction = env.WAYMARK_MODEL_EXTRACTION?.trim() || planning
   const record = () => recordProviderAttempts(db)
   return {
     db,
+    studyFixtures: studyFixturesFromEnv(env) ?? undefined,
     services: job => {
       const observe = record()(job.tripId, job.jobId)
       const hours = places?.(observe)

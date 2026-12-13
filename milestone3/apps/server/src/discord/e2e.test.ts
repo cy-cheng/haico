@@ -907,6 +907,24 @@ test('a place the chat already has is not stored twice: a second Google ID for i
   assert.equal(buttonOf(card, /heart/).label, 'Must go 1')
 })
 
+test('a vote cast in the app redraws the place card in the channel', async t => {
+  const trip = await startTrip(t, script({
+    interpret: request => /^Tamsui/i.test(request) ? { action: 'save_places', places: [{ label: 'Tamsui Old Street', city: null, near: null, note: null }] } : undefined,
+  }))
+  const { bot, http, tripId } = trip
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(ben, 'Tamsui Old Street is a must')
+  await bot.settle()
+  const view = await http()
+  const tamsui = view.memory.candidates[0]
+  const heart = `wm:place:heart:${tripId}:${tamsui.id}`
+  assert.equal(buttonOf(bot.latest('Tamsui Old Street'), heart).label, 'Must go 0')
+  const voted = await trip.command({ kind: 'edit_memory', memoryRevision: view.memory.revision, edit: { kind: 'vote', candidateId: tamsui.id, value: 'heart' } }, 'v1', alex)
+  assert.equal(voted.statusCode, 200, voted.body)
+  await bot.settle()
+  assert.equal(buttonOf(bot.latest('Tamsui Old Street'), heart).label, 'Must go 1')
+})
+
 test('asking for a removed place again puts it back and shows its card, while chat that only mentions it leaves it removed', async t => {
   const trip = await startTrip(t, script({
     interpret: request => /^Tamsui/i.test(request) ? { action: 'save_places', places: [{ label: 'Tamsui Old Street', city: null, near: null, note: null }] }

@@ -2,3 +2,4 @@ export { createPlannerHandlers, registerPlanner, type PlannerDeps, type PlannerS
 export { createPlanValidator, type Planned } from './validate.js'
 export { outputSchema, readOutput } from './schema.js'
 export { plannerFromEnv } from './wiring.js'
+export { studyFixturesFromEnv, withStudyFixture, type StudyFixtures } from './study-fixtures.js'

@@ -17,6 +17,7 @@ import { instruction, renderInput } from './prompt.js'
 import { outputSchema } from './schema.js'
 import { localDate, tripDates, validInstant } from './time.js'
 import { estimateTravel } from './travel.js'
+import { withStudyFixture, type StudyFixtures } from './study-fixtures.js'
 import { createPlanValidator, type Planned } from './validate.js'
 
 type PlanCommand = Omit<Extract<AsyncCommand, { kind: 'plan' }>, 'request'> & {
@@ -43,6 +44,8 @@ export type PlannerDeps = {
   snapshot?: (tripId: string) => Promise<MemorySnapshot>
   // The queue's own retry stays off: generateValidated already retries once and repairs once.
   timeoutMs?: number
+  // Study use only (WAYMARK_STUDY_FIXTURES): canned planning-model answers per trip. Off when absent. See study-fixtures.ts.
+  studyFixtures?: StudyFixtures
 }
 
 function invalid(message: string): never {
@@ -163,7 +166,8 @@ export function createPlannerHandlers(deps: PlannerDeps): {
     let result: Planned
     try {
       result = (await generateValidated({
-        model: services.model, validate: validator,
+        model: deps.studyFixtures ? withStudyFixture(deps.studyFixtures, services.model, job.tripId, { view: planned, start, dates }) : services.model,
+        validate: validator,
         input: {
           task: command.request.kind, instruction, jsonSchema: outputSchema,
           text: renderInput(input, start, planned, facts, dates),
