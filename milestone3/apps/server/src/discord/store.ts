@@ -60,7 +60,8 @@ export const discordPostedMigration: Migration = {
 }
 
 // The one-time welcome the bot posts when a trip is linked to a channel. A row is the claim to post it; `posted` is 1 once it went out.
-// Rows from before this table existed are absent, so a trip linked earlier is welcomed once when the bot next connects.
+// Trips that already existed when the welcome was added count as welcomed (`discord-v6-welcome-existing`), so a deploy does not post a
+// welcome into channels that have used Waymark for weeks.
 export const discordWelcomeMigration: Migration = {
   id: 'discord-v3-welcome',
   sql: `
@@ -98,6 +99,13 @@ export const discordVersionMigration: Migration = {
 export const discordClosedMigration: Migration = {
   id: 'discord-v5-review-closed',
   sql: `ALTER TABLE discord_reviews ADD COLUMN closed INTEGER NOT NULL DEFAULT 0;`,
+}
+
+// Every trip that exists when this runs is marked as welcomed. It runs once, right after `discord-v3-welcome` on a database that had no
+// welcome table yet; on a database that already had it, the trips there were welcomed or claimed already, and `OR IGNORE` keeps those rows.
+export const discordWelcomeExistingMigration: Migration = {
+  id: 'discord-v6-welcome-existing',
+  sql: `INSERT OR IGNORE INTO discord_welcomes (trip_id, channel_id, posted, claimed_at) SELECT id, channel_id, 1, 0 FROM trips;`,
 }
 
 const day = 24 * 60 * 60 * 1000
@@ -140,7 +148,7 @@ export type DiscordStore = {
 }
 
 export function createDiscordStore(db: DatabaseSync, now: () => number = Date.now): DiscordStore {
-  migrate(db, [discordMigration, discordPostedMigration, discordWelcomeMigration, discordVersionMigration, discordClosedMigration])
+  migrate(db, [discordMigration, discordPostedMigration, discordWelcomeMigration, discordVersionMigration, discordClosedMigration, discordWelcomeExistingMigration])
   db.prepare('DELETE FROM discord_dialogs WHERE created_at < ?').run(now() - day)
 
   const parse = (row: Record<string, unknown> | undefined): CardBinding | null => row ? JSON.parse(String(row.binding)) as CardBinding : null

@@ -12,6 +12,7 @@ import { createMemoryService, type MemoryAdapters } from '../memory/index.js'
 import { registerPlanner } from '../planner/index.js'
 import { venueField } from './cards.js'
 import { snowflakeAt } from './server-ports.js'
+import { createDiscordStore } from './store.js'
 import { connectDiscord, type DiscordConnection } from './wire.js'
 
 // The whole Discord path against the real server, with no Discord, model or Google behind it: a fake discord.js client (messages and
@@ -1228,6 +1229,8 @@ test('a trip created while the bot was away is welcomed when it connects', async
   const discord = newChannel()
   let current: Boot | undefined
   t.after(async () => { await stop(current!).catch(() => undefined); db.close() })
+  // The bot ran on this database before (its tables exist), so the trip below is new to it, not one from before the welcome existed.
+  createDiscordStore(db)
   // The trip is linked in the database while no bot is connected (here, straight through the lifecycle, as a server without the bot does).
   const server = buildServer(db, { config: testConfig(), fetch: fakeDiscord(), channelAccess: fakeChannels(readable) })
   const session = await signIn(server, 'code-111')

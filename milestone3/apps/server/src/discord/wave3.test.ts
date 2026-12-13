@@ -145,6 +145,16 @@ test('the welcome claim is given once per trip and channel, survives a restart, 
   assert.equal(restarted.claimWelcome('t3', 'c2'), true)
 })
 
+test('trips that exist when the welcome table first appears are not welcomed on the next start', () => {
+  const db = testDatabase()
+  seedDemo(db)
+  const existing = db.prepare('SELECT id FROM trips').all().map(row => String(row.id))
+  assert.ok(existing.length > 0)
+  const store = createDiscordStore(db)
+  assert.deepEqual(store.unwelcomed(existing), [], 'a deploy does not post a welcome into channels already in use')
+  assert.deepEqual(store.unwelcomed(['new-trip']), ['new-trip'], 'a trip linked later is still welcomed')
+})
+
 test('a link hook that throws never fails the trip creation, and every hook hears about the new trip', async t => {
   const server = testServer(t, { channelAccess: { async read() { return { name: 'trip-chat' } } } })
   const heard: { tripId: string; channelId: string }[] = []
