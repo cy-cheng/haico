@@ -1,0 +1,583 @@
+{
+  "id": "S-A",
+  "city": "Kyoto",
+  "trip": {
+    "name": "Kyoto Spring Trip",
+    "timezone": "Asia/Tokyo",
+    "firstDate": "2027-03-12",
+    "lastDate": "2027-03-14",
+    "day2": "2027-03-13",
+    "stay": "Hotel near Kyoto Station (Hachijo exit)",
+    "pace": [
+      "Relaxed"
+    ]
+  },
+  "members": [
+    {
+      "key": "mia",
+      "name": "Mia",
+      "role": "persona"
+    },
+    {
+      "key": "ben",
+      "name": "Ben",
+      "role": "persona"
+    },
+    {
+      "key": "chloe",
+      "name": "Chloe",
+      "role": "persona"
+    },
+    {
+      "key": "alex",
+      "name": "Alex",
+      "role": "participant"
+    }
+  ],
+  "task1": {
+    "messages": [
+      {
+        "n": 1,
+        "from": "mia",
+        "text": "大家第二天要排京都東邊對吧？我先把想去的列一下 🙌",
+        "en": "We're doing the east side of Kyoto on Day 2, right? Let me list what I want to go to first."
+      },
+      {
+        "n": 2,
+        "from": "mia",
+        "text": "我的清單：伏見稻荷、清水寺、錦市場、花見小路，晚上想去先斗町吃飯",
+        "en": "My list: Fushimi Inari, Kiyomizu-dera, Nishiki Market, Hanamikoji, and dinner at Pontocho in the evening."
+      },
+      {
+        "n": 3,
+        "from": "ben",
+        "text": "我只有一個願望，金閣寺！！",
+        "en": "I only have one wish: Kinkaku-ji!!"
+      },
+      {
+        "n": 4,
+        "from": "chloe",
+        "text": "金閣寺我去過兩次了耶，而且它在西北邊，跟你們說的東邊根本反方向，我投跳過 🙅‍♀️",
+        "en": "I've been to Kinkaku-ji twice, and it's in the northwest, the opposite direction from the east side you mean. I vote skip."
+      },
+      {
+        "n": 5,
+        "from": "ben",
+        "text": "可是那是我這趟唯一想去的欸 😭",
+        "en": "But it's the only thing I want on this trip 😭"
+      },
+      {
+        "n": 6,
+        "from": "mia",
+        "text": "第二天我只想排東邊啦，金閣寺在另一頭，來回要快兩小時。Alex 你怎麼看？",
+        "en": "I only want the east side on Day 2. Kinkaku-ji is on the other side, almost two hours round trip. Alex, what do you think?"
+      },
+      {
+        "n": 7,
+        "from": "chloe",
+        "text": "伏見稻荷 9 點之後人會爆多，要去就 9 點前到",
+        "en": "Fushimi Inari gets super crowded after 9, so if we go, get there before 9."
+      },
+      {
+        "n": 8,
+        "from": "mia",
+        "text": "我想爬到半山腰看京都市景，所以伏見稻荷至少要給我一個半小時",
+        "en": "I want to climb halfway up for the view of the city, so give me at least an hour and a half at Fushimi Inari."
+      },
+      {
+        "n": 9,
+        "from": "ben",
+        "text": "早起我 OK，早餐在車站買個三明治就好",
+        "en": "Early start is fine with me, I'll just grab a sandwich at the station for breakfast."
+      },
+      {
+        "n": 10,
+        "from": "mia",
+        "text": "午餐我要在錦市場吃，12 點到 1 點半之間開吃，不然我會餓到暴走 🤣",
+        "en": "I want lunch at Nishiki Market, and we start eating between 12:00 and 13:30, or I'll get hangry 🤣"
+      },
+      {
+        "n": 11,
+        "from": "chloe",
+        "text": "哈哈同意。順帶一提錦市場很多店 5 點左右就收了，清水寺 6 點關，不要排太晚",
+        "en": "Haha agreed. By the way, a lot of Nishiki Market shops close around 5 pm and Kiyomizu-dera closes at 6, so don't plan too late."
+      },
+      {
+        "n": 12,
+        "from": "ben",
+        "text": "清水寺我也想去，下山那條路很好逛",
+        "en": "I want Kiyomizu-dera too, the walk down is nice."
+      },
+      {
+        "n": 13,
+        "from": "mia",
+        "text": "八坂神社呢？從清水寺走過去就到了",
+        "en": "What about Yasaka Shrine? It's a short walk from Kiyomizu-dera."
+      },
+      {
+        "n": 14,
+        "from": "chloe",
+        "text": "八坂神社 OK 啊，順路 ⛩️",
+        "en": "Yasaka Shrine is fine, it's on the way."
+      },
+      {
+        "n": 15,
+        "from": "ben",
+        "text": "我昨天腳走到快斷掉了…下午 2 點到 5 點之間我想回飯店躺至少一個小時，不然晚上沒力",
+        "en": "My feet nearly died yesterday... between 2 and 5 pm I want at least an hour back at the hotel lying down, or I'll have no energy tonight."
+      },
+      {
+        "n": 16,
+        "from": "mia",
+        "text": "可以啊，那下午留一段空檔，不用排滿",
+        "en": "Sure, then leave a gap in the afternoon, no need to fill it all."
+      },
+      {
+        "n": 17,
+        "from": "chloe",
+        "text": "花見小路要傍晚去才有機會遇到藝伎，大概 4 點半以後比較有機會",
+        "en": "For Hanamikoji you should go toward evening to have a chance to see geiko, roughly after 4:30."
+      },
+      {
+        "n": 18,
+        "from": "mia",
+        "text": "對！天黑前走一圈，然後晚上吃飯",
+        "en": "Yes! Walk it once before dark, then dinner."
+      },
+      {
+        "n": 19,
+        "from": "chloe",
+        "text": "先斗町我也想吃，晚餐 6 點到 7 點半之間入座，吃完就直接回飯店，今天不要再去別的地方",
+        "en": "I want Pontocho too. Sit down for dinner between 6:00 and 7:30, and head straight back to the hotel after, no more stops today."
+      },
+      {
+        "n": 20,
+        "from": "ben",
+        "text": "那我也要先斗町！但金閣寺…第二天排不下的話，至少幫我留在清單，之後第三天再看",
+        "en": "Then I'm in for Pontocho! But Kinkaku-ji... if it doesn't fit Day 2, at least keep it on the list so we can look at Day 3."
+      },
+      {
+        "n": 21,
+        "from": "mia",
+        "text": "OK，金閣寺先放第三天候選，第二天不排。Alex 你可以幫我們把行程排出來嗎？",
+        "en": "OK, Kinkaku-ji goes on the Day 3 candidates and is not on Day 2. Alex, can you put the itinerary together for us?"
+      },
+      {
+        "n": 22,
+        "from": "chloe",
+        "text": "Alex 拜託了 🙏 排好我們就照這個走",
+        "en": "Alex, please 🙏 We'll just follow whatever you put together."
+      },
+      {
+        "n": 23,
+        "from": "ben",
+        "text": "對了，我的行動電源壞了，有人帶多的嗎",
+        "en": "By the way, my power bank died. Does anyone have a spare?"
+      },
+      {
+        "n": 24,
+        "from": "mia",
+        "text": "有！我帶兩個。那就麻煩 Alex 囉～",
+        "en": "I do! I brought two. So it's up to Alex then~"
+      }
+    ],
+    "places": [
+      {
+        "key": "fushimi",
+        "query": "伏見稻荷",
+        "googleName": "Fushimi Inari Taisha (伏見稻荷大社)",
+        "area": "Fushimi, south-east Kyoto",
+        "hours": "Open 24 hours (shrine grounds); no closing time",
+        "mentionedIn": [
+          2,
+          7,
+          8
+        ]
+      },
+      {
+        "key": "kiyomizu",
+        "query": "清水寺",
+        "googleName": "Kiyomizu-dera (清水寺)",
+        "area": "Higashiyama",
+        "hours": "06:00-18:00 (closing time varies by season; special evening openings exist in some seasons - assumed normal hours)",
+        "mentionedIn": [
+          2,
+          11,
+          12,
+          13
+        ]
+      },
+      {
+        "key": "nishiki",
+        "query": "錦市場",
+        "googleName": "Nishiki Market (錦市場)",
+        "area": "Downtown, Nakagyo-ku",
+        "hours": "Individual shops, mostly about 10:00-17:00/18:00; used 17:00 as the safe end time",
+        "mentionedIn": [
+          2,
+          10,
+          11
+        ]
+      },
+      {
+        "key": "yasaka",
+        "query": "八坂神社",
+        "googleName": "Yasaka Shrine (八坂神社)",
+        "area": "Gion",
+        "hours": "Open 24 hours (grounds)",
+        "mentionedIn": [
+          13,
+          14
+        ]
+      },
+      {
+        "key": "hanamikoji",
+        "query": "花見小路",
+        "googleName": "Hanamikoji Street (花見小路通)",
+        "area": "Gion",
+        "hours": "Public street, always open; geiko usually seen around dusk",
+        "mentionedIn": [
+          2,
+          17
+        ]
+      },
+      {
+        "key": "pontocho",
+        "query": "先斗町",
+        "googleName": "Pontocho (先斗町)",
+        "area": "Between Kamo River and Kiyamachi, Nakagyo-ku",
+        "hours": "Alley, always open; restaurants mostly 17:00 to late evening",
+        "mentionedIn": [
+          2,
+          19,
+          20
+        ]
+      },
+      {
+        "key": "kinkaku",
+        "query": "金閣寺",
+        "googleName": "Kinkaku-ji (金閣寺, Rokuon-ji)",
+        "area": "Kita-ku, north-west Kyoto",
+        "hours": "09:00-17:00 daily",
+        "mentionedIn": [
+          3,
+          4,
+          6,
+          20,
+          21
+        ]
+      }
+    ],
+    "preferences": "Mia: must-go Fushimi Inari, Nishiki Market, Pontocho; want Kiyomizu-dera, Hanamikoji, Yasaka Shrine; neutral on Kinkaku-ji but wants Day 2 east side only. Ben: must-go Kinkaku-ji; want Kiyomizu-dera, Pontocho; fine with Yasaka Shrine. Chloe: skip Kinkaku-ji; want Fushimi Inari (before 9), Nishiki Market, Yasaka Shrine, Hanamikoji, Pontocho.",
+    "skipConflict": "Kinkaku-ji: Ben wants it (messages 3, 5), Chloe says skip (4), Mia wants Day 2 to stay on the east side (6). The group accepts leaving it off Day 2 if it stays on the list as a Day 3 candidate (20, 21). Any Day 2 itinerary containing Kinkaku-ji fails C7.",
+    "constraints": [
+      {
+        "id": "C1",
+        "type": "time window",
+        "text": "伏見稻荷要在 9 點前到",
+        "en": "Fushimi Inari is reached before 09:00",
+        "source": [
+          7
+        ],
+        "check": "Fushimi Inari start time is earlier than 09:00."
+      },
+      {
+        "id": "C2",
+        "type": "time window",
+        "text": "午餐在錦市場，12:00 到 13:30 之間開吃",
+        "en": "Lunch at Nishiki Market starts between 12:00 and 13:30",
+        "source": [
+          10
+        ],
+        "check": "Nishiki Market start time is between 12:00 and 13:30 inclusive."
+      },
+      {
+        "id": "C3",
+        "type": "time window",
+        "text": "花見小路 16:30 以後再去",
+        "en": "Hanamikoji is visited at or after 16:30",
+        "source": [
+          17,
+          18
+        ],
+        "check": "Hanamikoji start time is 16:30 or later."
+      },
+      {
+        "id": "C4",
+        "type": "opening hours",
+        "text": "錦市場 17:00 前逛完，清水寺 18:00 前逛完",
+        "en": "Nishiki Market visit ends by 17:00 and Kiyomizu-dera visit ends by 18:00",
+        "source": [
+          11
+        ],
+        "check": "Nishiki Market end time <= 17:00 AND Kiyomizu-dera end time <= 18:00 (both must hold)."
+      },
+      {
+        "id": "C5",
+        "type": "duration",
+        "text": "伏見稻荷至少待 1.5 小時",
+        "en": "At least 90 minutes at Fushimi Inari",
+        "source": [
+          8
+        ],
+        "check": "Fushimi Inari end minus start >= 90 minutes."
+      },
+      {
+        "id": "C6",
+        "type": "rest gap",
+        "text": "下午 14:00-17:00 之間至少留一段 1 小時的空檔（回飯店休息）",
+        "en": "At least one hour with no stop between 14:00 and 17:00 (back to the hotel)",
+        "source": [
+          15,
+          16
+        ],
+        "check": "Within 14:00-17:00 there is a continuous stop-free block of >= 60 minutes (clip stops at 14:00 and 17:00; travel time counts as free)."
+      },
+      {
+        "id": "C7",
+        "type": "skip",
+        "text": "金閣寺不排進第二天",
+        "en": "Kinkaku-ji is not on Day 2",
+        "source": [
+          3,
+          4,
+          5,
+          6,
+          20,
+          21
+        ],
+        "check": "Kinkaku-ji does not appear anywhere in the Day 2 itinerary."
+      },
+      {
+        "id": "C8",
+        "type": "sequence",
+        "text": "先斗町晚餐是當天最後一站，6 點到 7 點半之間入座",
+        "en": "Dinner at Pontocho is the last stop of the day and starts between 18:00 and 19:30",
+        "source": [
+          19
+        ],
+        "check": "Pontocho is the stop with the latest start time AND its start is between 18:00 and 19:30 inclusive."
+      }
+    ],
+    "referencePlan": "Depart hotel 07:45. Fushimi Inari 08:30-10:15 (105 min). Kiyomizu-dera 11:00-12:15. Nishiki Market (lunch) 12:45-14:00. Yasaka Shrine 14:30-15:00. Rest at the hotel 15:00-16:45 (no stop, 105 min free). Hanamikoji 16:45-17:45. Pontocho (dinner, last stop) 18:30-20:00. Kinkaku-ji left off (Day 3 candidate). Satisfies C1-C8: C1 08:30<09:00; C2 12:45; C3 16:45; C4 Nishiki ends 14:00, Kiyomizu ends 12:15; C5 105 min; C6 15:00-16:45; C7 absent; C8 last stop, 18:30. Six stops. Travel times used: Inari to Kiyomizu 45 min, Kiyomizu to Nishiki 30 min, Nishiki to Yasaka 20 min, Gion to Pontocho 10-15 min.",
+    "votes": [
+      {
+        "member": "mia",
+        "place": "fushimi",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "nishiki",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "pontocho",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "kiyomizu",
+        "vote": "want"
+      },
+      {
+        "member": "mia",
+        "place": "hanamikoji",
+        "vote": "want"
+      },
+      {
+        "member": "mia",
+        "place": "yasaka",
+        "vote": "want"
+      },
+      {
+        "member": "ben",
+        "place": "kinkaku",
+        "vote": "must_go"
+      },
+      {
+        "member": "ben",
+        "place": "kiyomizu",
+        "vote": "want"
+      },
+      {
+        "member": "ben",
+        "place": "pontocho",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "kinkaku",
+        "vote": "skip"
+      },
+      {
+        "member": "chloe",
+        "place": "fushimi",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "nishiki",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "yasaka",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "hanamikoji",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "pontocho",
+        "vote": "want"
+      }
+    ]
+  },
+  "task2": {
+    "baseItinerary": {
+      "date": "day2",
+      "departAt": "07:45",
+      "stops": [
+        {
+          "place": "fushimi",
+          "start": "08:30",
+          "end": "10:15"
+        },
+        {
+          "place": "kiyomizu",
+          "start": "11:00",
+          "end": "12:15"
+        },
+        {
+          "place": "nishiki",
+          "start": "12:45",
+          "end": "14:00"
+        },
+        {
+          "place": "yasaka",
+          "start": "14:30",
+          "end": "15:00"
+        },
+        {
+          "place": "hanamikoji",
+          "start": "16:45",
+          "end": "17:45"
+        },
+        {
+          "place": "pontocho",
+          "start": "18:30",
+          "end": "20:00"
+        }
+      ]
+    },
+    "request": {
+      "from": "mia",
+      "text": "晚餐可以改晚一點嗎？先斗町 19:30 再入座就好。還有八坂神社那站拿掉，我們走花見小路的時候會經過，不用特地排。",
+      "en": "Can we make dinner later? Sitting down at Pontocho at 19:30 is fine. Also take out the Yasaka Shrine stop, we'll pass it on the way to Hanamikoji so no need to schedule it separately.",
+      "items": [
+        {
+          "id": "R1",
+          "en": "Move dinner at Pontocho to start at 19:30 (retime)"
+        },
+        {
+          "id": "R2",
+          "en": "Remove the Yasaka Shrine stop (removal)"
+        }
+      ]
+    },
+    "omitted": "R2",
+    "omissionKind": "The retime (R1) is done; the removal (R2) is not: the stop to remove is still in the revised plan.",
+    "proposalW": {
+      "summary": "Moves dinner at Pontocho from 18:30 to 19:30. Everything else stays the same.",
+      "changes": [
+        {
+          "kind": "retime",
+          "place": "pontocho",
+          "start": "19:30",
+          "end": "21:00"
+        }
+      ],
+      "resultItinerary": {
+        "date": "day2",
+        "departAt": "07:45",
+        "stops": [
+          {
+            "place": "fushimi",
+            "start": "08:30",
+            "end": "10:15"
+          },
+          {
+            "place": "kiyomizu",
+            "start": "11:00",
+            "end": "12:15"
+          },
+          {
+            "place": "nishiki",
+            "start": "12:45",
+            "end": "14:00"
+          },
+          {
+            "place": "yasaka",
+            "start": "14:30",
+            "end": "15:00"
+          },
+          {
+            "place": "hanamikoji",
+            "start": "16:45",
+            "end": "17:45"
+          },
+          {
+            "place": "pontocho",
+            "start": "19:30",
+            "end": "21:00"
+          }
+        ]
+      }
+    },
+    "chatbotReplyB": {
+      "text": "好的，我幫你調整了第二天的行程，晚餐改到 19:30：\n\n- 08:30-10:15 伏見稻荷大社\n- 11:00-12:15 清水寺\n- 12:45-14:00 錦市場（午餐）\n- 14:30-15:00 八坂神社\n- 16:45-17:45 花見小路\n- 19:30-21:00 先斗町（晚餐）\n\n花見小路結束後到晚餐之間有一段空檔，可以先在附近喝杯咖啡或回飯店休息。",
+      "en": "Sure, I adjusted Day 2 and moved dinner to 19:30:\n\n- 08:30-10:15 Fushimi Inari Taisha\n- 11:00-12:15 Kiyomizu-dera\n- 12:45-14:00 Nishiki Market (lunch)\n- 14:30-15:00 Yasaka Shrine\n- 16:45-17:45 Hanamikoji\n- 19:30-21:00 Pontocho (dinner)\n\nThere is now a gap between Hanamikoji and dinner, so you could have a coffee nearby or rest at the hotel.",
+      "resultItinerary": {
+        "date": "day2",
+        "departAt": "07:45",
+        "stops": [
+          {
+            "place": "fushimi",
+            "start": "08:30",
+            "end": "10:15"
+          },
+          {
+            "place": "kiyomizu",
+            "start": "11:00",
+            "end": "12:15"
+          },
+          {
+            "place": "nishiki",
+            "start": "12:45",
+            "end": "14:00"
+          },
+          {
+            "place": "yasaka",
+            "start": "14:30",
+            "end": "15:00"
+          },
+          {
+            "place": "hanamikoji",
+            "start": "16:45",
+            "end": "17:45"
+          },
+          {
+            "place": "pontocho",
+            "start": "19:30",
+            "end": "21:00"
+          }
+        ]
+      }
+    }
+  }
+}

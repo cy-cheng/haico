@@ -1,0 +1,583 @@
+{
+  "id": "S-B",
+  "city": "Taipei",
+  "trip": {
+    "name": "Taipei Spring Trip",
+    "timezone": "Asia/Taipei",
+    "firstDate": "2027-03-12",
+    "lastDate": "2027-03-14",
+    "day2": "2027-03-13",
+    "stay": "Hotel in Ximending",
+    "pace": [
+      "Relaxed"
+    ]
+  },
+  "members": [
+    {
+      "key": "mia",
+      "name": "Mia",
+      "role": "persona"
+    },
+    {
+      "key": "ben",
+      "name": "Ben",
+      "role": "persona"
+    },
+    {
+      "key": "chloe",
+      "name": "Chloe",
+      "role": "persona"
+    },
+    {
+      "key": "alex",
+      "name": "Alex",
+      "role": "participant"
+    }
+  ],
+  "task1": {
+    "messages": [
+      {
+        "n": 1,
+        "from": "mia",
+        "text": "大家第二天要排台北市區對吧？我先把想去的列一下 🙌",
+        "en": "We're doing central Taipei on Day 2, right? Let me list what I want to go to first."
+      },
+      {
+        "n": 2,
+        "from": "mia",
+        "text": "我的清單：象山步道、中正紀念堂、迪化街、大稻埕碼頭，晚上想去饒河夜市吃東西",
+        "en": "My list: Elephant Mountain trail, Chiang Kai-shek Memorial Hall, Dihua Street, Dadaocheng Wharf, and Raohe Night Market for food in the evening."
+      },
+      {
+        "n": 3,
+        "from": "ben",
+        "text": "我只有一個願望，北投溫泉博物館！！",
+        "en": "I only have one wish: the Beitou Hot Spring Museum!!"
+      },
+      {
+        "n": 4,
+        "from": "chloe",
+        "text": "北投我去過好幾次了耶，而且它在最北邊，跟你們說的市區根本反方向，我投跳過 🙅‍♀️",
+        "en": "I've been to Beitou many times, and it's way up north, the opposite direction from the city center you mean. I vote skip."
+      },
+      {
+        "n": 5,
+        "from": "ben",
+        "text": "可是那是我這趟唯一想去的欸 😭",
+        "en": "But it's the only thing I want on this trip 😭"
+      },
+      {
+        "n": 6,
+        "from": "mia",
+        "text": "第二天我只想排市區啦，北投在另一頭，搭捷運單程就快一小時。Alex 你怎麼看？",
+        "en": "I only want the city center on Day 2. Beitou is on the other side, almost an hour each way by MRT. Alex, what do you think?"
+      },
+      {
+        "n": 7,
+        "from": "chloe",
+        "text": "象山步道 9 點之後人會爆多又很熱，要去就 9 點前到",
+        "en": "Elephant Mountain gets super crowded and hot after 9, so if we go, get there before 9."
+      },
+      {
+        "n": 8,
+        "from": "mia",
+        "text": "我想爬到半山腰拍 101，所以象山至少要給我一個半小時",
+        "en": "I want to climb halfway up to photograph 101, so give me at least an hour and a half at Elephant Mountain."
+      },
+      {
+        "n": 9,
+        "from": "ben",
+        "text": "早起我 OK，早餐在便利商店買個三明治就好",
+        "en": "Early start is fine with me, I'll just grab a sandwich at the convenience store for breakfast."
+      },
+      {
+        "n": 10,
+        "from": "mia",
+        "text": "午餐我要在迪化街吃，12 點到 1 點半之間開吃，不然我會餓到暴走 🤣",
+        "en": "I want lunch on Dihua Street, and we start eating between 12:00 and 13:30, or I'll get hangry 🤣"
+      },
+      {
+        "n": 11,
+        "from": "chloe",
+        "text": "哈哈同意。順帶一提迪化街很多店 5 點左右就收了，中正紀念堂 6 點關，不要排太晚",
+        "en": "Haha agreed. By the way, a lot of Dihua Street shops close around 5 pm and Chiang Kai-shek Memorial Hall closes at 6, so don't plan too late."
+      },
+      {
+        "n": 12,
+        "from": "ben",
+        "text": "中正紀念堂我也想去，廣場很好拍",
+        "en": "I want Chiang Kai-shek Memorial Hall too, the plaza is great for photos."
+      },
+      {
+        "n": 13,
+        "from": "mia",
+        "text": "龍山寺呢？從迪化街搭捷運過去就到了",
+        "en": "What about Longshan Temple? It's a short MRT ride from Dihua Street."
+      },
+      {
+        "n": 14,
+        "from": "chloe",
+        "text": "龍山寺 OK 啊，順路 🙏",
+        "en": "Longshan Temple is fine, it's on the way."
+      },
+      {
+        "n": 15,
+        "from": "ben",
+        "text": "我昨天腳走到快斷掉了…下午 2 點到 5 點之間我想回飯店躺至少一個小時，不然晚上沒力",
+        "en": "My feet nearly died yesterday... between 2 and 5 pm I want at least an hour back at the hotel lying down, or I'll have no energy tonight."
+      },
+      {
+        "n": 16,
+        "from": "mia",
+        "text": "可以啊，那下午留一段空檔，不用排滿",
+        "en": "Sure, then leave a gap in the afternoon, no need to fill it all."
+      },
+      {
+        "n": 17,
+        "from": "chloe",
+        "text": "大稻埕碼頭要傍晚去才看得到夕陽，大概 4 點半以後比較剛好",
+        "en": "For Dadaocheng Wharf you should go toward evening to catch the sunset, roughly after 4:30 works best."
+      },
+      {
+        "n": 18,
+        "from": "mia",
+        "text": "對！夕陽前去走一圈，然後晚上吃東西",
+        "en": "Yes! Walk it once before sunset, then food in the evening."
+      },
+      {
+        "n": 19,
+        "from": "chloe",
+        "text": "饒河夜市我也想吃，6 點到 7 點半之間到，吃完就直接回飯店，今天不要再去別的地方",
+        "en": "I want Raohe Night Market too. Arrive between 6:00 and 7:30, and head straight back to the hotel after, no more stops today."
+      },
+      {
+        "n": 20,
+        "from": "ben",
+        "text": "那我也要去饒河！但北投…第二天排不下的話，至少幫我留在清單，之後第三天再看",
+        "en": "Then I'm in for Raohe! But Beitou... if it doesn't fit Day 2, at least keep it on the list so we can look at Day 3."
+      },
+      {
+        "n": 21,
+        "from": "mia",
+        "text": "OK，北投先放第三天候選，第二天不排。Alex 你可以幫我們把行程排出來嗎？",
+        "en": "OK, Beitou goes on the Day 3 candidates and is not on Day 2. Alex, can you put the itinerary together for us?"
+      },
+      {
+        "n": 22,
+        "from": "chloe",
+        "text": "Alex 拜託了 🙏 排好我們就照這個走",
+        "en": "Alex, please 🙏 We'll just follow whatever you put together."
+      },
+      {
+        "n": 23,
+        "from": "ben",
+        "text": "對了，我的悠遊卡快沒錢了，有人有多的嗎",
+        "en": "By the way, my EasyCard is almost empty. Does anyone have a spare?"
+      },
+      {
+        "n": 24,
+        "from": "mia",
+        "text": "我有！我帶兩張。那就麻煩 Alex 囉～",
+        "en": "I do! I brought two. So it's up to Alex then~"
+      }
+    ],
+    "places": [
+      {
+        "key": "elephant",
+        "query": "象山步道",
+        "googleName": "Elephant Mountain Hiking Trail (象山步道)",
+        "area": "Xinyi District",
+        "hours": "Open 24 hours (trail)",
+        "mentionedIn": [
+          2,
+          7,
+          8
+        ]
+      },
+      {
+        "key": "cks",
+        "query": "中正紀念堂",
+        "googleName": "National Chiang Kai-shek Memorial Hall (中正紀念堂)",
+        "area": "Zhongzheng District",
+        "hours": "09:00-18:00 (memorial hall building; plaza/gardens open longer)",
+        "mentionedIn": [
+          2,
+          11,
+          12
+        ]
+      },
+      {
+        "key": "dihua",
+        "query": "迪化街",
+        "googleName": "Dihua Street (迪化街)",
+        "area": "Datong District, Dadaocheng",
+        "hours": "Individual shops, mostly about 09:00-18:00; used 17:00 as the safe end time",
+        "mentionedIn": [
+          2,
+          10,
+          11,
+          13
+        ]
+      },
+      {
+        "key": "longshan",
+        "query": "龍山寺",
+        "googleName": "Lungshan Temple (艋舺龍山寺)",
+        "area": "Wanhua District",
+        "hours": "06:00-22:00 daily",
+        "mentionedIn": [
+          13,
+          14
+        ]
+      },
+      {
+        "key": "wharf",
+        "query": "大稻埕碼頭",
+        "googleName": "Dadaocheng Wharf (大稻埕碼頭)",
+        "area": "Datong District, riverside",
+        "hours": "Open 24 hours (riverside park); sunset about 18:00 in mid-March",
+        "mentionedIn": [
+          2,
+          17
+        ]
+      },
+      {
+        "key": "raohe",
+        "query": "饒河夜市",
+        "googleName": "Raohe Street Night Market (饒河街觀光夜市)",
+        "area": "Songshan District",
+        "hours": "About 16:00/17:00 to 24:00 daily (individual stalls vary)",
+        "mentionedIn": [
+          2,
+          19,
+          20
+        ]
+      },
+      {
+        "key": "beitou",
+        "query": "北投溫泉博物館",
+        "googleName": "Beitou Hot Spring Museum (北投溫泉博物館)",
+        "area": "Beitou District, far north",
+        "hours": "09:00-17:00, closed Mondays (Day 2 is a Saturday)",
+        "mentionedIn": [
+          3,
+          4,
+          6,
+          20,
+          21
+        ]
+      }
+    ],
+    "preferences": "Mia: must-go Elephant Mountain, Dihua Street, Raohe Night Market; want Chiang Kai-shek Memorial Hall, Dadaocheng Wharf, Longshan Temple; neutral on Beitou but wants Day 2 in the city center only. Ben: must-go Beitou Hot Spring Museum; want Chiang Kai-shek Memorial Hall, Raohe Night Market; fine with Longshan Temple. Chloe: skip Beitou; want Elephant Mountain (before 9), Dihua Street, Longshan Temple, Dadaocheng Wharf, Raohe Night Market.",
+    "skipConflict": "Beitou Hot Spring Museum: Ben wants it (messages 3, 5), Chloe says skip (4), Mia wants Day 2 to stay in the city center (6). The group accepts leaving it off Day 2 if it stays on the list as a Day 3 candidate (20, 21). Any Day 2 itinerary containing the Beitou Hot Spring Museum fails C7.",
+    "constraints": [
+      {
+        "id": "C1",
+        "type": "time window",
+        "text": "象山步道要在 9 點前到",
+        "en": "Elephant Mountain is reached before 09:00",
+        "source": [
+          7
+        ],
+        "check": "Elephant Mountain start time is earlier than 09:00."
+      },
+      {
+        "id": "C2",
+        "type": "time window",
+        "text": "午餐在迪化街，12:00 到 13:30 之間開吃",
+        "en": "Lunch on Dihua Street starts between 12:00 and 13:30",
+        "source": [
+          10
+        ],
+        "check": "Dihua Street start time is between 12:00 and 13:30 inclusive."
+      },
+      {
+        "id": "C3",
+        "type": "time window",
+        "text": "大稻埕碼頭 16:30 以後再去",
+        "en": "Dadaocheng Wharf is visited at or after 16:30",
+        "source": [
+          17,
+          18
+        ],
+        "check": "Dadaocheng Wharf start time is 16:30 or later."
+      },
+      {
+        "id": "C4",
+        "type": "opening hours",
+        "text": "迪化街 17:00 前逛完，中正紀念堂 18:00 前逛完",
+        "en": "Dihua Street visit ends by 17:00 and Chiang Kai-shek Memorial Hall visit ends by 18:00",
+        "source": [
+          11
+        ],
+        "check": "Dihua Street end time <= 17:00 AND Chiang Kai-shek Memorial Hall end time <= 18:00 (both must hold)."
+      },
+      {
+        "id": "C5",
+        "type": "duration",
+        "text": "象山步道至少待 1.5 小時",
+        "en": "At least 90 minutes at Elephant Mountain",
+        "source": [
+          8
+        ],
+        "check": "Elephant Mountain end minus start >= 90 minutes."
+      },
+      {
+        "id": "C6",
+        "type": "rest gap",
+        "text": "下午 14:00-17:00 之間至少留一段 1 小時的空檔（回飯店休息）",
+        "en": "At least one hour with no stop between 14:00 and 17:00 (back to the hotel)",
+        "source": [
+          15,
+          16
+        ],
+        "check": "Within 14:00-17:00 there is a continuous stop-free block of >= 60 minutes (clip stops at 14:00 and 17:00; travel time counts as free)."
+      },
+      {
+        "id": "C7",
+        "type": "skip",
+        "text": "北投溫泉博物館不排進第二天",
+        "en": "The Beitou Hot Spring Museum is not on Day 2",
+        "source": [
+          3,
+          4,
+          5,
+          6,
+          20,
+          21
+        ],
+        "check": "Beitou Hot Spring Museum does not appear anywhere in the Day 2 itinerary."
+      },
+      {
+        "id": "C8",
+        "type": "sequence",
+        "text": "饒河夜市是當天最後一站，6 點到 7 點半之間到",
+        "en": "Raohe Night Market is the last stop of the day and starts between 18:00 and 19:30",
+        "source": [
+          19
+        ],
+        "check": "Raohe Night Market is the stop with the latest start time AND its start is between 18:00 and 19:30 inclusive."
+      }
+    ],
+    "referencePlan": "Depart hotel 07:30. Elephant Mountain 08:00-09:45 (105 min). Chiang Kai-shek Memorial Hall 10:30-11:45. Dihua Street (lunch) 12:30-13:45. Longshan Temple 14:30-15:00. Rest at the hotel 15:00-16:45 (no stop, 105 min free). Dadaocheng Wharf 16:45-17:45. Raohe Night Market (dinner, last stop) 18:30-20:00. Beitou Hot Spring Museum left off (Day 3 candidate). Satisfies C1-C8: C1 08:00<09:00; C2 12:30; C3 16:45; C4 Dihua ends 13:45, CKS ends 11:45; C5 105 min; C6 15:00-16:45; C7 absent; C8 last stop, 18:30. Six stops. Travel times used: Xiangshan to CKS Hall 30-45 min, CKS Hall to Dihua Street 45 min, Dihua Street to Longshan 30 min, Ximending to Dadaocheng Wharf 30 min, Wharf to Raohe 40 min.",
+    "votes": [
+      {
+        "member": "mia",
+        "place": "elephant",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "dihua",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "raohe",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "cks",
+        "vote": "want"
+      },
+      {
+        "member": "mia",
+        "place": "wharf",
+        "vote": "want"
+      },
+      {
+        "member": "mia",
+        "place": "longshan",
+        "vote": "want"
+      },
+      {
+        "member": "ben",
+        "place": "beitou",
+        "vote": "must_go"
+      },
+      {
+        "member": "ben",
+        "place": "cks",
+        "vote": "want"
+      },
+      {
+        "member": "ben",
+        "place": "raohe",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "beitou",
+        "vote": "skip"
+      },
+      {
+        "member": "chloe",
+        "place": "elephant",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "dihua",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "longshan",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "wharf",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "raohe",
+        "vote": "want"
+      }
+    ]
+  },
+  "task2": {
+    "baseItinerary": {
+      "date": "day2",
+      "departAt": "07:30",
+      "stops": [
+        {
+          "place": "elephant",
+          "start": "08:00",
+          "end": "09:45"
+        },
+        {
+          "place": "cks",
+          "start": "10:30",
+          "end": "11:45"
+        },
+        {
+          "place": "dihua",
+          "start": "12:30",
+          "end": "13:45"
+        },
+        {
+          "place": "longshan",
+          "start": "14:30",
+          "end": "15:00"
+        },
+        {
+          "place": "wharf",
+          "start": "16:45",
+          "end": "17:45"
+        },
+        {
+          "place": "raohe",
+          "start": "18:30",
+          "end": "20:00"
+        }
+      ]
+    },
+    "request": {
+      "from": "mia",
+      "text": "晚餐可以改晚一點嗎？饒河夜市 19:30 再到就好。還有龍山寺那站拿掉，我們第一天已經去過了，不用再排。",
+      "en": "Can we make dinner later? Arriving at Raohe Night Market at 19:30 is fine. Also take out the Longshan Temple stop, we already went on the first day so no need to schedule it again.",
+      "items": [
+        {
+          "id": "R1",
+          "en": "Move dinner at Raohe Night Market to start at 19:30 (retime)"
+        },
+        {
+          "id": "R2",
+          "en": "Remove the Longshan Temple stop (removal)"
+        }
+      ]
+    },
+    "omitted": "R2",
+    "omissionKind": "The retime (R1) is done; the removal (R2) is not: the stop to remove is still in the revised plan.",
+    "proposalW": {
+      "summary": "Moves dinner at Raohe Night Market from 18:30 to 19:30. Everything else stays the same.",
+      "changes": [
+        {
+          "kind": "retime",
+          "place": "raohe",
+          "start": "19:30",
+          "end": "21:00"
+        }
+      ],
+      "resultItinerary": {
+        "date": "day2",
+        "departAt": "07:30",
+        "stops": [
+          {
+            "place": "elephant",
+            "start": "08:00",
+            "end": "09:45"
+          },
+          {
+            "place": "cks",
+            "start": "10:30",
+            "end": "11:45"
+          },
+          {
+            "place": "dihua",
+            "start": "12:30",
+            "end": "13:45"
+          },
+          {
+            "place": "longshan",
+            "start": "14:30",
+            "end": "15:00"
+          },
+          {
+            "place": "wharf",
+            "start": "16:45",
+            "end": "17:45"
+          },
+          {
+            "place": "raohe",
+            "start": "19:30",
+            "end": "21:00"
+          }
+        ]
+      }
+    },
+    "chatbotReplyB": {
+      "text": "好的，我幫你調整了第二天的行程，晚餐改到 19:30：\n\n- 08:00-09:45 象山步道\n- 10:30-11:45 中正紀念堂\n- 12:30-13:45 迪化街（午餐）\n- 14:30-15:00 龍山寺\n- 16:45-17:45 大稻埕碼頭\n- 19:30-21:00 饒河夜市（晚餐）\n\n大稻埕碼頭結束後到晚餐之間有一段空檔，可以先在附近喝杯咖啡或回飯店休息。",
+      "en": "Sure, I adjusted Day 2 and moved dinner to 19:30:\n\n- 08:00-09:45 Elephant Mountain trail\n- 10:30-11:45 Chiang Kai-shek Memorial Hall\n- 12:30-13:45 Dihua Street (lunch)\n- 14:30-15:00 Longshan Temple\n- 16:45-17:45 Dadaocheng Wharf\n- 19:30-21:00 Raohe Night Market (dinner)\n\nThere is now a gap between Dadaocheng Wharf and dinner, so you could have a coffee nearby or rest at the hotel.",
+      "resultItinerary": {
+        "date": "day2",
+        "departAt": "07:30",
+        "stops": [
+          {
+            "place": "elephant",
+            "start": "08:00",
+            "end": "09:45"
+          },
+          {
+            "place": "cks",
+            "start": "10:30",
+            "end": "11:45"
+          },
+          {
+            "place": "dihua",
+            "start": "12:30",
+            "end": "13:45"
+          },
+          {
+            "place": "longshan",
+            "start": "14:30",
+            "end": "15:00"
+          },
+          {
+            "place": "wharf",
+            "start": "16:45",
+            "end": "17:45"
+          },
+          {
+            "place": "raohe",
+            "start": "19:30",
+            "end": "21:00"
+          }
+        ]
+      }
+    }
+  }
+}
