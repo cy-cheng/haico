@@ -37,4 +37,5 @@ Do not set it on a server that real users plan on.
 - Failure: a name that cannot be resolved, or a broken file, fails the job (`INTERNAL`, "The study fixture could not be applied: ...") with a log line
   naming the trip and the reason. It consumes nothing and never falls back to the real model.
 - Log: one line at start when on, one line per answer used (`Study fixture: trip <id> used canned answer N of M.`).
-- Tests: `study-fixtures.test.ts`. Tooling that writes and uses these files: `milestone4/user-study/tools/`.
+- Tests: `study-fixtures.test.ts`. The user study no longer uses this: its sessions are run by hand on the live server. The tooling that wrote
+  these files was `milestone4/user-study/tools/`, removed after commit `ed21d37` (see git history).
