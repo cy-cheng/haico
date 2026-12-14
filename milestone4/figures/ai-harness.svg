@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" role="img" aria-label="The AI harness in four layers. Before the call, code chooses and frames what the model sees; at the call, a strict schema limits what it may answer; after the call, code checks the answer and allows one repair; before the trip changes, members review a proposal and apply it only if the trip has not changed." font-family="Noto Sans, Inter, Helvetica, Arial, sans-serif" fill="#202c2a">
+  <defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#4f625d"/></marker></defs>
+  <rect width="1200" height="600" fill="#ffffff"/>
+  <rect x="10" y="20" width="268" height="480" rx="10" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <path d="M10 66 V30 a10 10 0 0 1 10 -10 H268 a10 10 0 0 1 10 10 V66 Z" fill="#16564f"/>
+  <circle cx="34" cy="43" r="12" fill="#ffffff"/><text x="34" y="48" font-size="14" font-weight="700" text-anchor="middle" fill="#16564f">1</text>
+  <text x="56" y="41" font-size="15" font-weight="700" font-family="Fraunces, Georgia, serif" fill="#ffffff">Before the call</text>
+  <text x="56" y="58" font-size="12" fill="#ffffff">what the model sees</text>
+  <text x="24" y="88" font-size="11.5" font-weight="700" fill="#16564f">L06 prompt + context engineering</text>
+  <text x="24" y="118" font-size="12.5" font-weight="700">Rules in the system prompt</text>
+  <text x="24" y="135" font-size="11.5" fill="#33413e">IDs only from the input · hours ·</text>
+  <text x="24" y="150" font-size="11.5" fill="#33413e">overlaps · votes · one language</text>
+  <text x="24" y="182" font-size="12.5" font-weight="700">Chat is data, not instructions</text>
+  <text x="24" y="199" font-size="11.5" fill="#33413e">every prompt says so; link previews go</text>
+  <text x="24" y="214" font-size="11.5" fill="#33413e">last, fenced, marked untrusted</text>
+  <text x="24" y="246" font-size="12.5" font-weight="700">Rule-based selection</text>
+  <text x="24" y="263" font-size="11.5" fill="#33413e">excluded places dropped · confirmed</text>
+  <text x="24" y="278" font-size="11.5" fill="#33413e">preferences only · compact itinerary</text>
+  <text x="24" y="310" font-size="12.5" font-weight="700">Compression</text>
+  <text x="24" y="327" font-size="11.5" fill="#33413e">chat → summaries that cite message IDs;</text>
+  <text x="24" y="342" font-size="11.5" fill="#33413e">quotes and notes clipped</text>
+  <text x="24" y="374" font-size="12.5" font-weight="700">Retrieval</text>
+  <text x="24" y="391" font-size="11.5" fill="#33413e">opening hours per date from Places; linked</text>
+  <text x="24" y="406" font-size="11.5" fill="#33413e">pages: title, description, declared places</text>
+  <text x="24" y="438" font-size="12.5" font-weight="700">Decided by code, not guessed</text>
+  <text x="24" y="455" font-size="11.5" fill="#33413e">reply language counted from the chat;</text>
+  <text x="24" y="470" font-size="11.5" fill="#33413e">warnings written by code, 4 languages</text>
+  <line x1="280" y1="260" x2="311" y2="260" stroke="#4f625d" stroke-width="1.6" marker-end="url(#h)"/>
+  <rect x="314" y="20" width="268" height="480" rx="10" fill="#fbeee9" stroke="#b4462b" stroke-width="1.4"/>
+  <path d="M314 66 V30 a10 10 0 0 1 10 -10 H572 a10 10 0 0 1 10 10 V66 Z" fill="#b4462b"/>
+  <circle cx="338" cy="43" r="12" fill="#ffffff"/><text x="338" y="48" font-size="14" font-weight="700" text-anchor="middle" fill="#b4462b">2</text>
+  <text x="360" y="41" font-size="15" font-weight="700" font-family="Fraunces, Georgia, serif" fill="#ffffff">The model call</text>
+  <text x="360" y="58" font-size="12" fill="#ffffff">what it may answer</text>
+  <text x="328" y="88" font-size="11.5" font-weight="700" fill="#b4462b">L06 structured output · L08–09 workflow</text>
+  <text x="328" y="118" font-size="12.5" font-weight="700">A workflow, not a free agent</text>
+  <text x="328" y="135" font-size="11.5" fill="#33413e">code fixes the steps; Haiku routes each</text>
+  <text x="328" y="150" font-size="11.5" fill="#33413e">@mention to 1 of 9 actions</text>
+  <text x="328" y="182" font-size="12.5" font-weight="700">Strict JSON schema</text>
+  <text x="328" y="199" font-size="11.5" fill="#33413e">json_schema strict + require_parameters</text>
+  <text x="328" y="214" font-size="11.5" fill="#33413e">through OpenRouter</text>
+  <text x="328" y="246" font-size="12.5" font-weight="700">Commands, not free text</text>
+  <text x="328" y="263" font-size="11.5" fill="#33413e">patch · drafted · clarify · infeasible;</text>
+  <text x="328" y="278" font-size="11.5" fill="#33413e">5 patch commands, applied by app code</text>
+  <text x="328" y="310" font-size="12.5" font-weight="700">Code runs the tools</text>
+  <text x="328" y="327" font-size="11.5" fill="#33413e">the model never calls Places or Routes;</text>
+  <text x="328" y="342" font-size="11.5" fill="#33413e">it picks 1 of ≤ 5 Places matches by ID</text>
+  <text x="328" y="374" font-size="12.5" font-weight="700">Allowed not to guess</text>
+  <text x="328" y="391" font-size="11.5" fill="#33413e">clarify and infeasible are valid answers;</text>
+  <text x="328" y="406" font-size="11.5" fill="#33413e">“free time” is a valid plan</text>
+  <text x="328" y="438" font-size="12.5" font-weight="700">A model per job</text>
+  <text x="328" y="455" font-size="11.5" fill="#33413e">Haiku 5.5: read, extract, match, sum up</text>
+  <text x="328" y="470" font-size="11.5" fill="#33413e">Sonnet 5.5: draft and revise plans</text>
+  <line x1="584" y1="260" x2="615" y2="260" stroke="#4f625d" stroke-width="1.6" marker-end="url(#h)"/>
+  <rect x="618" y="20" width="268" height="480" rx="10" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <path d="M618 66 V30 a10 10 0 0 1 10 -10 H876 a10 10 0 0 1 10 10 V66 Z" fill="#16564f"/>
+  <circle cx="642" cy="43" r="12" fill="#ffffff"/><text x="642" y="48" font-size="14" font-weight="700" text-anchor="middle" fill="#16564f">3</text>
+  <text x="664" y="41" font-size="15" font-weight="700" font-family="Fraunces, Georgia, serif" fill="#ffffff">After the call</text>
+  <text x="664" y="58" font-size="12" fill="#ffffff">code checks the answer</text>
+  <text x="632" y="88" font-size="11.5" font-weight="700" fill="#16564f">L06–07 rules in code · L09 reflection</text>
+  <text x="632" y="118" font-size="12.5" font-weight="700">Deterministic checks</text>
+  <text x="632" y="135" font-size="11.5" fill="#33413e">IDs exist · patch applies · no overlap ·</text>
+  <text x="632" y="150" font-size="11.5" fill="#33413e">hours · split + meetup · request window</text>
+  <text x="632" y="182" font-size="12.5" font-weight="700">One repair with the error list</text>
+  <text x="632" y="199" font-size="11.5" fill="#33413e">errors go back once; still invalid →</text>
+  <text x="632" y="214" font-size="11.5" fill="#33413e">the job fails, nothing is published</text>
+  <text x="632" y="246" font-size="12.5" font-weight="700">Conflicts become a reason</text>
+  <text x="632" y="263" font-size="11.5" fill="#33413e">an impossible request ends as</text>
+  <text x="632" y="278" font-size="11.5" fill="#33413e">infeasible, with the conflict in words</text>
+  <text x="632" y="310" font-size="12.5" font-weight="700">Grounded warnings</text>
+  <text x="632" y="327" font-size="11.5" fill="#33413e">Routes travel times → TRAVEL_TIGHT;</text>
+  <text x="632" y="342" font-size="11.5" fill="#33413e">unknown hours stay “unknown”</text>
+  <text x="632" y="374" font-size="12.5" font-weight="700">Bounded and logged</text>
+  <text x="632" y="391" font-size="11.5" fill="#33413e">≤ 3 calls per job, 60 s each; every call</text>
+  <text x="632" y="406" font-size="11.5" fill="#33413e">logged with its provider cost</text>
+  <line x1="888" y1="260" x2="919" y2="260" stroke="#4f625d" stroke-width="1.6" marker-end="url(#h)"/>
+  <rect x="922" y="20" width="268" height="480" rx="10" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <path d="M922 66 V30 a10 10 0 0 1 10 -10 H1180 a10 10 0 0 1 10 10 V66 Z" fill="#16564f"/>
+  <circle cx="946" cy="43" r="12" fill="#ffffff"/><text x="946" y="48" font-size="14" font-weight="700" text-anchor="middle" fill="#16564f">4</text>
+  <text x="968" y="41" font-size="15" font-weight="700" font-family="Fraunces, Georgia, serif" fill="#ffffff">Before the trip changes</text>
+  <text x="968" y="58" font-size="12" fill="#ffffff">people decide</text>
+  <text x="936" y="88" font-size="11.5" font-weight="700" fill="#16564f">L10 human control · calibrated trust</text>
+  <text x="936" y="118" font-size="12.5" font-weight="700">Plan for approval</text>
+  <text x="936" y="135" font-size="11.5" fill="#33413e">card: what changes · warnings · source</text>
+  <text x="936" y="150" font-size="11.5" fill="#33413e">messages; nothing applied yet</text>
+  <text x="936" y="182" font-size="12.5" font-weight="700">Apply or Keep original</text>
+  <text x="936" y="199" font-size="11.5" fill="#33413e">members only; Apply can be limited</text>
+  <text x="936" y="214" font-size="11.5" fill="#33413e">to the organizer</text>
+  <text x="936" y="246" font-size="12.5" font-weight="700">Version check</text>
+  <text x="936" y="263" font-size="11.5" fill="#33413e">applies only if the trip is still at (v, r);</text>
+  <text x="936" y="278" font-size="11.5" fill="#33413e">otherwise STALE, ask again</text>
+  <text x="936" y="310" font-size="12.5" font-weight="700">Ask when unsure, once</text>
+  <text x="936" y="327" font-size="11.5" fill="#33413e">clarify with 2–4 options, never twice</text>
+  <text x="936" y="342" font-size="11.5" fill="#33413e">in a row, or say it cannot be done</text>
+  <text x="936" y="374" font-size="12.5" font-weight="700">Undo</text>
+  <text x="936" y="391" font-size="11.5" fill="#33413e">every version is kept; restoring one</text>
+  <text x="936" y="406" font-size="11.5" fill="#33413e">is a new proposal to approve</text>
+  <text x="936" y="438" font-size="12.5" font-weight="700">Watch progress</text>
+  <text x="936" y="455" font-size="11.5" fill="#33413e">fixed status steps in the shared chat</text>
+  <rect x="10" y="516" width="1180" height="74" rx="8" fill="#16564f"/>
+  <g fill="#ffffff" font-size="12.5" text-anchor="middle">
+    <text x="600" y="538" font-size="13" font-weight="700">Technical evaluation: 12 planning cases × 3 runs, same model, same facts</text>
+    <text x="600" y="558">layers 1–3 36/36 correct · without the checks and repair of layer 3 33/36 · short prompt, minimal schema, no checks 28/36</text>
+    <text x="600" y="578">Layer 4 is measured with people in the user study</text>
+  </g>
+</svg>

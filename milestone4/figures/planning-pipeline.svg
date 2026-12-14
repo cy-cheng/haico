@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-label="One planning request: the member's request and the trip context go to Claude Sonnet 5.5 with a strict schema; deterministic checks send invalid answers back for one repair; a valid answer becomes a proposal that members apply only if the trip has not changed, then each member confirms." font-family="Noto Sans, Inter, Helvetica, Arial, sans-serif" fill="#202c2a">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-label="One planning request: the member's request and the trip context go to Claude Sonnet 5.5 with a strict schema; deterministic checks send invalid answers back for one repair; a valid answer becomes a proposal that members apply only if the trip has not changed, then each member confirms. Numbers mark the four harness layers." font-family="Noto Sans, Inter, Helvetica, Arial, sans-serif" fill="#202c2a">
   <defs>
     <marker id="p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#4f625d"/></marker>
     <marker id="pai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#b4462b"/></marker>
@@ -65,6 +65,15 @@
       <text x="1095" y="230">is unchanged → v+1</text>
       <text x="1095" y="254">each member Confirms</text>
     </g>
+  </g>
+
+  <!-- AI harness layers (see ai-harness.svg) -->
+  <g>
+    <circle cx="240" cy="120" r="10" fill="#16564f" stroke="#ffffff" stroke-width="2"/><text x="240" y="124" font-size="11" font-weight="700" text-anchor="middle" fill="#ffffff">1</text>
+    <circle cx="438" cy="120" r="10" fill="#b4462b" stroke="#ffffff" stroke-width="2"/><text x="438" y="124" font-size="11" font-weight="700" text-anchor="middle" fill="#ffffff">2</text>
+    <circle cx="636" cy="120" r="10" fill="#16564f" stroke="#ffffff" stroke-width="2"/><text x="636" y="124" font-size="11" font-weight="700" text-anchor="middle" fill="#ffffff">3</text>
+    <circle cx="834" cy="120" r="10" fill="#16564f" stroke="#ffffff" stroke-width="2"/><text x="834" y="124" font-size="11" font-weight="700" text-anchor="middle" fill="#ffffff">4</text>
+    <circle cx="1032" cy="120" r="10" fill="#16564f" stroke="#ffffff" stroke-width="2"/><text x="1032" y="124" font-size="11" font-weight="700" text-anchor="middle" fill="#ffffff">4</text>
   </g>
 
   <!-- forward arrows -->
