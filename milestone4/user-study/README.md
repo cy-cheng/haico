@@ -4,6 +4,7 @@ Within-subjects study of Waymark (W) against Discord + claude.ai + shared note (
 
 | File | Audience | What it is |
 |---|---|---|
+| `study-design.zh-TW.md` | team (zh) | The whole study design in Chinese, in one place: questions, conditions, Latin square, scenarios, tasks, measures, analysis, limitations. |
 | `recruitment.md` | participants (zh + en) | Post to send tonight (12/13). |
 | `schedule.md` | researchers | Latin square sequences, P0 to P8 assignment, time slots for 12/14 and 12/15. |
 | `consent.md` | participants (zh + en) | One-page consent form. |
