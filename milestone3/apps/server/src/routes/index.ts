@@ -90,7 +90,7 @@ export function createGoogleRoutes({ fetch, now = () => new Date(), observe }: {
       }, details)
       // The ID is made from the departure that was asked for, so it stays the same from one day to the next while the proxy moves.
       const options = parseRoutes(result, `${from}>${to}@${item.key === 'transit' ? real ?? departure : 0}${real === undefined ? '' : '~typical-week'}`)
-      return real === undefined ? options : options.map(option => ({ ...option, estimated: true as const }))
+      return real === undefined ? options : options.map(option => ({ ...option, estimated: true as const, basis: 'typical_week' as const }))
     })
   }
 }

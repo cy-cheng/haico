@@ -5,11 +5,29 @@ import { planMessages } from './messages.js'
 import { localClock } from './time.js'
 
 const maxLookups = 8
+const lookupConcurrency = 4
 const MINUTE = 60_000
 // A walking-only answer longer than this is not trusted as the travel time: transit was wanted and is missing from the answer.
 const maxWalkOnlyMinutes = 30
 
 type Located = { day: Day; leg: Leg; from: Stop; to: Stop }
+type Basis = 'typical_week' | 'web' | null
+type Fastest = { minutes: number; basis: Basis }
+
+// Runs `work` over `items` with at most `limit` at a time. The results keep the order of the items. The first failure stops the rest from starting.
+export async function mapLimit<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let next = 0
+  let failed = false
+  async function worker() {
+    while (!failed && next < items.length) {
+      const index = next++
+      try { results[index] = await work(items[index]) } catch (error) { failed = true; throw error }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return results
+}
 
 // Fills in the travel time of legs the plan just created, from the fastest option Routes knows for that departure.
 // The time is written only when the gap between the two stops allows for it. Otherwise the leg stays unknown and a
@@ -34,35 +52,47 @@ export async function estimateTravel(
       if (from && to && leg.minutes === null && !leg.route && !known.has(leg.fromStopId + '>' + leg.toStopId)) wanted.push({ day, leg, from, to })
     }
   }
-  for (const { day, leg, from, to } of wanted.slice(0, maxLookups)) {
+  // A lookup can now take ~10 s (a web search where Google has no transit), so a few run at a time. Their results are applied in order.
+  const lookups = wanted.slice(0, maxLookups)
+  const found = await mapLimit(lookups, lookupConcurrency, async ({ from, to }): Promise<Fastest | null> => {
     signal?.throwIfAborted()
     const fromPlace = placeOf(from)
     const toPlace = placeOf(to)
-    if (!fromPlace || !toPlace || fromPlace === toPlace) continue
+    if (!fromPlace || !toPlace || fromPlace === toPlace) return null
     let minutes: number | null = null
-    let estimated = false
+    let basis: Basis = null
     let walkingOnly = true
     try {
       const options = await routes.options(fromPlace, toPlace, from.end, ['rail', 'bus', 'walk'])
       for (const option of options) {
         if (option.minutes === null) continue
         if (option.steps.length === 0 || option.steps.some(step => step.mode !== 'walk')) walkingOnly = false
-        if (minutes === null || option.minutes < minutes) { minutes = option.minutes; estimated = option.estimated === true }
+        // An option marked estimated without a basis (older data) is a typical-week one.
+        if (minutes === null || option.minutes < minutes) { minutes = option.minutes; basis = option.basis ?? (option.estimated ? 'typical_week' : null) }
       }
     } catch {
-      continue
+      return null
     }
-    if (minutes === null) continue
     // Transit was asked for. When only walking came back, the transit answer is missing (no transit planned for that time, or that request
     // failed), and a long walk says nothing about the real travel time: the leg stays unknown instead of being warned about.
-    if (walkingOnly && minutes > maxWalkOnlyMinutes) continue
+    if (minutes === null || (walkingOnly && minutes > maxWalkOnlyMinutes)) return null
+    return { minutes, basis }
+  })
+  signal?.throwIfAborted()
+  let fromWeb = 0
+  for (const [index, { day, leg, from, to }] of lookups.entries()) {
+    const fastest = found[index]
+    if (!fastest) continue
+    const { minutes, basis } = fastest
+    if (basis === 'web') fromWeb++
     const gap = Math.floor((Date.parse(to.start) - Date.parse(from.end)) / MINUTE)
     if (gap >= minutes) leg.minutes = minutes
     else {
       warnings.push({ code: 'TRAVEL_TIGHT', stopId: to.id,
-        message: planMessages(language).travelTight({ from: label(from), to: label(to), minutes, estimated, gap,
+        message: planMessages(language).travelTight({ from: label(from), to: label(to), minutes, basis, gap,
           start: localClock(from.end, view.trip.timezone), end: localClock(to.start, view.trip.timezone), date: day.date }) })
     }
   }
+  if (fromWeb > 0) warnings.push({ code: 'TRAVEL_ESTIMATED', message: planMessages(language).travelEstimated({ count: fromWeb }) })
   return warnings
 }

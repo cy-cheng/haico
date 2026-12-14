@@ -57,6 +57,7 @@ export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExtern
     if (filter && (filter.length !== modes.length || filter.some((mode) => !modes.includes(mode)))) setModes(allModes.filter((mode) => filter.includes(mode)))
     setFilter(null)
   }
+  const openLink = (url: string) => onExternal ? onExternal(url) : void openExternal(url).catch(() => undefined)
   const results = <>
     {loading && <Copy muted>Looking up transport options…</Copy>}
     {!!error && <View style={{ gap: 6 }}><ErrorText message={error} /><Button label="Retry transport" onPress={() => setRepeat((value) => value + 1)} style={{ alignSelf: 'flex-start' }} /></View>}
@@ -91,6 +92,7 @@ export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExtern
               {index === 0 && <Icon name="spark" size={15} color={modeColors.rail} strokeWidth={2.2} style={{ alignSelf: 'center' }} />}
             </View>
             <LegChips legs={option.steps} />
+            {option.estimated && <EstimateNote option={option} onExternal={openLink} />}
           </Pressable>
           <IconButton icon={expanded ? 'chevronUp' : 'chevronDown'} variant="ghost" size={44} iconSize={22} strokeWidth={2.2}
             accessibilityLabel={expanded ? 'Hide route details' : 'Show route details'} accessibilityState={{ expanded }}
@@ -115,7 +117,7 @@ export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExtern
   </>
   const actions = <>
     <Button grow height={46} label="Google Maps" icon="external" accessibilityLabel="Open in Google Maps"
-      onPress={() => onExternal ? onExternal(maps) : void openExternal(maps).catch(() => undefined)} />
+      onPress={() => openLink(maps)} />
     <Button grow height={46} kind="primary" label="Use" accessibilityLabel="Use this route" disabled={busy || !chosen} onPress={() => { if (chosen) onUse(chosen) }} />
   </>
   const filterSheet = filter && <Sheet onClose={closeFilter} closeLabel="Close filter">
@@ -182,6 +184,29 @@ export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExtern
 
     {filterSheet}
   </View>
+}
+
+/**
+ * A short muted line on an estimated option: Google's typical-week answer, or a rough figure read from the web. The pages of a web
+ * estimate follow as links (https only, which is all the app opens), because the member may want to check the times.
+ */
+function EstimateNote({ option, onExternal }: { option: RouteOption; onExternal(url: string): void }) {
+  const web = option.basis === 'web'
+  const muted = [font('body', 400), { fontSize: 12, color: p.muted }]
+  return <Text style={muted}>
+    {/* A web answer the model gave without citing a page says so, rather than claiming sources it does not show. */}
+    {web ? (option.sources?.length ? 'Rough estimate from web sources' : 'Rough estimate, no source found') : 'Typical-week estimate'}
+    {web && !!option.sources?.length && ' · '}
+    {web && option.sources?.map((source, index) => {
+      const title = source.title.length > 36 ? source.title.slice(0, 35) + '…' : source.title
+      const link = source.url.startsWith('https://')
+      return <Text key={source.url}>
+        {index > 0 && ', '}
+        {link ? <Text accessibilityRole="link" accessibilityLabel={`Open source: ${source.title}`} onPress={() => onExternal(source.url)}
+          style={{ textDecorationLine: 'underline' }}>{title}</Text> : title}
+      </Text>
+    })}
+  </Text>
 }
 
 /** The two ends of the leg as named pins on the real map, joined by a line in the chosen route's colour and dash pattern. */

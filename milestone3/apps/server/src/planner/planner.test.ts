@@ -516,6 +516,28 @@ test('a long walk that is the only answer is never a TRAVEL_TIGHT warning, and a
   assert.match(guessed.warnings[0].message, /Bopiliao Historic Block to Dihua Street takes about 30 min \(typical-week estimate\), but 20 min are planned/)
 })
 
+test('a travel time read from the web sets the minutes, adds one TRAVEL_ESTIMATED warning, and says so in a tight leg', async t => {
+  const web = (minutes: number): RoutesPort => ({ async options() {
+    return [
+      { id: 'w', minutes: 40, fare: null, transfers: null, steps: [{ mode: 'walk', label: 'Walk', minutes: 40 }] },
+      { id: 'w-1', minutes, fare: null, transfers: 0, estimated: true, basis: 'web', sources: [{ title: 'JR West', url: 'https://www.westjr.co.jp/' }],
+        steps: [{ mode: 'rail', label: 'JR Nara Line: Kyoto to Inari', minutes }] },
+    ]
+  } })
+  // 15 minutes fits the 20 minute gap: the leg gets its minutes (a 40 minute walk beside it is not mistaken for the only answer), and the note counts the legs.
+  const fits = kit(t, { steps: [dadaocheng], routes: web(15) })
+  const proposal = await fits.proposal((await fits.run(dadaochengRequest, 'web-fits')).result.proposalId)
+  assert.deepEqual(proposal.preview.days[1].legs.map(leg => leg.minutes), [15, 15])
+  assert.deepEqual(proposal.warnings.map(warning => warning.code), ['TRAVEL_ESTIMATED'])
+  assert.equal(proposal.warnings[0].message, '2 travel times are rough estimates from web sources, because Google has no transit data for this area. Check them before you go.')
+  // 30 minutes does not fit: a TRAVEL_TIGHT with the web wording, then the note for the same legs.
+  const tight = kit(t, { steps: [dadaocheng], routes: web(30) })
+  const squeezed = await tight.proposal((await tight.run(dadaochengRequest, 'web-tight')).result.proposalId)
+  assert.deepEqual(squeezed.warnings.map(warning => warning.code), ['TRAVEL_TIGHT', 'TRAVEL_ESTIMATED'])
+  assert.match(squeezed.warnings[0].message, /takes about 30 min \(rough estimate from web sources\), but 20 min are planned/)
+  assert.doesNotMatch(squeezed.warnings[0].message, /typical-week/)
+})
+
 test('hours that are not known are one warning for the proposal, and hours from the usual week say so in a conflict', async t => {
   const none = kit(t, { steps: [dadaocheng], facts: async placeId => ({ placeId, openingIntervals: null }) })
   const proposal = await none.proposal((await none.run(dadaochengRequest, 'all-unknown')).result.proposalId)

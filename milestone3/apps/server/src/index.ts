@@ -9,7 +9,7 @@ import { buildServer, type DemoSession } from './http/server.js'
 import { JobQueue } from './jobs/queue.js'
 import { adaptersFromEnv, createMemoryService } from './memory/index.js'
 import { plannerFromEnv, registerPlanner } from './planner/index.js'
-import { routesFromEnv } from './routes/env.js'
+import { routesFromEnv, withWebFallback } from './routes/env.js'
 import { createRouteService } from './routes/service.js'
 import { recordProviderAttempts } from './usage/index.js'
 
@@ -39,7 +39,8 @@ memory.register()
 // Planner and routes follow the same rule. plan draft/revise and answer need OPENROUTER_API_KEY and WAYMARK_MODEL_PLANNING.
 // GET /trips/{t}/routes and the choose_route change need GOOGLE_ROUTES_API_KEY (or the shared GOOGLE_MAPS_API_KEY). Each also adds opening hours and travel
 // estimates to the planner when its key is there. Without them these keep answering 422 UNSUPPORTED_COMMAND or 404.
-const routesFactory = routesFromEnv(process.env)
+// Where Google has no transit (Japan), travel times are looked up on the web through the memory model, unless WAYMARK_ROUTES_WEB=off.
+const routesFactory = withWebFallback({ db, env: process.env, routes: routesFromEnv(process.env), model: memoryAdapters.model })
 const planner = plannerFromEnv({ db, env: process.env, places: memoryAdapters.places, routes: routesFactory ?? undefined })
 if (planner) registerPlanner(queue, planner)
 const routes = routesFactory

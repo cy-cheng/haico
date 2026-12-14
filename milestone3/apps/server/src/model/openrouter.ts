@@ -4,6 +4,10 @@ import type { AttemptDetails, ObserveProvider, ProviderFetch, RetryOptions } fro
 
 export const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions'
 
+// OpenRouter's web plugin searches once and hands the model this many results. The pages the answer used come back as annotations.
+const maxWebResults = 5
+export type Citation = { title: string; url: string }
+
 /**
  * Chat adapter for extract, ground, summarize, draft and revise. The server injects `fetch`, which adds the
  * `Authorization: Bearer` header, and both model IDs. This module never reads the environment.
@@ -37,6 +41,7 @@ export function createOpenRouterModel({ fetch, models, maxTokens = 4096, timeout
             body: JSON.stringify({
               model,
               max_tokens: maxTokens,
+              ...(input.web && { plugins: [{ id: 'web', max_results: maxWebResults }] }),
               messages: [
                 { role: 'system', content: input.instruction },
                 { role: 'user', content: [
@@ -53,7 +58,8 @@ export function createOpenRouterModel({ fetch, models, maxTokens = 4096, timeout
           }, details))
 
           readDetails(payload, details)
-          return parseCompletion(payload)
+          const answer = parseCompletion(payload)
+          return input.web ? { answer, citations: parseCitations(payload) } : answer
         }))
     },
   }
@@ -100,4 +106,27 @@ function parseCompletion(payload: Record<string, unknown> | undefined): unknown 
   } catch {
     throw new ProviderError('openrouter', 'invalid_response')
   }
+}
+
+/**
+ * The pages a web-assisted answer cited: `choices[0].message.annotations` entries of type `url_citation`. Deduplicated by URL, at most 5,
+ * http(s) only. Taken from the annotations and never from the model's own text, which the model may fill with links of its own.
+ */
+function parseCitations(payload: Record<string, unknown> | undefined): Citation[] {
+  const choice = Array.isArray(payload?.choices) ? record(payload.choices[0]) : undefined
+  const annotations = record(choice?.message)?.annotations
+  const found = new Map<string, Citation>()
+  for (const annotation of Array.isArray(annotations) ? annotations : []) {
+    const entry = record(annotation)
+    const cite = entry?.type === 'url_citation' ? record(entry.url_citation) : undefined
+    if (typeof cite?.url !== 'string') continue
+    let url: URL
+    try { url = new URL(cite.url) } catch { continue }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') continue
+    if (found.has(url.href)) continue
+    const title = typeof cite.title === 'string' ? cite.title.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
+    found.set(url.href, { title: title || url.hostname, url: url.href })
+    if (found.size === maxWebResults) break
+  }
+  return [...found.values()]
 }

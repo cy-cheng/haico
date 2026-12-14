@@ -6,7 +6,7 @@ import { factsKey, type FactsMap } from './check.js'
 import { change, output } from './fixtures.js'
 import { japanese, simplifiedChinese, traditionalChinese } from './language.js'
 import { planMessages } from './messages.js'
-import { estimateTravel } from './travel.js'
+import { estimateTravel, mapLimit } from './travel.js'
 import { createPlanValidator } from './validate.js'
 
 const bopiliao = 'ChIJ3bYX0KipQjQR6Q_UrbthM_8'
@@ -84,13 +84,30 @@ test('DUPLICATE_PLACE is written in Traditional Chinese for a Chinese trip, and 
   }
 })
 
+test('lookups run four at a time, in order of result, and the first failure stops the rest from starting', async () => {
+  let running = 0, peak = 0
+  const started: number[] = []
+  const out = await mapLimit([1, 2, 3, 4, 5, 6, 7, 8], 4, async item => {
+    started.push(item); running++; peak = Math.max(peak, running)
+    await new Promise(resolve => setTimeout(resolve, 10 - item))
+    running--
+    return item * 2
+  })
+  assert.deepEqual(out, [2, 4, 6, 8, 10, 12, 14, 16])
+  assert.equal(peak, 4)
+  const seen: number[] = []
+  await assert.rejects(mapLimit([1, 2, 3, 4, 5, 6], 2, async item => { seen.push(item); if (item === 1) throw new Error('stop'); await new Promise(resolve => setTimeout(resolve, 5)) }), /stop/)
+  assert.ok(seen.length < 6)
+})
+
 test('every language has a text for every builder, with the place names and numbers kept', () => {
   for (const language of [traditionalChinese, simplifiedChinese, japanese]) {
     const text = planMessages(language)
     const all = [text.hoursUnknown({ names: ['Alpha', 'Beta'], date: '2026-11-21' }), text.hoursUnknown({ names: ['A', 'B', 'C', 'D', 'E', 'F'], date: null }),
       text.closed({ name: 'Alpha', date: '2026-11-21', usual: true }), text.openOnly({ name: 'Alpha', date: '2026-11-21', usual: false, open: '09:00–12:00', when: '13:00–14:00' }),
-      text.travelTight({ from: 'Alpha', to: 'Beta', minutes: 30, estimated: false, gap: 20, start: '14:40', end: '15:00', date: '2026-11-21' }),
-      text.duplicate({ name: 'Alpha', dates: ['2026-11-20', '2026-11-21'] }), text.duplicate({ name: 'Alpha', dates: ['2026-11-20', '2026-11-20'] }), text.nothingToChange]
+      text.travelTight({ from: 'Alpha', to: 'Beta', minutes: 30, basis: null, gap: 20, start: '14:40', end: '15:00', date: '2026-11-21' }),
+      text.duplicate({ name: 'Alpha', dates: ['2026-11-20', '2026-11-21'] }), text.duplicate({ name: 'Alpha', dates: ['2026-11-20', '2026-11-20'] }), text.nothingToChange,
+      text.travelEstimated({ count: 3 }), text.travelTight({ from: 'Alpha', to: 'Beta', minutes: 30, basis: 'web', gap: 20, start: '14:40', end: '15:00', date: '2026-11-21' })]
     for (const line of all) assert.ok(/\p{Script=Han}|\p{Script=Hiragana}/u.test(line) && !/\b(is|are|the|and)\b/.test(line), `${language.code}: ${line}`)
     assert.match(all[2], /Alpha/)
     assert.match(all[4], /30.*20/)

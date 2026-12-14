@@ -92,9 +92,13 @@ export type Mode = 'walk' | 'rail' | 'bus' | 'taxi' | 'bike' | 'drive'
 export type RouteOption = {
   id: Id; minutes: number | null; fare: { amount: number; currency: string } | null
   transfers: number | null; steps: { mode: Mode; label: string; minutes: number | null }[]
-  // True when the transit times come from a typical week (the same weekday and time, one to eight days ahead) because Google
-  // plans no transit for the real departure. Absent for times computed for the departure itself.
+  // True when the times are an estimate. `basis` says why: 'typical_week' is Google's transit answer for the same weekday and time one to
+  // eight days ahead (it plans no transit for the real departure); 'web' is a rough figure read from web pages, for places where Google
+  // returns no transit at all (Japan). Absent for times computed for the departure itself.
   estimated?: true
+  basis?: 'typical_week' | 'web'
+  // The pages a 'web' estimate was read from (at most 3), taken from the search results and not from the model's text.
+  sources?: { title: string; url: string }[]
 }
 export type Stop = {
   id: Id; candidateId: Id; start: string; end: string; sourceIds: Id[]
@@ -300,8 +304,10 @@ export interface ReviewPort {
 }
 export interface ModelPort {
   generate(input: {
-    task: 'extract' | 'ground' | 'summarize' | 'draft' | 'revise' | 'interpret'; instruction: string; text: string; images?: string[]
+    task: 'extract' | 'ground' | 'summarize' | 'draft' | 'revise' | 'interpret' | 'travel'; instruction: string; text: string; images?: string[]
     jsonSchema: Record<string, unknown>
+    // Lets the model search the web. The answer is then `{ answer, citations }` (the parsed JSON and the pages it used) instead of the bare JSON.
+    web?: boolean
   }): Promise<unknown>
 }
 export interface RoutesPort {

@@ -89,7 +89,7 @@ test('transit outside Google\'s window is asked for the same weekday and time ne
   assert.equal(requests[1].body.departureTime, undefined)
   const transit = options.filter(option => option.steps.some(step => step.mode === 'rail' || step.mode === 'bus'))
   assert.ok(transit.length >= 2)
-  assert.ok(transit.every(option => option.estimated === true))
+  assert.ok(transit.every(option => option.estimated === true && option.basis === 'typical_week'))
   assert.equal(options.find(option => option.steps.every(step => step.mode === 'walk'))!.estimated, undefined)
   assert.equal(new Set(options.map(option => option.id)).size, options.length)
 

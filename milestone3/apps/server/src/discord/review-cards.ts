@@ -331,8 +331,8 @@ export function knownBase(view: TripView, proposal: Proposal): Itinerary | null 
 }
 
 // What a planner warning is about, for choosing which few fit on a card. Warnings that tell the group something was left out, tied on
-// votes or went against a constraint come first; the routine "opening hours unknown" and "travel is tight" notes come last.
-const routineWarnings = new Set(['HOURS_UNKNOWN', 'TRAVEL_TIGHT'])
+// votes or went against a constraint come first; the routine "opening hours unknown", "travel is tight" and "travel times are rough estimates" notes come last.
+const routineWarnings = new Set(['HOURS_UNKNOWN', 'TRAVEL_TIGHT', 'TRAVEL_ESTIMATED'])
 const importantCode = /VOTE|TIE|LEFT|OMIT|DROP|SKIP|EXCLUD|UNSCHEDUL|NOT_SCHEDUL|NOT_FIT|CONSTRAINT|MUST|CONFLICT|CLOSED|REQUIRE/i
 const importantWords = /must[- ]?go|left out|leave out|leaving out|left off|did(?: not|n't) fit|could(?: not|n't) fit|no room|\btie\b|\btied\b|votes?\b|constraint|必去|沒有排|沒排|未排|排不下|平手|票數|投票|限制/i
 
