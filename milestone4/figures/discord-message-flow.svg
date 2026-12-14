@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 978" role="img" aria-label="What Waymark does with a Discord message. Messages from bots are ignored. Ordinary chat is stored only when the group has turned collection on and the message is inside the chosen range; code then reads links and voice notes, the extraction model names places only when there are words left that may name one, and a new place gets a place card while a known one has its card redrawn. A mention of Waymark is checked for a trip and a member, a bare mention opens the reading or summary chooser, and a mention with words is read by the model into one of nine actions, each with its own result in the channel." font-family="Noto Sans, Inter, Helvetica, Arial, sans-serif" fill="#202c2a">
+  <defs><marker id="df" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#4f625d"/></marker><marker id="dfr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#b4462b"/></marker><marker id="dfg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#16564f"/></marker></defs>
+  <rect width="1200" height="978" fill="#ffffff"/>
+  <rect x="440" y="14" width="320" height="40" rx="8" fill="#ffffff" stroke="#202c2a" stroke-width="1.4"/>
+  <text x="600.0" y="36.8" font-size="13.0" font-weight="700" fill="#202c2a" text-anchor="middle">A message arrives in the trip’s channel</text>
+  <path d="M600 54 L600 76" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <rect x="440" y="78" width="320" height="38" rx="8" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <text x="600.0" y="99.5" font-size="12" fill="#202c2a" text-anchor="middle">Written by a bot or a system notice?</text>
+  <path d="M760 97 L798 97" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="779" y="91" font-size="11.5" fill="#4f625d" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">yes</text>
+  <rect x="800" y="78" width="370" height="38" rx="19.0" fill="#f3f4f2" stroke="#a9b5b1" stroke-width="1.1" stroke-dasharray="5 4"/>
+  <text x="985.0" y="99.5" font-size="12" fill="#5d6b67" text-anchor="middle">Ignored (test persona bots count as people)</text>
+  <path d="M600 116 L600 140" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="608" y="133" font-size="11.5" fill="#4f625d" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">no</text>
+  <rect x="440" y="142" width="320" height="38" rx="8" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <text x="600.0" y="163.5" font-size="12" fill="#202c2a" text-anchor="middle">Does it @mention Waymark?</text>
+  <path d="M440 161 L200 161 L200 226" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <path d="M760 161 L790 161 L790 226" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="190" y="206" font-size="12.5" font-weight="700" fill="#16564f" text-anchor="end">no: ordinary chat</text>
+  <text x="800" y="206" font-size="12.5" font-weight="700" fill="#16564f">yes: a request to Waymark</text>
+  <rect x="30" y="228" width="340" height="44" rx="8" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <text x="200.0" y="244.0" font-size="12" fill="#202c2a" text-anchor="middle">Trip in this channel, author a member,</text>
+  <text x="200.0" y="261.0" font-size="12" fill="#202c2a" text-anchor="middle">and the message not empty?</text>
+  <path d="M370 250.0 L398 250.0" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="385.0" y="244.0" font-size="11.5" fill="#4f625d" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">no</text>
+  <rect x="400" y="228" width="180" height="44" rx="12" fill="#f3f4f2" stroke="#a9b5b1" stroke-width="1.1" stroke-dasharray="5 4"/>
+  <text x="490.0" y="252.5" font-size="12" fill="#5d6b67" text-anchor="middle">Ignored</text>
+  <path d="M200 272 L200 294" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="208" y="288" font-size="11.5" fill="#4f625d" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">yes</text>
+  <rect x="30" y="296" width="340" height="44" rx="8" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <text x="200.0" y="312.0" font-size="12" fill="#202c2a" text-anchor="middle">Collection is on and the message is</text>
+  <text x="200.0" y="329.0" font-size="12" fill="#202c2a" text-anchor="middle">inside the range the group chose?</text>
+  <path d="M370 318.0 L398 318.0" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="385.0" y="312.0" font-size="11.5" fill="#4f625d" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">no</text>
+  <rect x="400" y="296" width="180" height="44" rx="12" fill="#f3f4f2" stroke="#a9b5b1" stroke-width="1.1" stroke-dasharray="5 4"/>
+  <text x="490.0" y="312.0" font-size="12" fill="#5d6b67" text-anchor="middle">Not stored,</text>
+  <text x="490.0" y="329.0" font-size="12" fill="#5d6b67" text-anchor="middle">nothing posted</text>
+  <path d="M200 340 L200 362" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="208" y="356" font-size="11.5" fill="#4f625d" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">yes</text>
+  <rect x="30" y="364" width="340" height="34" rx="8" fill="#ffffff" stroke="#bccac5" stroke-width="1.2"/>
+  <text x="200.0" y="383.5" font-size="12.5" font-weight="700" fill="#202c2a" text-anchor="middle">Stored · import job queued</text>
+  <path d="M200 398 L200 420" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <rect x="30" y="422" width="340" height="96" rx="8" fill="#ffffff" stroke="#bccac5" stroke-width="1.2"/>
+  <text x="200.0" y="438.5" font-size="12.5" font-weight="700" fill="#202c2a" text-anchor="middle">Code reads it first, no AI</text>
+  <text x="200.0" y="455.5" font-size="12" fill="#202c2a" text-anchor="middle">Google Maps link → Places lookup</text>
+  <text x="200.0" y="472.5" font-size="12" fill="#202c2a" text-anchor="middle">other link → its preview text; a page that</text>
+  <text x="200.0" y="489.5" font-size="12" fill="#202c2a" text-anchor="middle">declares a place → Places lookup</text>
+  <text x="200.0" y="506.5" font-size="12" fill="#202c2a" text-anchor="middle">voice note → transcript</text>
+  <path d="M200 518 L200 538" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <rect x="30" y="540" width="340" height="44" rx="8" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <text x="200.0" y="556.0" font-size="12" fill="#202c2a" text-anchor="middle">Anything left that may name a place?</text>
+  <text x="200.0" y="573.0" font-size="12" fill="#202c2a" text-anchor="middle">(text of 3+ characters, photo, voice, or preview)</text>
+  <path d="M370 562 L386 562 L386 692 L330 692 L330 700" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="396" y="566" font-size="11.5" fill="#4f625d">no: skip the AI step</text>
+  <path d="M200 584 L200 606" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="208" y="600" font-size="11.5" fill="#4f625d" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">yes</text>
+  <rect x="30" y="608" width="340" height="74" rx="8" fill="#fbeee9" stroke="#b4462b" stroke-width="1.4"/>
+  <text x="200.0" y="630.5" font-size="12.5" font-weight="700" fill="#202c2a" text-anchor="middle">Haiku lists the places the text names</text>
+  <text x="200.0" y="647.5" font-size="12" fill="#202c2a" text-anchor="middle">a name already on the list → that place;</text>
+  <text x="200.0" y="664.5" font-size="12" fill="#202c2a" text-anchor="middle">else Places search → Haiku picks 1 of ≤ 5</text>
+  <path d="M200 682 L200 700" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <rect x="30" y="702" width="340" height="36" rx="8" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <text x="200.0" y="722.5" font-size="12" fill="#202c2a" text-anchor="middle">Found a place?</text>
+  <path d="M370 720.0 L398 720.0" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="385.0" y="714.0" font-size="11.5" fill="#4f625d" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">no</text>
+  <rect x="400" y="690" width="180" height="60" rx="12" fill="#f3f4f2" stroke="#a9b5b1" stroke-width="1.1" stroke-dasharray="5 4"/>
+  <text x="490.0" y="705.5" font-size="12" fill="#5d6b67" text-anchor="middle">Shared post (IG, TikTok…) →</text>
+  <text x="490.0" y="722.5" font-size="12" fill="#5d6b67" text-anchor="middle">“Place from Instagram”</text>
+  <text x="490.0" y="739.5" font-size="12" fill="#5d6b67" text-anchor="middle">on #22; else nothing</text>
+  <path d="M200 738 L200 762" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="208" y="756" font-size="11.5" fill="#4f625d" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">yes</text>
+  <rect x="30" y="764" width="340" height="44" rx="8" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <text x="200.0" y="780.0" font-size="12" fill="#202c2a" text-anchor="middle">Already on the list? Same Google ID,</text>
+  <text x="200.0" y="797.0" font-size="12" fill="#202c2a" text-anchor="middle">or the same name within 250 m</text>
+  <path d="M370 786.0 L398 786.0" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="385.0" y="780.0" font-size="11.5" fill="#4f625d" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">yes</text>
+  <rect x="400" y="764" width="180" height="44" rx="8" fill="#ffffff" stroke="#bccac5" stroke-width="1.2"/>
+  <text x="490.0" y="780.0" font-size="12" fill="#202c2a" text-anchor="middle">Joins it: its card is</text>
+  <text x="490.0" y="797.0" font-size="12" fill="#202c2a" text-anchor="middle">redrawn, votes kept</text>
+  <path d="M200 808 L200 830" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="208" y="824" font-size="11.5" fill="#4f625d" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">no</text>
+  <rect x="30" y="832" width="340" height="44" rx="8" fill="#16564f" stroke="#16564f" stroke-width="1.4"/>
+  <text x="200.0" y="848.0" font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">Posts #11 Place card</text>
+  <text x="200.0" y="865.0" font-size="12" fill="#ffffff" text-anchor="middle">#22 Needs details when no result fits</text>
+  <text x="30" y="900" font-size="12" fill="#4f625d" font-style="italic">Paused, or range changed while it ran → the result is thrown away</text>
+  <rect x="620" y="228" width="340" height="44" rx="8" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <text x="790.0" y="252.5" font-size="12" fill="#202c2a" text-anchor="middle">Is there a trip for this channel?</text>
+  <path d="M960 250.0 L988 250.0" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="975.0" y="244.0" font-size="11.5" fill="#4f625d" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">no</text>
+  <rect x="990" y="228" width="180" height="44" rx="8" fill="#16564f" stroke="#16564f" stroke-width="1.4"/>
+  <text x="1080.0" y="244.0" font-size="12" fill="#ffffff" text-anchor="middle">“Create this trip in the</text>
+  <text x="1080.0" y="261.0" font-size="12" fill="#ffffff" text-anchor="middle">app” + Open in app</text>
+  <path d="M790 272 L790 294" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="798" y="288" font-size="11.5" fill="#4f625d" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">yes</text>
+  <rect x="620" y="296" width="340" height="44" rx="8" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <text x="790.0" y="320.5" font-size="12" fill="#202c2a" text-anchor="middle">Is the author a member of the trip?</text>
+  <path d="M960 318.0 L988 318.0" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="975.0" y="312.0" font-size="11.5" fill="#4f625d" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">no</text>
+  <rect x="990" y="296" width="180" height="44" rx="12" fill="#f3f4f2" stroke="#a9b5b1" stroke-width="1.1" stroke-dasharray="5 4"/>
+  <text x="1080.0" y="320.5" font-size="12" fill="#5d6b67" text-anchor="middle">Ignored</text>
+  <path d="M790 340 L790 362" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="798" y="356" font-size="11.5" fill="#4f625d" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">yes</text>
+  <rect x="620" y="364" width="340" height="44" rx="8" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <text x="790.0" y="388.5" font-size="12" fill="#202c2a" text-anchor="middle">Any words or a file besides the mention?</text>
+  <path d="M960 386.0 L988 386.0" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="975.0" y="380.0" font-size="11.5" fill="#4f625d" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">no</text>
+  <rect x="990" y="364" width="180" height="44" rx="8" fill="#16564f" stroke="#16564f" stroke-width="1.4"/>
+  <text x="1080.0" y="380.0" font-size="12" fill="#ffffff" text-anchor="middle">#18: what to read, or</text>
+  <text x="1080.0" y="397.0" font-size="12" fill="#ffffff" text-anchor="middle">what to summarize</text>
+  <path d="M790 408 L790 430" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="798" y="424" font-size="11.5" fill="#4f625d" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">yes</text>
+  <rect x="620" y="432" width="340" height="56" rx="8" fill="#fbeee9" stroke="#b4462b" stroke-width="1.4"/>
+  <text x="790.0" y="454.0" font-size="12.5" font-weight="700" fill="#202c2a" text-anchor="middle">Haiku reads the request</text>
+  <text x="790.0" y="471.0" font-size="12" fill="#202c2a" text-anchor="middle">and the replied-to message → 1 of 9 actions</text>
+  <path d="M790 488 L790 510" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <rect x="620" y="512" width="340" height="44" rx="8" fill="#f4f8f5" stroke="#16564f" stroke-width="1.4"/>
+  <text x="790.0" y="528.0" font-size="12" fill="#202c2a" text-anchor="middle">Nothing is read yet, and the request is not</text>
+  <text x="790.0" y="545.0" font-size="12" fill="#202c2a" text-anchor="middle">about a place or an earlier version?</text>
+  <path d="M960 534.0 L988 534.0" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="975.0" y="528.0" font-size="11.5" fill="#4f625d" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">yes</text>
+  <rect x="990" y="512" width="180" height="44" rx="8" fill="#16564f" stroke="#16564f" stroke-width="1.4"/>
+  <text x="1080.0" y="528.0" font-size="12" fill="#ffffff" text-anchor="middle">#18, with the answer</text>
+  <text x="1080.0" y="545.0" font-size="12" fill="#ffffff" text-anchor="middle">first for a question</text>
+  <path d="M790 556 L790 578" fill="none" stroke="#4f625d" stroke-width="1.5" marker-end="url(#df)"/>
+  <text x="798" y="572" font-size="11.5" fill="#4f625d" text-anchor="start" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">no</text>
+  <rect x="620" y="580" width="550" height="260" rx="8" fill="#ffffff" stroke="#16564f" stroke-width="1.4"/>
+  <path d="M620 588 a8 8 0 0 1 8 -8 H1162 a8 8 0 0 1 8 8 V608 H620 Z" fill="#e9f4ee"/>
+  <text x="632" y="599" font-size="12" font-weight="700" fill="#16564f">Action</text>
+  <text x="782" y="599" font-size="12" font-weight="700" fill="#16564f">What Waymark does</text>
+  <text x="1012" y="599" font-size="12" font-weight="700" fill="#16564f">Posts</text>
+  <text x="632" y="629" font-size="12" font-weight="700">save or change a place</text>
+  <text x="782" y="629" font-size="12">import job, even when not collecting</text>
+  <text x="1012" y="629" font-size="12" font-weight="700" fill="#16564f">#11 or #22 below it</text>
+  <line x1="630" y1="638" x2="1160" y2="638" stroke="#e1e8e5"/>
+  <text x="632" y="657" font-size="12" font-weight="700">remove a place</text>
+  <text x="782" y="657" font-size="12">taken off the list right away</text>
+  <text x="1012" y="657" font-size="12" font-weight="700" fill="#16564f">“Removed …” reply</text>
+  <line x1="630" y1="666" x2="1160" y2="666" stroke="#e1e8e5"/>
+  <text x="632" y="685" font-size="12" font-weight="700">summarize</text>
+  <text x="782" y="685" font-size="12">summary job; collection must be on</text>
+  <text x="1012" y="685" font-size="12" font-weight="700" fill="#16564f">#12 summary + poll</text>
+  <line x1="630" y1="694" x2="1160" y2="694" stroke="#e1e8e5"/>
+  <text x="632" y="713" font-size="12" font-weight="700">plan, or change it</text>
+  <text x="782" y="713" font-size="12">draft, or revise the plan or draft</text>
+  <text x="1012" y="713" font-size="12" font-weight="700" fill="#16564f">#19, then #20</text>
+  <line x1="630" y1="722" x2="1160" y2="722" stroke="#e1e8e5"/>
+  <text x="632" y="741" font-size="12" font-weight="700">go back a version</text>
+  <text x="782" y="741" font-size="12">no planner; pick the version</text>
+  <text x="1012" y="741" font-size="12" font-weight="700" fill="#16564f">restore card → #20</text>
+  <line x1="630" y1="750" x2="1160" y2="750" stroke="#e1e8e5"/>
+  <text x="632" y="769" font-size="12" font-weight="700">question</text>
+  <text x="782" y="769" font-size="12">answered from trip memory</text>
+  <text x="1012" y="769" font-size="12" font-weight="700" fill="#16564f">reply</text>
+  <line x1="630" y1="778" x2="1160" y2="778" stroke="#e1e8e5"/>
+  <text x="632" y="797" font-size="12" font-weight="700">collect</text>
+  <text x="782" y="797" font-size="12">same as a bare mention</text>
+  <text x="1012" y="797" font-size="12" font-weight="700" fill="#16564f">#18</text>
+  <line x1="630" y1="806" x2="1160" y2="806" stroke="#e1e8e5"/>
+  <text x="632" y="825" font-size="12" font-weight="700">anything else</text>
+  <text x="782" y="825" font-size="12">short help on what it can do</text>
+  <text x="1012" y="825" font-size="12" font-weight="700" fill="#16564f">reply</text>
+  <rect x="10" y="914" width="1180" height="56" rx="8" fill="#16564f"/>
+  <text x="600" y="937" font-size="12.5" fill="#ffffff" text-anchor="middle">An edited message is read again · a deleted one is forgotten · messages missed while the bot was offline are read on reconnect (up to 500)</text>
+  <text x="600" y="957" font-size="12.5" fill="#ffffff" text-anchor="middle">Saving a place on request works before collection starts, because its author asked · every button runs as the member who pressed it</text>
+</svg>
