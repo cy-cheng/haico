@@ -1,24 +1,33 @@
-# User study documents (Milestone 4, section 3)
+# User study
 
-Within-subjects study of Waymark (W) against Discord + claude.ai + shared note (B), 8 participants, 2x2 Latin square, about 50 minutes per session. Plan: `../EVALUATION_PLAN.md` section 3. Scenario chat scripts, checklists and seeds are in `scenarios/` (written separately).
+找朋友來現場試用：同一趟旅行，一天用 Waymark 排、一天用 Discord＋Claude 排。
 
-| File | Audience | What it is |
+流程以 [HUMAN_SPEC.md](HUMAN_SPEC.md) 的 User Study 段落為準，模板以 [TEMPLATES.md](TEMPLATES.md) 為準。這個資料夾裡其他東西都照這兩份寫；兩份有改，這裡也要跟著改。
+
+## 檔案
+
+| 檔案 | 給誰 | 內容 |
 |---|---|---|
-| `study-design.zh-TW.md` | team (zh) | The whole study design in Chinese, in one place: questions, conditions, Latin square, scenarios, tasks, measures, analysis, limitations. |
-| `recruitment.md` | participants (zh + en) | Post to send tonight (12/13). |
-| `schedule.md` | researchers | Latin square sequences, P0 to P8 assignment, time slots for 12/14 and 12/15. |
-| `consent.md` | participants (zh + en) | One-page consent form. |
-| `protocol.md` | researchers, with verbatim zh + en text | Setup checklist, minute-by-minute script, tutorials (W and B), task instructions, timer rules, help rules, known issues, reset checklist. |
-| `questionnaires.md` | participants (zh + en) | Items to paste into Google Forms: background, post-condition (TLX, SUS, UMUX-Lite fallback, three custom items), final form, interview guide. |
-| `coding-sheet.md`, `coding-sheet.csv` | researchers | Field definitions, coder rules, blank rows. |
-| `pilot.md` | researchers | What P0 must check, feedback form, change table. |
+| [HUMAN_SPEC.md](HUMAN_SPEC.md) | 我們 | 想知道什麼、流程怎麼安排、為什麼 |
+| [TEMPLATES.md](TEMPLATES.md) | 我們；設定卡印給受試者 | 三個模板的設定卡、每天的地點和 8 個要求、參考行程 |
+| [recruitment.md](recruitment.md) | 朋友 | 邀請訊息 |
+| [consent.md](consent.md) | 受試者 | 開始前的說明和同意 |
+| [questionnaires.md](questionnaires.md) | 受試者 | 背景調查表單、每步做完的兩題、短問卷、後日談問題 |
+| [schedule.md](schedule.md) | 我們 | 四種排法、誰排哪一種、時段 |
+| [protocol.md](protocol.md) | 主持人 | 當天照著念的稿子、提示規則、遇到問題怎麼辦、每個人之間的重新準備 |
+| [record-sheet.md](record-sheet.md)、[record-sheet.csv](record-sheet.csv) | 記錄的人 | 每個人、每種方式要記的東西 |
+| [pilot.md](pilot.md) | 我們 | 試跑一次要看什麼、看完要改什麼 |
+| [scenarios/](scenarios/) | 工具 | 六份設定檔（三個模板，每個兩天），給 `tools/` 讀 |
+| [tools/](tools/) | 準備頻道的人 | 貼朋友的聊天、讓假帳號投票、放出事先寫好的修改；步驟在 [tools/SETUP.md](tools/SETUP.md) |
 
-## Order of use
+## 照什麼順序用
 
-1. Tonight (12/13): send `recruitment.md`; build the Google Forms from `questionnaires.md`; prepare consent copies; fill `schedule.md` with names of facilitators and slots (sign-ups map to P-codes, never write participant names in these files).
-2. Before 12/14: prepare scenario channels and seeds (`scenarios/`); go through the setup checklist in `protocol.md`.
-3. 12/14 morning: run P0 and complete `pilot.md`; apply the changes.
-4. Each session: `schedule.md` (which tool and scenario first) -> setup checklist -> `consent.md` -> `protocol.md` steps 1 to 14 with `questionnaires.md` forms -> fill `coding-sheet` -> reset checklist.
-5. After each day: code times and detection from the recording (`coding-sheet.md` rules); two raters score the checklist; delete recordings after coding.
+1. 傳 recruitment.md 的邀請給朋友；報名的人填背景調查表單（questionnaires.md 第一段）。
+2. 照 schedule.md 排人：每個人用哪一種排法、哪個模板、哪個時段。
+3. 做材料：Google 表單（questionnaires.md）、設定卡（從 TEMPLATES.md 印）、貼文截圖、記錄表（record-sheet.csv 匯進試算表）。
+4. 照 tools/SETUP.md 準備頻道，前一天就可以做。
+5. 找一個人照 pilot.md 完整試一次，改完才開始。
+6. 每個人：主持人照 protocol.md 從頭做到尾，記錄的人填記錄表；做完照 protocol.md 最後的清單重新準備。
+7. 全部做完：照 HUMAN_SPEC.md 第 9 節整理結果；把伺服器上的研究開關關掉（tools/SETUP.md 最後一節）。
 
-Privacy: P-codes only in every file; keep signed consent forms apart from study data and out of the ZIP.
+不記名字，一律用編號；錄影只存在自己的電腦，整理完就刪。

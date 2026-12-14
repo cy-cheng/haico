@@ -1,58 +1,43 @@
-# Schedule and counterbalancing
+# 排法和時段
 
-Researcher-only. Conditions: **W** = Discord + Waymark (bot and web app). **B** = Discord without the bot + claude.ai (Sonnet 5.5, temporary chat) + shared note. Scenarios: **S-A** = Kyoto Day 2, **S-B** = Taipei Day 2.
+照 [HUMAN_SPEC.md](HUMAN_SPEC.md) 第 0 節：每個人兩種方式都用，同一趟旅行一種排第一天、另一種排第二天，四種排法輪著用。
 
-## 1. The four sequences (2x2 Latin square)
+## 四種排法
 
-| Seq | Condition order | 1st session half | 2nd session half |
-|---|---|---|---|
-| 1 | W first, W with S-A | W + S-A (Kyoto) | B + S-B (Taipei) |
-| 2 | W first, W with S-B | W + S-B (Taipei) | B + S-A (Kyoto) |
-| 3 | B first, W with S-A | B + S-B (Taipei) | W + S-A (Kyoto) |
-| 4 | B first, W with S-B | B + S-A (Kyoto) | W + S-B (Taipei) |
+| 排法 | 先做 | 後做 |
+|---|---|---|
+| 1 | Waymark 排第一天 | Discord＋Claude 排第二天 |
+| 2 | Waymark 排第二天 | Discord＋Claude 排第一天 |
+| 3 | Discord＋Claude 排第二天 | Waymark 排第一天 |
+| 4 | Discord＋Claude 排第一天 | Waymark 排第二天 |
 
-Each sequence is used by 2 participants. Each day contains each sequence exactly once (so a day effect cannot line up with a sequence).
+## 誰用哪一種
 
-## 2. Assignment
+- 編號照報名順序給，排法照下表，不要看人挑。
+- 每種排法 2 個人，最好一個偏好自己決定、一個偏好交給 AI（看背景調查那題）。同一種排法的兩個人偏好一樣的話，跟後面的人換編號。
+- 有人臨時不能來，下一個人拿同一個編號和排法。
+- 少於 8 個人的話，先讓每種排法都至少有 1 個人。
+- 模板是他自己選的，填進來就好。三個模板盡量都有人用，但不硬性規定。
+- 試跑的人用編號 0，結果不算。
 
-| Code | Day | Seq | 1st: tool + scenario | 2nd: tool + scenario | Counted? |
-|---|---|---|---|---|---|
-| P0 | 12/14 morning | 1 | W + S-A | B + S-B | No (pilot) |
-| P1 | 12/14 | 1 | W + S-A | B + S-B | Yes |
-| P2 | 12/14 | 4 | B + S-A | W + S-B | Yes |
-| P3 | 12/14 | 2 | W + S-B | B + S-A | Yes |
-| P4 | 12/14 | 3 | B + S-B | W + S-A | Yes |
-| P5 | 12/15 | 3 | B + S-B | W + S-A | Yes |
-| P6 | 12/15 | 2 | W + S-B | B + S-A | Yes |
-| P7 | 12/15 | 4 | B + S-A | W + S-B | Yes |
-| P8 | 12/15 | 1 | W + S-A | B + S-B | Yes |
+| 編號 | 排法 | 先做 | 後做 | 模板 | 偏好 | 日期時間 | 主持 | 記錄 |
+|---|---|---|---|---|---|---|---|---|
+| 0（試跑） | 1 | Waymark 第一天 | Discord＋Claude 第二天 | | | | | |
+| 1 | 1 | Waymark 第一天 | Discord＋Claude 第二天 | | | | | |
+| 2 | 4 | Discord＋Claude 第一天 | Waymark 第二天 | | | | | |
+| 3 | 2 | Waymark 第二天 | Discord＋Claude 第一天 | | | | | |
+| 4 | 3 | Discord＋Claude 第二天 | Waymark 第一天 | | | | | |
+| 5 | 3 | Discord＋Claude 第二天 | Waymark 第一天 | | | | | |
+| 6 | 2 | Waymark 第二天 | Discord＋Claude 第一天 | | | | | |
+| 7 | 4 | Discord＋Claude 第一天 | Waymark 第二天 | | | | | |
+| 8 | 1 | Waymark 第一天 | Discord＋Claude 第二天 | | | | | |
 
-Check: seq 1 = P1, P8; seq 2 = P3, P6; seq 3 = P4, P5; seq 4 = P2, P7. W is first for 4 people and second for 4; W is with S-A for 4 and with S-B for 4.
+前四個人和後四個人各用到四種排法一次，所以就算分兩天做，每天也都有四種。
 
-Rules:
-- Codes are assigned to slots in advance, not by who shows up. If a participant cancels, the next person takes the **same code and sequence**.
-- If fewer than 8 people come, make sure no sequence ends at 0 (move a later participant into it) and write the final counts here. With 6 people two sequences have only 1 person; report this as a limitation.
-- Tutorial scenario (the practice channel) is the same for both tools and is not S-A or S-B.
+## 時段
 
-## 3. Time slots (80 min each: about 60 min session + 20 min reset and setup)
-
-Session 12/14 is Monday, 12/15 is Tuesday. Pilot first thing on 12/14 morning with someone who is not a participant (data not counted).
-
-| Day | Slot | Code | Seq | Facilitator | Note-taker | Room or link | Participant availability confirmed |
-|---|---|---|---|---|---|---|---|
-| 12/14 | 10:00 (pilot) | P0 | 1 | | | | |
-| 12/14 | 13:00 | P1 | 1 | | | | |
-| 12/14 | 14:20 | P2 | 4 | | | | |
-| 12/14 | 15:40 | P3 | 2 | | | | |
-| 12/14 | 17:00 | P4 | 3 | | | | |
-| 12/15 | 13:00 | P5 | 3 | | | | |
-| 12/15 | 14:20 | P6 | 2 | | | | |
-| 12/15 | 15:40 | P7 | 4 | | | | |
-| 12/15 | 17:00 | P8 | 1 | | | | |
-
-Notes:
-- Everyone on the team hosts at least 2 sessions (EVALUATION_PLAN section 4). One facilitator and one note-taker per session; swap roles in the second half of the day.
-- Times are placeholders: adjust to the sign-ups. Keep the code-to-sequence mapping, not the clock times.
-- Online sessions: the participant shares their screen and audio on a video call; the facilitator records locally. Online and in-person sessions use the same test accounts and the same script.
-- Two sessions must not overlap if they share the same test accounts and channels. To run in parallel, duplicate the channels and test accounts first.
-- 12/15 evening: finish the coding of times and detection (EVALUATION_PLAN section 4).
+- 每個人大約一小時，最久 70 分鐘；中間留 20 分鐘重新準備，所以一個時段排 1 小時 30 分。
+- 每個時段要一個主持、一個記錄，組員輪流。
+- 兩個人不能同時做，除非多準備一套測試帳號和頻道。
+- 頻道前一天就可以準備好（[tools/SETUP.md](tools/SETUP.md)），每個人要四個頻道。
+- 用自己旅行的人至少提早兩天說，我們要照模板的格式改寫，先試跑一次。

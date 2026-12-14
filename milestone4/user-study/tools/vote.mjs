@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// W only. Casts each persona's votes (task1.votes) through Waymark's API, the way a person taps Must go / Want to / Skip on a place card.
-//   node vote.mjs --scenario ../scenarios/S-A-kyoto.json --env /path/to/.env.personas [--wait-s 300] [--dry-run]
-// task1.votes: [{"member":"mia","place":"<task1.places key>","vote":"must_go|want|skip"}]. Places are matched by name (googleName; a hand-checked
-// "resolvedName" and "aliases" on task1.places win when the server names a place differently) against the trip's candidates. Waits until every voted place is a resolved candidate (Waymark has read the chat).
+// Waymark channel only. Casts each persona's votes (chat.votes) through Waymark's API, the way a person taps Must go / Want to / Skip on a place card.
+//   node vote.mjs --scenario ../scenarios/taipei-day1.json --env /path/to/.env.personas [--wait-s 300] [--dry-run]
+// chat.votes: [{"member":"mia","place":"<chat.places key>","vote":"must_go|want|skip"}]. Places are matched by name (googleName; a hand-checked
+// "resolvedName" and "aliases" on chat.places win when the server names a place differently) against the trip's candidates. Waits until every voted place is a resolved candidate (Waymark has read the chat).
 import { findCandidate, flags, loadScenario, openPersonas, placeByKey, placeName, run, sleep, UsageError } from './lib/study.mjs'
 
 const usage = `vote.mjs --scenario <file> --env <persona env file> [--wait-s 300] [--dry-run]
@@ -16,9 +16,9 @@ await run(usage, async () => {
     scenario: { type: 'string' }, env: { type: 'string' }, 'wait-s': { type: 'string', default: '300' }, 'dry-run': { type: 'boolean', default: false },
   }, usage)
   const scenario = loadScenario(options.scenario)
-  const votes = scenario.task1.votes
+  const votes = scenario.chat.votes
   if (!Array.isArray(votes) || !votes.length) {
-    throw new UsageError(`${scenario.id} has no task1.votes. Add [{"member":"mia","place":"fushimi","vote":"must_go"}, ...] (vote: must_go, want or skip; the team fills it in from task1.preferences).`)
+    throw new UsageError(`${scenario.id} has no chat.votes. Add [{"member":"mia","place":"palace","vote":"must_go"}, ...] (vote: must_go, want or skip; follow what each friend says in the chat).`)
   }
   for (const vote of votes) {
     if (!reaction[vote.vote]) throw new UsageError(`Vote "${vote.vote}" (${vote.member} on ${vote.place}) is not must_go, want, skip or no_opinion.`)

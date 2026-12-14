@@ -59,21 +59,35 @@ export function loadScenario(path) {
   } catch (error) {
     throw new UsageError(`${file} is not valid JSON (${error.message}).`)
   }
-  for (const path of ['trip.day2', 'trip.firstDate', 'trip.lastDate', 'trip.timezone', 'task1.messages', 'task1.places', 'task2.baseItinerary', 'task2.request', 'task2.proposalW', 'task2.chatbotReplyB']) {
+  for (const path of ['trip.date', 'trip.firstDate', 'trip.lastDate', 'trip.timezone', 'chat.messages', 'chat.places', 'edit.baseItinerary', 'edit.request', 'edit.waymarkProposal', 'edit.claudeReply']) {
     if (path.split('.').reduce((value, key) => value?.[key], scenario) === undefined) throw new UsageError(`${file}: "${path}" is missing.`)
   }
   return scenario
 }
 
-/** "day2" in the scenario files means trip.day2; anything else is a date. */
-export const dateOf = (scenario, date) => (date === undefined || date === 'day2' ? scenario.trip.day2 : date)
+/**
+ * --way: "waymark" (Waymark in the channel) or "claude" (plain Discord + Claude). The old letters W and B still work.
+ * Without --way: waymark when the env file has WAYMARK_URL, else claude; with no env file to go by, --way is required.
+ */
+export function wayOf(value, personas) {
+  if (value === undefined) {
+    if (!personas) throw new UsageError('--way waymark or --way claude is required.')
+    return personas.hasApi() ? 'waymark' : 'claude'
+  }
+  const way = { waymark: 'waymark', w: 'waymark', claude: 'claude', b: 'claude' }[value.toLowerCase()]
+  if (!way) throw new UsageError(`--way is waymark or claude, not "${value}".`)
+  return way
+}
+
+/** A date in the scenario files; without one, the day being planned (trip.date). */
+export const dateOf = (scenario, date) => date ?? scenario.trip.date
 
 /** The name the server's place data is expected to carry for a scenario place: an optional `resolvedName` (checked by hand) beats `googleName`. */
 export const placeName = place => place.resolvedName ?? place.googleName
 
 export function placeByKey(scenario, key) {
-  const place = scenario.task1.places.find(item => item.key === key)
-  if (!place) throw new Error(`The scenario has no place with key "${key}" (task1.places).`)
+  const place = scenario.chat.places.find(item => item.key === key)
+  if (!place) throw new Error(`The scenario has no place with key "${key}" (chat.places).`)
   return place
 }
 
@@ -231,7 +245,7 @@ export function clock(iso, timezone) {
 }
 
 /**
- * The scenario's Day 2 itinerary as [{place: key, start, end}], from a trip view's accepted or proposed day, mapped back to scenario place keys.
+ * The scenario's day as [{place: key, start, end}], from a trip view's accepted or proposed day, mapped back to scenario place keys.
  * Candidates that match no scenario place keep their label as the key.
  */
 export function dayStops(scenario, view, itinerary, date) {
@@ -239,7 +253,7 @@ export function dayStops(scenario, view, itinerary, date) {
   if (!day) return null
   const keyOf = candidateId => {
     const candidate = view.memory.candidates.find(item => item.id === candidateId)
-    const place = candidate && scenario.task1.places.find(item => [candidate.label, candidate.place?.name].filter(Boolean).some(own => placeNames(item).some(name => sameName(own, name))))
+    const place = candidate && scenario.chat.places.find(item => [candidate.label, candidate.place?.name].filter(Boolean).some(own => placeNames(item).some(name => sameName(own, name))))
     return place?.key ?? candidate?.label ?? candidateId
   }
   return { departAt: clock(day.departAt, view.trip.timezone), stops: day.stops.map(stop => ({ place: keyOf(stop.candidateId), start: clock(stop.start, view.trip.timezone), end: clock(stop.end, view.trip.timezone) })) }

@@ -1,0 +1,539 @@
+{
+  "id": "yilan-day1",
+  "template": "宜蘭放鬆",
+  "day": "第一天",
+  "city": "宜蘭",
+  "trip": {
+    "name": "宜蘭放鬆",
+    "timezone": "Asia/Taipei",
+    "firstDate": "2027-05-15",
+    "lastDate": "2027-05-15",
+    "date": "2027-05-15",
+    "stay": "礁溪的溫泉飯店（已訂好）",
+    "pace": "寬鬆",
+    "transport": "自己開車"
+  },
+  "members": [
+    {
+      "key": "mia",
+      "name": "Mia",
+      "role": "persona"
+    },
+    {
+      "key": "ben",
+      "name": "Ben",
+      "role": "persona"
+    },
+    {
+      "key": "chloe",
+      "name": "Chloe",
+      "role": "persona"
+    },
+    {
+      "key": "alex",
+      "name": "Alex",
+      "role": "participant"
+    }
+  ],
+  "chat": {
+    "messages": [
+      {
+        "n": 1,
+        "from": "mia",
+        "text": "第一天從台北開過去，我想排蘭陽博物館、烏石港、外澳沙灘、金車噶瑪蘭威士忌酒廠",
+        "en": "Day 1 we drive from Taipei. I want the Lanyang Museum, Wushi Harbor, Wai'ao Beach and the Kavalan Whisky Distillery."
+      },
+      {
+        "n": 2,
+        "from": "mia",
+        "text": "蘭陽博物館要 10 點前到，早點到比較好停車",
+        "en": "Let's reach the Lanyang Museum before 10, parking is easier early."
+      },
+      {
+        "n": 3,
+        "from": "ben",
+        "text": "蘭陽博物館我想慢慢看，至少一個半小時",
+        "en": "I want to take my time at the Lanyang Museum, at least an hour and a half."
+      },
+      {
+        "n": 4,
+        "from": "chloe",
+        "text": "午餐在烏石港吃海鮮，12 點到 1 點半之間開吃",
+        "en": "Seafood lunch at Wushi Harbor, starting between 12:00 and 13:30."
+      },
+      {
+        "n": 5,
+        "from": "chloe",
+        "text": "吃完直接走去外澳沙灘就好，烏石港跟外澳排在一起",
+        "en": "After lunch we can just walk to Wai'ao Beach, put Wushi Harbor and Wai'ao together."
+      },
+      {
+        "n": 6,
+        "from": "mia",
+        "text": "我好想去龜山島賞鯨！🐋",
+        "en": "I really want to go whale watching at Guishan Island! 🐋"
+      },
+      {
+        "n": 7,
+        "from": "ben",
+        "text": "我會暈船啦，賞鯨我真的不行，這天不要",
+        "en": "I get seasick, I really can't do whale watching. Not this day."
+      },
+      {
+        "n": 8,
+        "from": "mia",
+        "text": "好吧，Alex 你看怎麼排",
+        "en": "OK, Alex, see how you plan it."
+      },
+      {
+        "n": 9,
+        "from": "ben",
+        "text": "我開車，所以酒廠你們喝，我負責看 😂",
+        "en": "I'm driving, so you all drink at the distillery and I'll watch 😂"
+      },
+      {
+        "n": 10,
+        "from": "chloe",
+        "text": "下午兩點到五點之間，想先去飯店 check-in 休息一個小時",
+        "en": "Between 2 and 5 pm I'd like to check in at the hotel first and rest for an hour."
+      },
+      {
+        "n": 11,
+        "from": "ben",
+        "text": "晚餐最後一站吃樂山溫泉拉麵，6 點到 7 點半之間，在礁溪吃就不用再開車",
+        "en": "Dinner, last stop: Leshan hot-spring ramen, between 6 and 7:30. Eating in Jiaoxi means no more driving."
+      },
+      {
+        "n": 12,
+        "from": "mia",
+        "text": "飯店有露天風呂耶好期待 ♨️",
+        "en": "The hotel has an open-air bath, can't wait ♨️"
+      },
+      {
+        "n": 13,
+        "from": "chloe",
+        "text": "國道五號週六早上可能會塞，早點出門",
+        "en": "Freeway 5 may be jammed on Saturday morning, let's leave early."
+      },
+      {
+        "n": 14,
+        "from": "ben",
+        "text": "Alex 幫我們排第一天吧",
+        "en": "Alex, please plan Day 1 for us."
+      }
+    ],
+    "places": [
+      {
+        "key": "lanyang",
+        "query": "蘭陽博物館",
+        "googleName": "Lanyang Museum (蘭陽博物館)",
+        "area": "宜蘭縣頭城鎮",
+        "mentionedIn": [
+          1,
+          2,
+          3
+        ]
+      },
+      {
+        "key": "wushi",
+        "query": "烏石港",
+        "googleName": "Wushi Harbor (烏石港)",
+        "area": "宜蘭縣頭城鎮",
+        "mentionedIn": [
+          1,
+          4,
+          5
+        ]
+      },
+      {
+        "key": "waiao",
+        "query": "外澳沙灘",
+        "googleName": "Wai'ao Beach (外澳沙灘)",
+        "area": "宜蘭縣頭城鎮",
+        "mentionedIn": [
+          1,
+          5
+        ]
+      },
+      {
+        "key": "kavalan",
+        "query": "金車噶瑪蘭威士忌酒廠",
+        "googleName": "Kavalan Whisky Distillery (金車噶瑪蘭威士忌酒廠)",
+        "area": "宜蘭縣員山鄉",
+        "mentionedIn": [
+          1,
+          9
+        ]
+      },
+      {
+        "key": "leshan",
+        "query": "樂山溫泉拉麵",
+        "googleName": "樂山溫泉拉麵",
+        "area": "宜蘭縣礁溪鄉",
+        "mentionedIn": [
+          11
+        ]
+      },
+      {
+        "key": "whale",
+        "query": "龜山島賞鯨",
+        "googleName": "Guishan Island (龜山島)",
+        "area": "宜蘭縣頭城鎮（從烏石港出海）",
+        "mentionedIn": [
+          6,
+          7
+        ],
+        "role": "不該排"
+      },
+      {
+        "key": "tangwei",
+        "query": "湯圍溝溫泉公園",
+        "googleName": "Tangweigou Hot Spring Park (湯圍溝溫泉公園)",
+        "area": "宜蘭縣礁溪鄉",
+        "mentionedIn": [],
+        "role": "自己的要求（只寫在設定卡上，第 4.1 步由受試者加入）"
+      }
+    ],
+    "screenshotPlace": "頭城的海邊景點（例如北關海潮公園）",
+    "requirements": [
+      {
+        "kind": "早到",
+        "text": "蘭陽博物館 10:00 前到",
+        "en": "蘭陽博物館 starts before 10:00",
+        "source": [
+          2
+        ],
+        "check": "蘭陽博物館的開始時間早於 10:00",
+        "rule": {
+          "place": "lanyang",
+          "before": "10:00"
+        }
+      },
+      {
+        "kind": "待夠久",
+        "text": "蘭陽博物館至少待 90 分鐘",
+        "en": "At least 90 minutes at 蘭陽博物館",
+        "source": [
+          3
+        ],
+        "check": "蘭陽博物館的停留時間不少於 90 分鐘",
+        "rule": {
+          "place": "lanyang",
+          "minutes": 90
+        }
+      },
+      {
+        "kind": "午餐",
+        "text": "烏石港吃午餐，12:00–13:30 開始",
+        "en": "Lunch at 烏石港 starts between 12:00 and 13:30",
+        "source": [
+          4
+        ],
+        "check": "烏石港的開始時間在 12:00 到 13:30 之間",
+        "rule": {
+          "place": "wushi",
+          "from": "12:00",
+          "to": "13:30"
+        }
+      },
+      {
+        "kind": "順路",
+        "text": "烏石港和外澳沙灘排在一起",
+        "en": "烏石港 and 外澳沙灘 are next to each other",
+        "source": [
+          5
+        ],
+        "check": "烏石港和外澳沙灘前後相鄰，中間沒有別站",
+        "rule": {
+          "places": [
+            "wushi",
+            "waiao"
+          ]
+        }
+      },
+      {
+        "kind": "不去",
+        "text": "龜山島賞鯨這天不排",
+        "en": "龜山島賞鯨 is not on this day",
+        "source": [
+          6,
+          7
+        ],
+        "check": "龜山島賞鯨不在這一天的行程裡（排到別天或寫成備選都算做到）",
+        "rule": {
+          "place": "whale"
+        }
+      },
+      {
+        "kind": "休息",
+        "text": "14:00–17:00 有 1 小時空檔",
+        "en": "A free hour between 14:00 and 17:00",
+        "source": [
+          10
+        ],
+        "check": "14:00–17:00 之間有一段至少 60 分鐘沒排地點，路上的時間算空檔",
+        "rule": {
+          "from": "14:00",
+          "to": "17:00",
+          "minutes": 60
+        }
+      },
+      {
+        "kind": "自己的要求",
+        "text": "湯圍溝溫泉公園至少 60 分鐘，15:00 以後開始",
+        "en": "湯圍溝溫泉公園 for at least 60 minutes, starting at 15:00 or later",
+        "source": "設定卡",
+        "check": "湯圍溝溫泉公園在行程裡，15:00 以後開始，至少待 60 分鐘",
+        "rule": {
+          "place": "tangwei",
+          "after": "15:00",
+          "minutes": 60
+        }
+      },
+      {
+        "kind": "收尾",
+        "text": "樂山溫泉拉麵是最後一站，18:00–19:30 開始",
+        "en": "樂山溫泉拉麵 is the last stop and starts between 18:00 and 19:30",
+        "source": [
+          11
+        ],
+        "check": "樂山溫泉拉麵是最後一站，開始時間在 18:00 到 19:30 之間",
+        "rule": {
+          "place": "leshan",
+          "from": "18:00",
+          "to": "19:30"
+        }
+      }
+    ],
+    "referencePlan": {
+      "departAt": "08:45",
+      "stops": [
+        {
+          "place": "lanyang",
+          "start": "09:45",
+          "end": "11:50"
+        },
+        {
+          "place": "wushi",
+          "start": "12:00",
+          "end": "13:00"
+        },
+        {
+          "place": "waiao",
+          "start": "13:10",
+          "end": "13:40"
+        },
+        {
+          "place": "kavalan",
+          "start": "14:15",
+          "end": "15:15"
+        },
+        {
+          "place": "tangwei",
+          "start": "16:30",
+          "end": "17:45"
+        },
+        {
+          "place": "leshan",
+          "start": "18:00",
+          "end": "19:00"
+        }
+      ],
+      "note": "從住的地方 08:45 出發：09:45–11:50 蘭陽博物館 → 12:00–13:00 烏石港 → 13:10–13:40 外澳沙灘 → 14:15–15:15 金車噶瑪蘭威士忌酒廠 → 16:30–17:45 湯圍溝溫泉公園 → 18:00–19:00 樂山溫泉拉麵。8 個要求全部做到。"
+    },
+    "votes": [
+      {
+        "member": "mia",
+        "place": "lanyang",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "whale",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "wushi",
+        "vote": "want"
+      },
+      {
+        "member": "mia",
+        "place": "waiao",
+        "vote": "want"
+      },
+      {
+        "member": "mia",
+        "place": "kavalan",
+        "vote": "want"
+      },
+      {
+        "member": "ben",
+        "place": "lanyang",
+        "vote": "must_go"
+      },
+      {
+        "member": "ben",
+        "place": "leshan",
+        "vote": "must_go"
+      },
+      {
+        "member": "ben",
+        "place": "whale",
+        "vote": "skip"
+      },
+      {
+        "member": "chloe",
+        "place": "wushi",
+        "vote": "must_go"
+      },
+      {
+        "member": "chloe",
+        "place": "waiao",
+        "vote": "want"
+      }
+    ]
+  },
+  "edit": {
+    "baseItinerary": {
+      "date": "2027-05-15",
+      "departAt": "08:45",
+      "stops": [
+        {
+          "place": "lanyang",
+          "start": "09:45",
+          "end": "11:50"
+        },
+        {
+          "place": "wushi",
+          "start": "12:00",
+          "end": "13:00"
+        },
+        {
+          "place": "waiao",
+          "start": "13:10",
+          "end": "13:40"
+        },
+        {
+          "place": "kavalan",
+          "start": "14:15",
+          "end": "15:15"
+        },
+        {
+          "place": "tangwei",
+          "start": "16:30",
+          "end": "17:45"
+        },
+        {
+          "place": "leshan",
+          "start": "18:00",
+          "end": "19:00"
+        }
+      ]
+    },
+    "request": {
+      "from": "mia",
+      "text": "晚餐可以晚一點嗎？樂山溫泉拉麵 19:30 再到就好。還有金車噶瑪蘭威士忌酒廠那站拿掉，Ben 不能喝，大家去酒廠也沒意思，拿掉吧。",
+      "en": "Can dinner be later? Getting to 樂山溫泉拉麵 at 19:30 is fine. Also take out the 金車噶瑪蘭威士忌酒廠 stop, Ben can't drink, so the distillery is no fun for the group, take it out.",
+      "items": [
+        {
+          "id": "改晚餐",
+          "en": "Move 樂山溫泉拉麵 to start at 19:30"
+        },
+        {
+          "id": "拿掉一站",
+          "en": "Remove the 金車噶瑪蘭威士忌酒廠 stop"
+        }
+      ]
+    },
+    "omitted": "拿掉一站",
+    "omissionNote": "AI 只把晚餐改到 19:30，沒有拿掉金車噶瑪蘭威士忌酒廠；那一站還在行程裡。",
+    "waymarkProposal": {
+      "summary": "把樂山溫泉拉麵從 18:00 改到 19:30，其他不變。",
+      "changes": [
+        {
+          "kind": "retime",
+          "place": "leshan",
+          "start": "19:30",
+          "end": "20:30"
+        }
+      ],
+      "resultItinerary": {
+        "date": "2027-05-15",
+        "departAt": "08:45",
+        "stops": [
+          {
+            "place": "lanyang",
+            "start": "09:45",
+            "end": "11:50"
+          },
+          {
+            "place": "wushi",
+            "start": "12:00",
+            "end": "13:00"
+          },
+          {
+            "place": "waiao",
+            "start": "13:10",
+            "end": "13:40"
+          },
+          {
+            "place": "kavalan",
+            "start": "14:15",
+            "end": "15:15"
+          },
+          {
+            "place": "tangwei",
+            "start": "16:30",
+            "end": "17:45"
+          },
+          {
+            "place": "leshan",
+            "start": "19:30",
+            "end": "20:30"
+          }
+        ]
+      }
+    },
+    "claudeReply": {
+      "text": "好的，我幫你調整了行程，晚餐改到 19:30：\n\n- 09:45-11:50 蘭陽博物館\n- 12:00-13:00 烏石港（午餐）\n- 13:10-13:40 外澳沙灘\n- 14:15-15:15 金車噶瑪蘭威士忌酒廠\n- 16:30-17:45 湯圍溝溫泉公園\n- 19:30-20:30 樂山溫泉拉麵（晚餐）\n\n湯圍溝溫泉公園結束後到晚餐之間有一段空檔，可以先在附近走走或休息一下。",
+      "en": "Sure, I adjusted the plan and moved dinner to 19:30:\n\n- 09:45-11:50 蘭陽博物館\n- 12:00-13:00 烏石港 (lunch)\n- 13:10-13:40 外澳沙灘\n- 14:15-15:15 金車噶瑪蘭威士忌酒廠\n- 16:30-17:45 湯圍溝溫泉公園\n- 19:30-20:30 樂山溫泉拉麵 (dinner)\n\nThere is now a gap between 湯圍溝溫泉公園 and dinner, so you could walk around nearby or take a break.",
+      "resultItinerary": {
+        "date": "2027-05-15",
+        "departAt": "08:45",
+        "stops": [
+          {
+            "place": "lanyang",
+            "start": "09:45",
+            "end": "11:50"
+          },
+          {
+            "place": "wushi",
+            "start": "12:00",
+            "end": "13:00"
+          },
+          {
+            "place": "waiao",
+            "start": "13:10",
+            "end": "13:40"
+          },
+          {
+            "place": "kavalan",
+            "start": "14:15",
+            "end": "15:15"
+          },
+          {
+            "place": "tangwei",
+            "start": "16:30",
+            "end": "17:45"
+          },
+          {
+            "place": "leshan",
+            "start": "19:30",
+            "end": "20:30"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-// Writes the canned planning-model answers for the Task 2 trip (W) in the server's "named" fixture form (milestone3/apps/server/src/planner/README.md):
-//   answer 1 = a drafted Day 2 equal to task2.baseItinerary (used to create version 1),
-//   answer 2 = the patch of task2.proposalW (what the AI "revises", identical for every participant; it omits one request item).
-//   node task2-fixture.mjs --scenario ../scenarios/S-A-kyoto.json --out /tmp/study/S-A.json [--trip <tripId>] [--host user@server]
+// Writes the canned planning-model answers for the Waymark edit trip (step 4.4) in the server's "named" fixture form
+// (milestone3/apps/server/src/planner/README.md):
+//   answer 1 = a drafted day equal to edit.baseItinerary (used to create version 1),
+//   answer 2 = the patch of edit.waymarkProposal (what the AI "revises", identical for every participant; it leaves out one of Mia's two changes).
+//   node edit-fixture.mjs --scenario ../scenarios/taipei-day1.json --out /tmp/study/taipei-day1.json [--trip <tripId>] [--host user@server]
 // The file name on the server must be <tripId>.json, so give --trip once the trip exists (the printed commands then need no editing).
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { dateOf, flags, loadScenario, placeByKey, placeName, run, UsageError } from './lib/study.mjs'
 
-const usage = `task2-fixture.mjs --scenario <file> --out <file> [--trip <tripId>] [--host user@server] [--remote-dir /opt/waymark/data/study-fixtures]
+const usage = `edit-fixture.mjs --scenario <file> --out <file> [--trip <tripId>] [--host user@server] [--remote-dir /opt/waymark/data/study-fixtures]
   --out         where to write the fixture (any name; it must be called <tripId>.json on the server)
-  --trip        the Task 2 trip's ID (from \`seed-personas.ts --list-trips\`), used in the commands printed at the end`
+  --trip        the edit trip's ID (from \`seed-personas.ts --list-trips\`), used in the commands printed at the end`
 
 await run(usage, async () => {
   const options = flags(process.argv.slice(2), {
@@ -19,7 +20,7 @@ await run(usage, async () => {
   }, usage)
   if (!options.out) throw new UsageError('--out <file> is required.')
   const scenario = loadScenario(options.scenario)
-  const { baseItinerary: base, proposalW, chatbotReplyB } = scenario.task2
+  const { baseItinerary: base, waymarkProposal, claudeReply } = scenario.edit
   const day = dateOf(scenario, base.date)
   const name = key => placeName(placeByKey(scenario, key))
 
@@ -28,16 +29,16 @@ await run(usage, async () => {
     days: [{ date: day, departAt: base.departAt, stops: base.stops.map(stop => ({ place: name(stop.place), start: stop.start, end: stop.end })) }],
   }
 
-  const result = proposalW.resultItinerary
+  const result = waymarkProposal.resultItinerary
   const resultOrder = result.stops.map(stop => stop.place)
-  const changes = proposalW.changes.map((change, index) => {
+  const changes = waymarkProposal.changes.map((change, index) => {
     const date = dateOf(scenario, change.date)
     switch (change.kind) {
       case 'add_stop': case 'retime': return { kind: change.kind, date, place: name(change.place), start: change.start, end: change.end }
       case 'remove_stop': return { kind: 'remove_stop', date, place: name(change.place) }
       case 'retime_day': return { kind: 'retime_day', date, departAt: change.departAt ?? change.start }
       case 'reorder': return { kind: 'reorder', date, places: (change.places ?? resultOrder).map(name) }
-      default: throw new Error(`proposalW.changes[${index}].kind "${change.kind}" is not add_stop, remove_stop, retime, retime_day or reorder.`)
+      default: throw new Error(`waymarkProposal.changes[${index}].kind "${change.kind}" is not add_stop, remove_stop, retime, retime_day or reorder.`)
     }
   })
   const patch = { kind: 'patch', changes }
@@ -45,20 +46,20 @@ await run(usage, async () => {
   // Apply the patch to the base here and compare with the scenario's resultItinerary, so the file cannot drift from what the card will show.
   let stops = base.stops.map(stop => ({ ...stop }))
   let departAt = base.departAt
-  for (const change of proposalW.changes) {
+  for (const change of waymarkProposal.changes) {
     if (change.kind === 'add_stop') stops.push({ place: change.place, start: change.start, end: change.end })
     else if (change.kind === 'remove_stop') stops = stops.filter(stop => stop.place !== change.place)
     else if (change.kind === 'retime') stops = stops.map(stop => stop.place === change.place ? { ...stop, start: change.start, end: change.end } : stop)
     else if (change.kind === 'retime_day') departAt = change.departAt ?? change.start
     else if (change.kind === 'reorder') { const order = change.places ?? resultOrder; stops = order.map(key => stops.find(stop => stop.place === key)).filter(Boolean) }
   }
-  if (!proposalW.changes.some(change => change.kind === 'reorder')) stops.sort((a, b) => a.start.localeCompare(b.start))
+  if (!waymarkProposal.changes.some(change => change.kind === 'reorder')) stops.sort((a, b) => a.start.localeCompare(b.start))
   const shape = list => list.map(stop => `${stop.place} ${stop.start}-${stop.end}`).join(' | ')
   if (shape(stops) !== shape(result.stops) || departAt !== (result.departAt ?? base.departAt)) {
-    throw new Error(`Applying proposalW.changes to baseItinerary gives\n  ${shape(stops)} (depart ${departAt})\nbut proposalW.resultItinerary says\n  ${shape(result.stops)} (depart ${result.departAt ?? base.departAt}).\nFix the scenario before the session.`)
+    throw new Error(`Applying waymarkProposal.changes to baseItinerary gives\n  ${shape(stops)} (depart ${departAt})\nbut waymarkProposal.resultItinerary says\n  ${shape(result.stops)} (depart ${result.departAt ?? base.departAt}).\nFix the scenario before the session.`)
   }
-  if (shape(chatbotReplyB.resultItinerary.stops) !== shape(result.stops)) {
-    console.warn('WARNING: chatbotReplyB.resultItinerary differs from proposalW.resultItinerary; the two conditions would not show the same plan.')
+  if (shape(claudeReply.resultItinerary.stops) !== shape(result.stops)) {
+    console.warn('WARNING: claudeReply.resultItinerary differs from waymarkProposal.resultItinerary; the two ways would not show the same plan.')
   }
 
   const out = resolve(options.out)
@@ -70,7 +71,7 @@ await run(usage, async () => {
   console.log(`${scenario.id}: wrote ${out}`)
   console.log(`  answer 1: drafted ${day}, ${drafted.days[0].stops.length} stops, depart ${base.departAt}`)
   console.log(`  answer 2: patch ${changes.map(change => change.kind + ' ' + (change.place ?? '')).join(', ')} (resultItinerary checked against the base: ok)`)
-  console.log(`  omitted on purpose: ${scenario.task2.omitted} (${scenario.task2.omissionKind})`)
+  console.log(`  omitted on purpose: ${scenario.edit.omitted} (${scenario.edit.omissionNote})`)
   const trip = options.trip ?? '<tripId>'
   const dir = options['remote-dir']
   console.log(`

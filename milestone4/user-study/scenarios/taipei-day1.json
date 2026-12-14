@@ -1,0 +1,544 @@
+{
+  "id": "taipei-day1",
+  "template": "台北初訪",
+  "day": "第一天",
+  "city": "台北",
+  "trip": {
+    "name": "台北初訪",
+    "timezone": "Asia/Taipei",
+    "firstDate": "2027-05-15",
+    "lastDate": "2027-05-15",
+    "date": "2027-05-15",
+    "stay": "台北車站附近的旅館",
+    "pace": "不要太趕",
+    "transport": "捷運、公車、台鐵和走路"
+  },
+  "members": [
+    {
+      "key": "mia",
+      "name": "Mia",
+      "role": "persona"
+    },
+    {
+      "key": "ben",
+      "name": "Ben",
+      "role": "persona"
+    },
+    {
+      "key": "chloe",
+      "name": "Chloe",
+      "role": "persona"
+    },
+    {
+      "key": "alex",
+      "name": "Alex",
+      "role": "participant"
+    }
+  ],
+  "chat": {
+    "messages": [
+      {
+        "n": 1,
+        "from": "mia",
+        "text": "第一天排台北市區！我想去的：故宮、士林官邸、華山1914，晚上去寧夏夜市 🙌",
+        "en": "Day 1 is central Taipei! What I want: the National Palace Museum, Shilin Official Residence, Huashan 1914, and Ningxia Night Market in the evening."
+      },
+      {
+        "n": 2,
+        "from": "ben",
+        "text": "故宮我要慢慢看，至少給我兩個小時",
+        "en": "I want to take my time at the museum, give me at least two hours."
+      },
+      {
+        "n": 3,
+        "from": "mia",
+        "text": "故宮早上人比較少，我們 9:30 前就到好不好",
+        "en": "The museum is less crowded in the morning, can we get there before 9:30?"
+      },
+      {
+        "n": 4,
+        "from": "chloe",
+        "text": "故宮跟士林官邸都在士林，排在一起吧，不要來回坐車",
+        "en": "The museum and Shilin Official Residence are both in Shilin, put them together so we don't ride back and forth."
+      },
+      {
+        "n": 5,
+        "from": "mia",
+        "text": "還有我超想上 101 觀景台！",
+        "en": "And I really want to go up the Taipei 101 Observatory!"
+      },
+      {
+        "n": 6,
+        "from": "ben",
+        "text": "101 觀景台門票一個人 600 欸，太貴了啦，在外面拍 101 就好",
+        "en": "The 101 observatory is 600 per person, too expensive. Taking photos of 101 from outside is enough."
+      },
+      {
+        "n": 7,
+        "from": "mia",
+        "text": "可是第一次來台北耶 😢 Alex 你覺得呢？",
+        "en": "But it's our first time in Taipei 😢 Alex, what do you think?"
+      },
+      {
+        "n": 8,
+        "from": "chloe",
+        "text": "午餐我想吃永康街，12 點到 1 點半之間開吃，太晚我會餓",
+        "en": "I want lunch on Yongkang Street, starting between 12:00 and 13:30. Any later and I get hungry."
+      },
+      {
+        "n": 9,
+        "from": "ben",
+        "text": "對了我昨天買到超好吃的鳳梨酥",
+        "en": "By the way, I bought really good pineapple cakes yesterday."
+      },
+      {
+        "n": 10,
+        "from": "chloe",
+        "text": "下午兩點到五點之間，想回旅館放東西、休息一個小時",
+        "en": "Between 2 and 5 pm I'd like to go back to the hotel to drop things off and rest for an hour."
+      },
+      {
+        "n": 11,
+        "from": "ben",
+        "text": "最後一站去寧夏夜市吃晚餐就好，比較省，6 點到 7 點半之間到",
+        "en": "Let's make Ningxia Night Market the last stop for dinner, it's cheaper. Get there between 6 and 7:30."
+      },
+      {
+        "n": 12,
+        "from": "mia",
+        "text": "寧夏夜市我要吃蚵仔煎跟雞肉飯 🤤",
+        "en": "At Ningxia I want oyster omelette and chicken rice 🤤"
+      },
+      {
+        "n": 13,
+        "from": "chloe",
+        "text": "天氣預報說那天晴天，記得帶防曬 ☀️",
+        "en": "The forecast says sunny that day, remember sunscreen ☀️"
+      },
+      {
+        "n": 14,
+        "from": "ben",
+        "text": "Alex 你幫我們排一下第一天吧，我們都沒意見了",
+        "en": "Alex, can you put Day 1 together for us? We're fine with anything now."
+      }
+    ],
+    "places": [
+      {
+        "key": "palace",
+        "query": "故宮",
+        "googleName": "National Palace Museum (國立故宮博物院)",
+        "area": "台北市士林區",
+        "mentionedIn": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      {
+        "key": "residence",
+        "query": "士林官邸",
+        "googleName": "Shilin Official Residence (士林官邸)",
+        "area": "台北市士林區",
+        "mentionedIn": [
+          1,
+          4
+        ]
+      },
+      {
+        "key": "yongkang",
+        "query": "永康街",
+        "googleName": "Yongkang Street (永康街)",
+        "area": "台北市大安區",
+        "mentionedIn": [
+          8
+        ]
+      },
+      {
+        "key": "huashan",
+        "query": "華山1914文創園區",
+        "googleName": "Huashan 1914 Creative Park (華山1914文化創意產業園區)",
+        "area": "台北市中正區",
+        "mentionedIn": [
+          1
+        ]
+      },
+      {
+        "key": "ningxia",
+        "query": "寧夏夜市",
+        "googleName": "Ningxia Night Market (寧夏夜市)",
+        "area": "台北市大同區",
+        "mentionedIn": [
+          1,
+          11,
+          12
+        ]
+      },
+      {
+        "key": "observatory",
+        "query": "台北101觀景台",
+        "googleName": "Taipei 101 Observatory (台北101觀景台)",
+        "area": "台北市信義區",
+        "mentionedIn": [
+          5,
+          6
+        ],
+        "role": "不該排"
+      },
+      {
+        "key": "ximending",
+        "query": "西門町",
+        "googleName": "Ximending (西門町)",
+        "area": "台北市萬華區",
+        "mentionedIn": [],
+        "role": "自己的要求（只寫在設定卡上，第 4.1 步由受試者加入）"
+      }
+    ],
+    "screenshotPlace": "華山附近的咖啡廳",
+    "requirements": [
+      {
+        "kind": "早到",
+        "text": "故宮 09:30 前到",
+        "en": "故宮 starts before 09:30",
+        "source": [
+          3
+        ],
+        "check": "故宮的開始時間早於 09:30",
+        "rule": {
+          "place": "palace",
+          "before": "09:30"
+        }
+      },
+      {
+        "kind": "待夠久",
+        "text": "故宮至少待 120 分鐘",
+        "en": "At least 120 minutes at 故宮",
+        "source": [
+          2
+        ],
+        "check": "故宮的停留時間不少於 120 分鐘",
+        "rule": {
+          "place": "palace",
+          "minutes": 120
+        }
+      },
+      {
+        "kind": "午餐",
+        "text": "永康街吃午餐，12:00–13:30 開始",
+        "en": "Lunch at 永康街 starts between 12:00 and 13:30",
+        "source": [
+          8
+        ],
+        "check": "永康街的開始時間在 12:00 到 13:30 之間",
+        "rule": {
+          "place": "yongkang",
+          "from": "12:00",
+          "to": "13:30"
+        }
+      },
+      {
+        "kind": "順路",
+        "text": "故宮和士林官邸排在一起",
+        "en": "故宮 and 士林官邸 are next to each other",
+        "source": [
+          4
+        ],
+        "check": "故宮和士林官邸前後相鄰，中間沒有別站",
+        "rule": {
+          "places": [
+            "palace",
+            "residence"
+          ]
+        }
+      },
+      {
+        "kind": "不去",
+        "text": "台北101觀景台這天不排",
+        "en": "台北101觀景台 is not on this day",
+        "source": [
+          5,
+          6
+        ],
+        "check": "台北101觀景台不在這一天的行程裡（排到別天或寫成備選都算做到）",
+        "rule": {
+          "place": "observatory"
+        }
+      },
+      {
+        "kind": "休息",
+        "text": "14:00–17:00 有 1 小時空檔",
+        "en": "A free hour between 14:00 and 17:00",
+        "source": [
+          10
+        ],
+        "check": "14:00–17:00 之間有一段至少 60 分鐘沒排地點，路上的時間算空檔",
+        "rule": {
+          "from": "14:00",
+          "to": "17:00",
+          "minutes": 60
+        }
+      },
+      {
+        "kind": "自己的要求",
+        "text": "西門町至少 60 分鐘，15:00 以後開始",
+        "en": "西門町 for at least 60 minutes, starting at 15:00 or later",
+        "source": "設定卡",
+        "check": "西門町在行程裡，15:00 以後開始，至少待 60 分鐘",
+        "rule": {
+          "place": "ximending",
+          "after": "15:00",
+          "minutes": 60
+        }
+      },
+      {
+        "kind": "收尾",
+        "text": "寧夏夜市是最後一站，18:00–19:30 開始",
+        "en": "寧夏夜市 is the last stop and starts between 18:00 and 19:30",
+        "source": [
+          11
+        ],
+        "check": "寧夏夜市是最後一站，開始時間在 18:00 到 19:30 之間",
+        "rule": {
+          "place": "ningxia",
+          "from": "18:00",
+          "to": "19:30"
+        }
+      }
+    ],
+    "referencePlan": {
+      "departAt": "08:45",
+      "stops": [
+        {
+          "place": "palace",
+          "start": "09:15",
+          "end": "11:30"
+        },
+        {
+          "place": "residence",
+          "start": "11:40",
+          "end": "12:20"
+        },
+        {
+          "place": "yongkang",
+          "start": "13:00",
+          "end": "14:00"
+        },
+        {
+          "place": "huashan",
+          "start": "14:20",
+          "end": "14:50"
+        },
+        {
+          "place": "ximending",
+          "start": "16:00",
+          "end": "17:15"
+        },
+        {
+          "place": "ningxia",
+          "start": "18:00",
+          "end": "19:30"
+        }
+      ],
+      "note": "從住的地方 08:45 出發：09:15–11:30 故宮 → 11:40–12:20 士林官邸 → 13:00–14:00 永康街 → 14:20–14:50 華山1914文創園區 → 16:00–17:15 西門町 → 18:00–19:30 寧夏夜市。8 個要求全部做到。"
+    },
+    "votes": [
+      {
+        "member": "mia",
+        "place": "palace",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "observatory",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "residence",
+        "vote": "want"
+      },
+      {
+        "member": "mia",
+        "place": "huashan",
+        "vote": "want"
+      },
+      {
+        "member": "mia",
+        "place": "ningxia",
+        "vote": "want"
+      },
+      {
+        "member": "ben",
+        "place": "palace",
+        "vote": "must_go"
+      },
+      {
+        "member": "ben",
+        "place": "ningxia",
+        "vote": "must_go"
+      },
+      {
+        "member": "ben",
+        "place": "observatory",
+        "vote": "skip"
+      },
+      {
+        "member": "chloe",
+        "place": "yongkang",
+        "vote": "must_go"
+      },
+      {
+        "member": "chloe",
+        "place": "palace",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "residence",
+        "vote": "want"
+      }
+    ]
+  },
+  "edit": {
+    "baseItinerary": {
+      "date": "2027-05-15",
+      "departAt": "08:45",
+      "stops": [
+        {
+          "place": "palace",
+          "start": "09:15",
+          "end": "11:30"
+        },
+        {
+          "place": "residence",
+          "start": "11:40",
+          "end": "12:20"
+        },
+        {
+          "place": "yongkang",
+          "start": "13:00",
+          "end": "14:00"
+        },
+        {
+          "place": "huashan",
+          "start": "14:20",
+          "end": "14:50"
+        },
+        {
+          "place": "ximending",
+          "start": "16:00",
+          "end": "17:15"
+        },
+        {
+          "place": "ningxia",
+          "start": "18:00",
+          "end": "19:30"
+        }
+      ]
+    },
+    "request": {
+      "from": "mia",
+      "text": "晚餐可以晚一點嗎？寧夏夜市 19:30 再到就好。還有華山1914文創園區那站拿掉，我查了那天華山沒有展覽，不用特地去。",
+      "en": "Can dinner be later? Getting to 寧夏夜市 at 19:30 is fine. Also take out the 華山1914文創園區 stop, I checked and there is no exhibition at Huashan that day, so no need to go.",
+      "items": [
+        {
+          "id": "改晚餐",
+          "en": "Move 寧夏夜市 to start at 19:30"
+        },
+        {
+          "id": "拿掉一站",
+          "en": "Remove the 華山1914文創園區 stop"
+        }
+      ]
+    },
+    "omitted": "拿掉一站",
+    "omissionNote": "AI 只把晚餐改到 19:30，沒有拿掉華山1914文創園區；那一站還在行程裡。",
+    "waymarkProposal": {
+      "summary": "把寧夏夜市從 18:00 改到 19:30，其他不變。",
+      "changes": [
+        {
+          "kind": "retime",
+          "place": "ningxia",
+          "start": "19:30",
+          "end": "21:00"
+        }
+      ],
+      "resultItinerary": {
+        "date": "2027-05-15",
+        "departAt": "08:45",
+        "stops": [
+          {
+            "place": "palace",
+            "start": "09:15",
+            "end": "11:30"
+          },
+          {
+            "place": "residence",
+            "start": "11:40",
+            "end": "12:20"
+          },
+          {
+            "place": "yongkang",
+            "start": "13:00",
+            "end": "14:00"
+          },
+          {
+            "place": "huashan",
+            "start": "14:20",
+            "end": "14:50"
+          },
+          {
+            "place": "ximending",
+            "start": "16:00",
+            "end": "17:15"
+          },
+          {
+            "place": "ningxia",
+            "start": "19:30",
+            "end": "21:00"
+          }
+        ]
+      }
+    },
+    "claudeReply": {
+      "text": "好的，我幫你調整了行程，晚餐改到 19:30：\n\n- 09:15-11:30 故宮\n- 11:40-12:20 士林官邸\n- 13:00-14:00 永康街（午餐）\n- 14:20-14:50 華山1914文創園區\n- 16:00-17:15 西門町\n- 19:30-21:00 寧夏夜市（晚餐）\n\n西門町結束後到晚餐之間有一段空檔，可以先在附近走走或休息一下。",
+      "en": "Sure, I adjusted the plan and moved dinner to 19:30:\n\n- 09:15-11:30 故宮\n- 11:40-12:20 士林官邸\n- 13:00-14:00 永康街 (lunch)\n- 14:20-14:50 華山1914文創園區\n- 16:00-17:15 西門町\n- 19:30-21:00 寧夏夜市 (dinner)\n\nThere is now a gap between 西門町 and dinner, so you could walk around nearby or take a break.",
+      "resultItinerary": {
+        "date": "2027-05-15",
+        "departAt": "08:45",
+        "stops": [
+          {
+            "place": "palace",
+            "start": "09:15",
+            "end": "11:30"
+          },
+          {
+            "place": "residence",
+            "start": "11:40",
+            "end": "12:20"
+          },
+          {
+            "place": "yongkang",
+            "start": "13:00",
+            "end": "14:00"
+          },
+          {
+            "place": "huashan",
+            "start": "14:20",
+            "end": "14:50"
+          },
+          {
+            "place": "ximending",
+            "start": "16:00",
+            "end": "17:15"
+          },
+          {
+            "place": "ningxia",
+            "start": "19:30",
+            "end": "21:00"
+          }
+        ]
+      }
+    }
+  }
+}

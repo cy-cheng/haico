@@ -1,186 +1,174 @@
-# User study: session tooling and setup
+# 準備頻道
 
-What this folder does: it prepares and runs the controlled parts of the study (Waymark = condition W, Discord + chatbot + shared note = condition B) so every
-participant sees the same material. Scenarios live in `../scenarios/` (`S-A-kyoto.json`, `S-B-taipei.json`). Design: `milestone4/EVALUATION_PLAN.md` section 3.
+這裡的工具負責「每個人看到的都一樣」的部分：貼朋友的聊天、讓假帳號投票、在編輯頻道放出事先寫好的修改。設定檔在 [../scenarios/](../scenarios/)，當天流程在 [../protocol.md](../protocol.md)。
 
-Steps that **only a human can do** are marked **[HUMAN]**. Everything else is a command.
+標【人工】的只能手動做，其他都是指令。
 
-| Tool | What | Takes |
+| 工具 | 做什麼 | 多久 |
 |---|---|---|
-| `post-chat.mjs` | Mia, Ben and Chloe post the 24 Task 1 messages (W: collection is switched on first) | about 1 min (24 x 1.5 s plus API) |
-| `vote.mjs` | W only: the personas vote on the place cards' places, through the API | 1 to 3 min (it waits for Waymark to read the chat) |
-| `task2-fixture.mjs` | Writes the canned planning answers for the Task 2 trip and prints the `scp` commands | instant |
-| `task2-setup.mjs` | W: adds the 7 places, makes and applies version 1 (fixed itinerary). B: Mia posts the shared plan | W 1 to 2 min, B 5 s |
-| `task2-trigger.mjs` | The start of Task 2: W Mia asks `@Waymark` and the pre-written proposal card appears; B Mia posts her request and the chatbot reply | W 30 to 60 s, B 5 s |
-| `dev/sim-bridge.mjs` | Rehearsal only: runs all of the above against the Discord simulator instead of real Discord | |
+| `post-chat.mjs` | Mia、Ben、Chloe 照順序貼那天的 14 則聊天（Waymark 的頻道會先打開收集） | 大約 30 秒 |
+| `vote.mjs` | 只用在 Waymark 的頻道：假帳號在地點卡片上投票 | 1 到 3 分鐘（要等 Waymark 讀完聊天） |
+| `edit-fixture.mjs` | 寫出 Waymark 編輯頻道用的事先寫好的回答，印出放上伺服器的指令 | 馬上 |
+| `edit-setup.mjs` | 編輯頻道。Waymark：加地點、做出第 1 版（大家同意的行程）並套用。Discord＋Claude：Mia 貼出大家同意的行程 | Waymark 1 到 2 分鐘，Discord＋Claude 5 秒 |
+| `edit-trigger.mjs` | 編輯頻道裡 Mia 提出兩個要求。Waymark：她 @Waymark，等事先寫好的修改卡片出來。Discord＋Claude：她再貼 Claude 的回覆 | Waymark 30 到 60 秒，Discord＋Claude 5 秒 |
+| `dev/sim-bridge.mjs` | 只在排練用：讓上面的工具對 Discord 模擬器跑，不碰真的 Discord | |
 
-All tools take `--scenario <file>` and `--env <persona env file>`; run any of them with `--help`. Plain Node (24 or newer), no install. They read the persona
-env file (format below) and call `milestone3/tools/discord-live/persona-cli.mjs` to post. Tokens and sessions are never printed.
+- 每個工具都要 `--scenario <設定檔>` 和 `--env <假帳號設定檔>`；加 `--help` 看用法。
+- `--way waymark` 或 `--way claude` 指定是哪一種方式的頻道。不寫的話，設定檔裡有 `WAYMARK_URL` 就當成 Waymark；`edit-trigger.mjs` 一定要寫。
+- 要 Node 24 以上，不用裝套件。貼訊息透過 `milestone3/tools/discord-live/persona-cli.mjs`。token 和登入資訊不會印出來。
 
-## 1. One-time setup
+## 1. 第一次設定（只做一次）
 
-1. **[HUMAN] Test guild.** One Discord server used only for the study. Turn on Developer Mode to copy IDs.
-2. **[HUMAN] The three persona bots.** One Discord application per persona (Mia, Ben, Chloe) at <https://discord.com/developers/applications>, exactly as in
-   `milestone3/tools/discord-live/README.md` ("One-time human setup", step 2): Bot tab, Reset Token (keep it for the env file), invite with
-   `https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot&permissions=68608`. The same three bots serve every channel and every session.
-   These tools only post, so the Message Content intent is not needed for them (it is only for the `channel` / `wait-for` / `act` commands of persona-cli).
-   Names must be exactly `Mia`, `Ben`, `Chloe` (the scenarios use `mia`, `ben`, `chloe`; case does not matter).
-3. **[HUMAN] The Alex test account.** A normal (not bot) Discord account the team owns, member of the guild, used by every participant. It creates the W trips
-   (so it is their organizer) and signs in to the web app. Keep it signed in only on the study laptop, in a clean browser profile.
-4. **[HUMAN] The Waymark bot.** Already in the guild (its own application and token on the server). Its user ID goes in the env files as `WAYMARK_BOT_ID`.
-5. **Server settings** (on the instance, in `/opt/waymark/.env`, then `docker compose up -d`):
+1. 【人工】測試用的 Discord 伺服器，只拿來做這個。打開開發者模式才能複製 ID。
+2. 【人工】三個假帳號 Mia、Ben、Chloe：各開一個 Discord 應用程式，照 `milestone3/tools/discord-live/README.md` 的「One-time human setup」第 2 步做：Bot 分頁按 Reset Token（存起來寫進設定檔），用 `https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot&permissions=68608` 邀進伺服器。名字要剛好是 Mia、Ben、Chloe。這些工具只貼訊息，不用開 Message Content intent。
+3. 【人工】Alex 測試帳號：一般的 Discord 帳號（不是機器人），每個受試者都用它。它負責建 Waymark 的行程、登入網頁。只在測試的筆電上登入，用乾淨的瀏覽器設定檔。
+4. 【人工】Waymark 機器人已經在伺服器裡；它的 user ID 寫進設定檔的 `WAYMARK_BOT_ID`。
+5. 伺服器上的兩個開關（主機的 `/opt/waymark/.env`，改完 `docker compose up -d`）：
+
    ```
-   WAYMARK_TEST_PERSONA_BOTS=<miaBotId>,<benBotId>,<chloeBotId>    # the persona bots' Discord user IDs; makes their messages count as member messages
-   WAYMARK_STUDY_FIXTURES=/data/study-fixtures                      # canned planning answers for the Task 2 trips; study use only
+   WAYMARK_TEST_PERSONA_BOTS=<Mia 的 bot ID>,<Ben 的 bot ID>,<Chloe 的 bot ID>   # 假帳號的訊息算成群組成員說的
+   WAYMARK_STUDY_FIXTURES=/data/study-fixtures                                   # 編輯頻道用的事先寫好的回答
    ```
-   The log must then say `WAYMARK_TEST_PERSONA_BOTS is on` and `WAYMARK_STUDY_FIXTURES is on (...)`. Create the fixtures directory owned by the container's `node`
-   user (uid 1000) so the server can write the `.used` records:
+
+   log 裡要看到 `WAYMARK_TEST_PERSONA_BOTS is on` 和 `WAYMARK_STUDY_FIXTURES is on (...)`。放回答的資料夾要讓容器裡的 node（uid 1000）寫得進去：
+
    ```
    ssh <user@server> 'sudo mkdir -p /opt/waymark/data/study-fixtures && sudo chown -R 1000:1000 /opt/waymark/data/study-fixtures'
    ```
-   (`/data` in the container is `/opt/waymark/data` on the host.) Unset both variables, and restart, when the study is over: with only test guild bots listed and
-   no fixture files, they do nothing, but a real deployment should not carry them.
-6. **Persona sessions need a place to run `seed-personas.ts`**: it needs Node 24 and a checkout of this repo (with `npm ci` in `milestone3`) on the machine that
-   holds `/opt/waymark/data/waymark.sqlite` (the instance), because it writes sessions into that database. It is safe while the server runs.
-   Then copy the sessions file it writes to the laptop that runs the tools (`scp`, mode 600; it holds live session tokens).
-7. **[HUMAN] claude.ai** for B: a team account signed in on the study laptop, opened in a **temporary chat**; a new temporary chat per task. Also a blank shared
-   note per participant (title `P#`).
-8. **Check the scenarios' place names once** (see "Place names" below), (`task1.votes` is already filled in for both scenarios; see "Votes").
 
-### Place names (important)
+   容器裡的 `/data` 就是主機的 `/opt/waymark/data`。全部做完要關掉，見第 6 節。
+6. 假帳號的登入要在主機上做：`seed-personas.ts` 要寫進 `/opt/waymark/data/waymark.sqlite`，所以主機上要有這個 repo（`milestone3` 裡跑過 `npm ci`）和 Node 24。伺服器開著也可以跑。寫出來的登入檔用 `scp` 傳到跑工具的筆電，權限 600（裡面是能用的登入資訊）。
+7. 【人工】claude.ai：我們的帳號登入在測試筆電上，Sonnet 5.5、開 high，用暫時對話。
+8. 第一次用某個模板前，先對真的伺服器跑一次第 3 節，確認地點都找對（見 [../scenarios/README.md](../scenarios/README.md)「地點名字」）。最好在試跑前做完。
 
-Waymark names a place the way Google's data does, which is not always the scenario's `googleName`. When the sim read the Kyoto chat, `花見小路` became
-`Hanamikoji-dori` (scenario: `Hanamikoji Street (花見小路通)`), `先斗町` became `先斗町通` or `先斗町`, and an extra place `Fushimi Inari Yotsuji` (message 8 named the viewpoint; reworded since) and an unresolved
-duplicate `八坂神社 (清水寺)` appeared. The tools and the fixture match a name case-insensitively, also without its bracketed part and by its bracketed local name
-(`Kiyomizu-dera (清水寺)` finds `Kiyomizu-dera` and `清水寺`), but they cannot guess a different spelling. For a place the server names differently, add to that
-place in `task1.places` either `"resolvedName": "Hanamikoji-dori"` (the exact name; used for the fixture and the checks) and/or `"aliases": ["先斗町通"]` (more names
-for matching only). `task2-setup.mjs` prints the exact `resolvedName` to add when it finds a mismatch, and fails loudly instead of guessing. Do this in a rehearsal
-(section 4), not on a session day. The Task 1 chat is posted as written, so for W Task 1 the place cards are whatever Waymark makes of it: check the 7 expected places
-appear and fix extra or unresolved cards in the app (the rater's checklist depends only on the final itinerary).
+## 2. 假帳號設定檔
 
-### Votes (`task1.votes`)
-
-`vote.mjs` reads machine-readable votes from each scenario, under `task1`:
-
-```json
-"votes": [
-  { "member": "mia", "place": "fushimi", "vote": "must_go" },
-  { "member": "ben", "place": "kinkaku", "vote": "must_go" },
-  { "member": "chloe", "place": "kinkaku", "vote": "skip" }
-]
-```
-`member` is `mia`, `ben` or `chloe`, `place` a key from `task1.places`, `vote` one of `must_go`, `want`, `skip` (`no_opinion` also works). Derive them from `task1.preferences`
-(for S-A: Mia must-go Fushimi, Nishiki, Pontocho and want Kiyomizu, Hanamikoji, Yasaka; Ben must-go Kinkaku-ji and want Kiyomizu, Pontocho; Chloe skip Kinkaku-ji and
-want Fushimi, Nishiki, Yasaka, Hanamikoji, Pontocho). Both scenario files carry these 15 votes (S-B with the matching Taipei places). Without `votes` the tool stops and says so.
-
-Votes cast through the API redraw the Discord place cards (server change of 2026-12-13 in `discord/wire.ts`), so W participants see the personas' votes on the cards as soon as `vote.mjs` finishes.
-
-## 2. The persona env file
-
-One per channel (a file with tokens: keep it outside the repo and never put it in the submission ZIP). Format as in `milestone3/tools/discord-live/README.md`:
+每個頻道一份。裡面有 token，放在 repo 外面，不要放進繳交的檔案。格式和 `milestone3/tools/discord-live/README.md` 一樣：
 
 ```
-DISCORD_CHANNEL_ID=<this channel's id>
-PERSONA_MIA_TOKEN=<Mia bot token>
-PERSONA_BEN_TOKEN=<Ben bot token>
-PERSONA_CHLOE_TOKEN=<Chloe bot token>
-# W channels only (the tools treat an env file without WAYMARK_URL as a B channel):
+DISCORD_CHANNEL_ID=<這個頻道的 ID>
+PERSONA_MIA_TOKEN=<Mia 的 bot token>
+PERSONA_BEN_TOKEN=<Ben 的 bot token>
+PERSONA_CHLOE_TOKEN=<Chloe 的 bot token>
+# 只有 Waymark 的頻道要下面四行（沒有 WAYMARK_URL 的設定檔，工具會當成 Discord＋Claude 的頻道）：
 WAYMARK_URL=https://waymark.csie.org
-WAYMARK_BOT_ID=<the Waymark bot's user id>
-PERSONAS_FILE=/absolute/path/to/this-channel/personas.json    # written by seed-personas.ts --out
+WAYMARK_BOT_ID=<Waymark 機器人的 user ID>
+PERSONAS_FILE=/絕對路徑/這個頻道/personas.json    # seed-personas.ts --out 寫出來的
 WAYMARK_TRIP_ID=<tripId>
 ```
 
-## 3. Per session (participant Pn, one scenario for W and the other for B)
+## 3. 每個人的四個頻道
 
-Prepare in advance where you can (channels, trips and fixtures can be made the day before; what a session changes is only its own channels). Four channels per participant, named
-`pNN-w-task1`, `pNN-w-task2`, `pNN-b-task1`, `pNN-b-task2`. Which scenario goes with W and which with B follows the participant's sequence in the plan (2 x 2 Latin square).
+照 [../schedule.md](../schedule.md) 看他的排法和模板：哪一天用 Waymark、哪一天用 Discord＋Claude。設定檔用他的模板那一天，例如台北、Waymark 排第一天，就是 `taipei-day1.json`。
 
-### 3a. W channels (Task 1 and Task 2, each its own channel and trip)
+頻道名稱用編號開頭，例如 `03-waymark-day1`、`03-waymark-edit`、`03-claude-day2`、`03-claude-edit`。前一天就可以全部準備好。
 
-1. **[HUMAN] Create the channel** in the test guild. Members: the Alex account, the three persona bots, the Waymark bot. About 1 min.
-2. **[HUMAN] Create the trip** in the app, signed in as the Alex account (sign in with Discord, Create trip, pick the channel by its ID): name, first and last date and time zone from the
-   scenario's `trip` block (e.g. `Kyoto Spring Trip`, 2027-03-12 to 2027-03-14, `Asia/Tokyo`). Linking posts Waymark's welcome card. About 2 min.
-3. **Persona sessions** (on the instance, in the repo checkout; `<id>` and the sessions path are per channel):
+### Waymark 的兩個頻道
+
+排那天的頻道和編輯頻道各有自己的頻道和行程，兩個都做 1 到 3：
+
+1. 【人工】開頻道。成員：Alex、三個假帳號、Waymark 機器人。
+2. 【人工】建行程：用 Alex 登入網頁（用 Discord 登入，Create trip，用 ID 選頻道）。名稱、日期、時區照設定檔的 `trip`，例如「台北初訪」、2027-05-15 到 2027-05-15、`Asia/Taipei`。只建那一天。連好之後 Waymark 會貼歡迎卡片。
+3. 假帳號登入（在主機上，repo 裡；每個頻道各做一次）：
+
    ```
    cd milestone3
-   node --import tsx tools/discord-live/seed-personas.ts --db /opt/waymark/data/waymark.sqlite --list-trips        # find the trip id
+   node --import tsx tools/discord-live/seed-personas.ts --db /opt/waymark/data/waymark.sqlite --list-trips        # 找 tripId
    node --import tsx tools/discord-live/seed-personas.ts --db /opt/waymark/data/waymark.sqlite --trip <tripId> \
-     --persona <miaBotId>:Mia --persona <benBotId>:Ben --persona <chloeBotId>:Chloe --out ~/study/<channel>/personas.json
+     --persona <Mia 的 bot ID>:Mia --persona <Ben 的 bot ID>:Ben --persona <Chloe 的 bot ID>:Chloe --out ~/study/<頻道名稱>/personas.json
    ```
-   Then `scp` that file next to the channel's env file on the tools laptop. Write the env file (section 2). About 2 min.
-4. **Task 1 channel:**
-   ```
-   node post-chat.mjs --scenario ../scenarios/S-A-kyoto.json --env <env> --pace-ms 1500     # collection on, then the 24 messages
-   node vote.mjs      --scenario ../scenarios/S-A-kyoto.json --env <env>                    # waits for the place cards, then the votes
-   ```
-   Look at the channel and the app once: the 7 places, the votes, no stray unresolved card. About 3 to 5 min in total.
-5. **Task 2 channel** (a separate channel and trip, steps 1 to 3 again):
-   ```
-   node task2-fixture.mjs --scenario ../scenarios/S-A-kyoto.json --out /tmp/study/<tripId>.json --trip <tripId> --host <user@server>
-   #   run the scp / chown / "rm .used" commands it prints, in that order
-   node task2-setup.mjs   --scenario ../scenarios/S-A-kyoto.json --env <task2 env>
-   ```
-   `task2-setup.mjs` adds the places, asks for the first plan (fixture answer 1), checks that it is exactly `task2.baseItinerary`, applies it (version 1), and refuses to apply
-   anything else. If it says the fixture is missing or a name could not be resolved, fix that and run it again: nothing was applied (see Failure handling). About 2 to 4 min.
-6. **When Task 2 starts** (the participant is in the Task 2 channel; `protocol.md` step 6 expects the AI version to be there already, so run this during prep or at the switch):
-   ```
-   node task2-trigger.mjs --scenario ../scenarios/S-A-kyoto.json --env <task2 env> --condition W
-   ```
-   It posts Mia's request with `@Waymark`, waits for the proposal (30 to 60 s) and checks it is the pre-written result. Start the clock when it prints "The proposal is there". On the server,
-   `cat /opt/waymark/data/study-fixtures/<tripId>.used` must then have 2 lines.
 
-### 3b. B channels (no Waymark)
+   把那個檔案 `scp` 到筆電，放在這個頻道的設定檔旁邊，寫好設定檔（第 2 節）。
 
-1. **[HUMAN] Create the two channels.** The Waymark bot must not see them: deny View Channel for the Waymark bot (role or member) on the channels or on a category that holds them. No trip is ever created for them.
-2. Env file: `DISCORD_CHANNEL_ID` and the three `PERSONA_*_TOKEN` lines only.
-3. ```
-   node post-chat.mjs   --scenario ../scenarios/S-B-taipei.json --env <b task1 env>      # the 24 messages (about 1 min)
-   node task2-setup.mjs --scenario ../scenarios/S-B-taipei.json --env <b task2 env>      # Mia posts the shared plan; the same text goes in the shared note
-   node task2-trigger.mjs --scenario ../scenarios/S-B-taipei.json --env <b task2 env> --condition B   # Mia's request, then the chatbot reply
+排那天的頻道（在 `milestone4/user-study/tools` 裡跑）：
+
+```
+node post-chat.mjs --scenario ../scenarios/taipei-day1.json --env <設定檔>     # 打開收集，再貼 14 則聊天
+node vote.mjs      --scenario ../scenarios/taipei-day1.json --env <設定檔>     # 等地點卡片出來，再投票
+```
+
+看一眼頻道和網頁：聊天裡的 6 個地點都有卡片、投票都在、沒有多出來或沒找到的卡片（多的在網頁上刪掉）。他自己的要求那個地點這時候還沒有，第 4.1 步才由他加。
+
+編輯頻道：
+
+```
+node edit-fixture.mjs --scenario ../scenarios/taipei-day1.json --out /tmp/study/<tripId>.json --trip <tripId> --host <user@server>
+#   照它印出來的 scp、chown、rm .used 指令依序做
+node edit-setup.mjs   --scenario ../scenarios/taipei-day1.json --env <編輯頻道的設定檔>
+node edit-trigger.mjs --scenario ../scenarios/taipei-day1.json --env <編輯頻道的設定檔> --way waymark
+```
+
+- `edit-setup.mjs` 加入地點、請 Waymark 排第一版（事先寫好的第 1 個回答），確認跟大家同意的行程一模一樣才套用，不一樣就停下來、不套用。
+- `edit-trigger.mjs` 讓 Mia @Waymark 提出兩個要求，等修改卡片出來，確認是事先寫好的那份（只改了晚餐）。之後主機上 `cat /opt/waymark/data/study-fixtures/<tripId>.used` 應該有 2 行。
+- 第 4.4 步開始時修改卡片就要在頻道裡，所以準備時就跑完。卡片不要按。
+- 事先寫好的回答用完之後，再請 Waymark 改就是真的模型在回答，所以受試者在第 4.4 步自己再問 Waymark 是可以的。
+
+### Discord＋Claude 的兩個頻道
+
+1. 【人工】開兩個頻道，Waymark 機器人不能看到：在頻道（或放它們的分類）把 Waymark 機器人的「檢視頻道」權限關掉。不用建行程。
+2. 設定檔只要 `DISCORD_CHANNEL_ID` 和三個 `PERSONA_*_TOKEN`。
+3. 跑：
+
    ```
-4. **[HUMAN]** Paste the printed shared plan into a fresh shared note for the participant.
+   node post-chat.mjs    --scenario ../scenarios/taipei-day2.json --env <排那天的設定檔>
+   node edit-setup.mjs   --scenario ../scenarios/taipei-day2.json --env <編輯頻道的設定檔>                # Mia 貼大家同意的行程，也會印出來
+   node edit-trigger.mjs --scenario ../scenarios/taipei-day2.json --env <編輯頻道的設定檔> --way claude   # Mia 的要求，再貼 Claude 的回覆
+   ```
 
-The chatbot-reply message starts with a Traditional Chinese sentence ("I asked the chatbot, here is what it gave:"); change it with `--intro`.
+4. 【人工】開兩份共用筆記，標題寫編號：一份空白（第 4.1 到 4.3 步用），一份貼上 `edit-setup.mjs` 印出來的行程（第 4.4 步用）。
 
-### Failure handling
+Claude 回覆前面的那句是「我問了 Claude，它給我這個：」，要換的話用 `--intro`。
 
-- `task2-setup.mjs` says the plan job failed or the proposal is not the fixed itinerary: do not start the session on this trip. Reject any pending proposal in the app, fix the cause (fixture file missing or misnamed; a place name needing
-  `resolvedName`), recreate the file with `task2-fixture.mjs`, copy it, `rm` the `.used` file, and run again. If the first plan already ran on the real model, make a new trip: a used answer is not replayed.
-- `task2-trigger.mjs` says no proposal appeared: the real interpreter did not start a plan (it may have asked a question or answered in words). Post the request again as Mia (`persona-cli.sh say mia "@Waymark ..."`) or press
-  Ask AI as a persona. If a plan job already ran, answer 2 is used up: compare `<tripId>.used` and re-copy the fixture with a third copy of the patch appended if needed (the file is a list; answers are used in order).
-- Server log lines to know: `Study fixture: trip <id> used canned answer N of M.` and `Study fixture FAILED for trip <id>: ...` (the job fails; the real model is never used instead).
+### 練習頻道（大家共用，做一次）
 
-## 4. Rehearsal without Discord (use before any real channel)
+【人工】兩個頻道，一個有 Waymark（建一個行程，日期隨便），一個沒有。內容是台南半天：一家午餐、一家茶店，三則聊天。用 persona-cli 貼，例如：
 
-The simulator (`milestone3/tools/discord-sim`) fakes only Discord; the interpreter, planner, Google Places and Routes are real (small cost; needs `milestone3/.env`). One terminal each:
+```
+cd milestone3/tools/discord-live
+PERSONA_ENV=<練習頻道的設定檔> ./persona-cli.sh say mia "下午去台南，午餐想吃阿村牛肉湯"
+PERSONA_ENV=<練習頻道的設定檔> ./persona-cli.sh say ben "吃完想去喝雙全紅茶"
+PERSONA_ENV=<練習頻道的設定檔> ./persona-cli.sh say chloe "好，五點前要回到車站"
+```
+
+被受試者改亂了就重新開一個。
+
+## 4. 出問題時
+
+- `edit-setup.mjs` 說排行程失敗，或排出來的不是大家同意的行程：這個行程先不要用。到網頁上把待處理的修改拒絕，找出原因（伺服器上沒有回答檔或檔名不對；地點名字要加 `resolvedName`），用 `edit-fixture.mjs` 重寫、重新複製、刪掉 `.used`，再跑一次。如果第一版已經是真的模型排的，就開一個新的行程，用過的回答不會再用一次。
+- `edit-trigger.mjs` 說沒有修改卡片出來：Waymark 可能反問問題，或直接用文字回答，沒有排行程。用 Mia 再說一次（`PERSONA_ENV=<設定檔> ./persona-cli.sh say mia "@Waymark ..."`）。如果已經排過一次，第 2 個回答就用掉了：看 `<tripId>.used`，必要時在回答檔最後再加一份同樣的修改，重新複製。
+- 伺服器 log：`Study fixture: trip <id> used canned answer N of M.` 是用掉了第幾個回答；`Study fixture FAILED for trip <id>: ...` 是回答套不上去，那次排行程會失敗，不會改用真的模型。
+
+## 5. 排練（不用真的 Discord）
+
+模擬器（`milestone3/tools/discord-sim`）只假裝 Discord；讀訊息、排行程、Google 地點和交通都是真的（會花一點錢，要有 `milestone3/.env`）。每個指令開一個終端機：
 
 ```
 cd milestone3
 mkdir -p /tmp/study-sim/fixtures
 WAYMARK_STUDY_FIXTURES=/tmp/study-sim/fixtures node --env-file=.env --import tsx tools/discord-sim/sim.ts --port 4100 --api-port 4200 \
-  --out /tmp/study-sim --cast mia:Mia,alex:Alex,ben:Ben,chloe:Chloe --trip-name "Kyoto Spring Trip" --timezone Asia/Tokyo \
-  --first-date 2027-03-12 --last-date 2027-03-14 --channel-name kyoto-task2 --cities Kyoto
+  --out /tmp/study-sim --cast mia:Mia,alex:Alex,ben:Ben,chloe:Chloe --trip-name "台北初訪" --timezone Asia/Taipei \
+  --first-date 2027-05-15 --last-date 2027-05-15 --channel-name taipei-edit --cities Taipei
 cd ../milestone4/user-study/tools
-node dev/sim-bridge.mjs --sim http://127.0.0.1:4100 --out /tmp/study-sim/bridge          # writes /tmp/study-sim/bridge/env.personas and personas.json
-node task2-fixture.mjs --scenario ../scenarios/S-A-kyoto.json --out /tmp/study-sim/fixtures/<tripId>.json --trip <tripId>    # tripId: printed by the sim
-node task2-setup.mjs   --scenario ../scenarios/S-A-kyoto.json --env /tmp/study-sim/bridge/env.personas
-node task2-trigger.mjs --scenario ../scenarios/S-A-kyoto.json --env /tmp/study-sim/bridge/env.personas --condition W
-cd ../../../milestone3/tools/discord-sim && ./sim-cli.sh channel      # the #20 card with Apply / Keep original
+node dev/sim-bridge.mjs --sim http://127.0.0.1:4100 --out /tmp/study-sim/bridge          # 寫出 /tmp/study-sim/bridge/env.personas 和 personas.json
+node edit-fixture.mjs --scenario ../scenarios/taipei-day1.json --out /tmp/study-sim/fixtures/<tripId>.json --trip <tripId>    # tripId 模擬器會印出來
+node edit-setup.mjs   --scenario ../scenarios/taipei-day1.json --env /tmp/study-sim/bridge/env.personas
+node edit-trigger.mjs --scenario ../scenarios/taipei-day1.json --env /tmp/study-sim/bridge/env.personas --way waymark
+cd ../../../milestone3/tools/discord-sim && ./sim-cli.sh channel      # 看修改卡片（Apply / Keep original）
 ```
-Use a second simulator (ports 4101/4201, bridge `--port 4301`) for the Task 1 channel (`post-chat.mjs`, `vote.mjs`). The sim never connects to Discord.
 
-## 5. After a session (reset)
+排那天的頻道（`post-chat.mjs`、`vote.mjs`）用第二個模擬器（port 4101、4201，bridge 用 `--port 4301`）。
 
-1. Keep the evidence you need (recording, the final itinerary, for W the trip's request counts from the database), then:
-2. **[HUMAN] W channels:** archive the trip in the app (or leave it) and delete or hide the two channels. A trip cannot be reset; the next participant gets new channels and trips (section 3a). Their fixture files stay on the server (small); remove the
-   `<tripId>.json` and `<tripId>.used` of finished trips if you like.
-3. **[HUMAN] B channels:** delete or hide the two channels; delete the shared note; close the claude.ai temporary chats (they vanish by themselves).
-4. Sign Alex out of the web app and Discord on the study laptop; clear the browser profile.
-5. Persona sessions slide 7 days (30 at most): sessions of reused channels need `seed-personas.ts` again if a session sits idle longer.
-6. After the whole study: remove `WAYMARK_STUDY_FIXTURES` and `WAYMARK_TEST_PERSONA_BOTS` from `/opt/waymark/.env`, `docker compose up -d`, delete `/opt/waymark/data/study-fixtures`, delete the persona env files and sessions files.
+## 6. 做完之後
 
-## Open decisions for the team
+每個人做完：
 
-- **`resolvedName` / `aliases`** in the scenario files (above): fill them in during a rehearsal against the live server. `task1.votes` is filled in for both scenarios.
-- **Where Task 2's request lands in time.** `protocol.md` step 6 says the proposal is already pending when the participant switches; `task2-trigger.mjs` can be run during prep to match that, or live at the switch (then start the clock at "The proposal is there").
+1. 先存下要的東西（錄影、最後的行程、摘要）。
+2. 【人工】Waymark 的兩個頻道：行程在網頁上封存（或留著），頻道刪掉或隱藏。行程不能重設，下一個人用新的頻道和行程。伺服器上這兩個行程的 `<tripId>.json`、`<tripId>.used` 可以刪。
+3. 【人工】Discord＋Claude 的兩個頻道刪掉或隱藏；共用筆記存成文字後刪掉；Claude 的暫時對話關掉。
+4. 筆電上的 Discord 和網頁登出 Alex，清掉瀏覽器設定檔。
+5. 假帳號的登入 7 天沒用會過期（最多 30 天），重複用的頻道隔太久要再跑一次 `seed-personas.ts`。
+
+全部做完：
+
+- 主機 `/opt/waymark/.env` 拿掉 `WAYMARK_STUDY_FIXTURES` 和 `WAYMARK_TEST_PERSONA_BOTS`，`docker compose up -d`。
+- 刪掉 `/opt/waymark/data/study-fixtures`、所有假帳號設定檔和登入檔。

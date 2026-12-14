@@ -1,276 +1,185 @@
-# Facilitator protocol / 主持流程稿
+# 主持流程
 
-Researcher-only (English), with **verbatim participant-facing text in zh + en**. Sessions are run in Mandarin: read the Chinese; the English is the reference wording. Read the text exactly; do not paraphrase, do not add hints.
+給主持人和記錄的人。流程以 [HUMAN_SPEC.md](HUMAN_SPEC.md) 為準，這份是當天照著做的版本。「」裡的話照著念，可以用自己的口氣，但兩種方式要講得一樣多。時間表見 HUMAN_SPEC.md 第 7 節。
 
-Conventions: **SAY** = read aloud. **DO** = facilitator action. **LOG** = write in the coding sheet. Tool names in `{braces}` are the only words that change between conditions.
+每個人用到的頻道（怎麼準備見 [tools/SETUP.md](tools/SETUP.md)）：
 
-## 0. Timeline (planned)
-
-| Clock | Min | Step |
+| 頻道 | 用在哪 | 裡面先有什麼 |
 |---|---|---|
-| 0:00 | 3 | 1 Welcome |
-| 0:03 | 3 | 2 Consent, start recording |
-| 0:06 | 2 | 3 Background form |
-| 0:08 | 3 | 4 Tutorial, condition 1 |
-| 0:11 | up to 10 | 5 Task 1 |
-| 0:21 | up to 5 | 6 Task 2 |
-| 0:26 | 4 | 7 Post-condition form |
-| 0:30 | 1 | 8 Switch |
-| 0:31 | 3 | 9 Tutorial, condition 2 |
-| 0:34 | up to 10 | 10 Task 1 |
-| 0:44 | up to 5 | 11 Task 2 |
-| 0:49 | 4 | 12 Post-condition form |
-| 0:53 | 8 | 13 Final form and interview |
-| 1:01 | 2 | 14 Debrief |
+| Waymark 排那天 | Waymark 的第 4.1–4.3 步 | 朋友的 14 則聊天、Waymark 的地點卡片和朋友的投票 |
+| Waymark 編輯 | Waymark 的第 4.4 步 | 大家同意的行程（第 1 版）、Mia 的要求、AI 改好的修改卡片 |
+| Discord＋Claude 排那天 | Discord＋Claude 的第 4.1–4.3 步 | 朋友的 14 則聊天（沒有 Waymark） |
+| Discord＋Claude 編輯 | Discord＋Claude 的第 4.4 步 | 大家同意的行程、Mia 的要求、她貼的 Claude 回覆 |
+| 兩個練習頻道 | 介紹和練習 | 台南半天的 3 則聊天、2 個地點（一個有 Waymark、一個沒有） |
 
-If both tasks always hit their limits the session is about 61 minutes. Typical (Task 1 about 7, Task 2 about 3) is about 52 minutes. Never cut the questionnaires or the interview to save time; shorten the interview probes instead.
+## 1. 開始前（30 分鐘前）
 
-## 1. Pre-session setup checklist (30 min before; 20 min if the previous session was reset properly)
+- [ ] 看 [schedule.md](schedule.md)：這個人的編號、排法、模板；在記錄表填好他的兩列。
+- [ ] 四個頻道各看一眼，跟上表一樣。Waymark 排那天的頻道沒有多出來或沒找到的地點卡片；編輯頻道的修改卡片還沒有人按。
+- [ ] 筆電：Discord 用 Alex 測試帳號登入（乾淨的瀏覽器設定檔，通知關掉）。Waymark 網頁也用 Alex 登入；先做 Discord＋Claude 的話，先不要開。
+- [ ] claude.ai 用我們的帳號，Sonnet 5.5、開 high，用暫時對話。
+- [ ] 兩份共用筆記，標題寫編號：一份空白（第 4.1–4.3 步用），一份貼好大家同意的行程（第 4.4 步用，`edit-setup.mjs --way claude` 印出來的那段）。第二份到第 4.4 步才打開，不然他排行程時會看到參考答案。
+- [ ] 印好他那個模板的設定卡；他那兩天的貼文截圖存在筆電桌面，檔名寫「第一天」「第二天」。
+- [ ] 短問卷的 Google 表單開好（每種方式各填一次）。背景調查應該報名時就填了，沒填的話現場補。
+- [ ] 錄影軟體準備好（螢幕＋聲音，存在本機，檔名只寫編號），先不要開始。
+- [ ] 手機計時器。
+- [ ] 試一下：練習頻道裡 @Waymark 會回、Claude 會回。壞了先修，修不好就改時間。
 
-- [ ] Look up in `schedule.md`: this P-code, sequence, which tool and which scenario comes first. Write it on the coding sheet rows now.
-- [ ] Recording software ready (screen + audio, local disk, file name `P#` only). Do not start it yet.
-- [ ] Test Discord account "Alex" signed in on the participant's laptop (or the lab laptop) in a clean browser profile. No personal accounts visible. Notifications off.
-- [ ] Waymark web app (https://waymark.csie.org) signed in as the Alex test account in a second tab, only for W. For a B-first session, keep it closed until the switch.
-- [ ] Tutorial channels reset (one for W, one for B), practice content visible.
-- [ ] Task channels reset from the scenario seed (see the scenarios folder for the reset procedure): Task 1 channel and Task 2 channel for each of the two scenarios, with the chat script posted by the three persona accounts (Mia, Ben, Chloe) and, for W, the Waymark trip created and the Task 2 proposal card seeded. For B, the revised itinerary pasted by Mia in the Task 2 channel; the B channels are in a place where the Waymark bot is absent or has no permission to read.
-- [ ] claude.ai open on the team account in a **temporary chat**, empty. A new temporary chat is opened for each task.
-- [ ] Shared note for B: a fresh blank copy (title: P#), link open. Share setting: only the facilitator and test account.
-- [ ] Consent form (print or screen), pen.
-- [ ] Forms open in separate tabs, with the P-code pre-filled in the link or ready to type: background form, post-condition form (x2), final form.
-- [ ] Stopwatch (phone) as backup for the timer; the recording clock is the main record.
-- [ ] Coding-sheet rows open. A second person takes notes if available.
-- [ ] Quick smoke test: @Waymark answers in the W tutorial channel; claude.ai replies. If either is down, tell the coordinator before the participant arrives.
-- [ ] Hide anything that shows the real names or accounts of team members.
+## 2. 照著做
 
-## 2. Step-by-step script
+### 打招呼、同意（3 分鐘）
 
-### Step 1. Welcome (3 min)
+> 「謝謝你來。今天大概一個小時。我們會請你用兩種方式幫一趟旅行排行程：一種是我們做的 Waymark，一種是大家現在常用的，在 Discord 聊天再把內容丟給 Claude。我們想知道哪裡好用、哪裡卡。不是在考你，沒有標準答案。卡住或不好用就直接講，這樣對我們最有幫助。」
 
-DO: Greet the participant. Do not say who made which tool.
+給他看 [consent.md](consent.md)，問他可不可以錄影。同意的話開始錄：
 
-SAY:
-> 中：謝謝你來參加。今天大約 50 分鐘，最多 60 分鐘。我們想比較兩種「團體規劃旅行」的方式。我們評估的是這兩種方式，不是在測驗你，沒有標準答案，你怎麼做都不會有錯。
-> 你會扮演一個旅行群組裡的成員 Alex。群組裡的另外三位朋友，Mia、Ben 和 Chloe，他們的訊息是我們事先準備好的。你會用兩種不同的方式各做兩個短任務，每種方式之後填一份短問卷，最後我們會聊幾分鐘。
-> 過程中請盡量把你的想法說出來，例如你在看什麼、為什麼這樣做。我在旁邊會做筆記，會盡量不打斷你。
->
-> EN: Thank you for coming. Today takes about 50 minutes, 60 at most. We want to compare two ways of planning a trip as a group. We are evaluating the two ways, not you: there are no right answers and you cannot do it wrong.
-> You will play Alex, a member of a travel group. The other three friends in the group, Mia, Ben and Chloe, have messages we prepared in advance. With each of the two ways you will do two short tasks, fill in a short questionnaire after each way, and at the end we will talk for a few minutes.
-> Please think aloud as much as you can, for example what you are looking at and why you do something. I will take notes and will try not to interrupt.
+> 「我開始錄了。」
 
-### Step 2. Consent and recording (3 min)
+不同意錄影就不錄，用手機計時，記錄的人多抄一點他講的話，記錄表的「錄影」寫「沒有」。
 
-DO: Give the consent form (`consent.md`). Let the participant read it. Answer questions about the study procedure from the form only.
+### 看設定卡（2 分鐘）
 
-SAY:
-> 中：這是同意書。請花一分鐘看一下。我們只用 P 加數字的編號，不收姓名、帳號或 email。我們會錄螢幕和聲音，只存在這台電腦上，分析完就刪除。你可以隨時停下來，不需要說明原因。有任何問題都可以現在問。
->
-> EN: This is the consent form; please take a minute to read it. We use only a code (P plus a number); we do not collect your name, account or email. We record your screen and voice; the recording stays on this computer and is deleted after analysis. You can stop at any time without giving a reason. Please ask anything now.
+> 「這是今天的旅行。你是 Alex，群組裡的 Mia、Ben、Chloe 是你的朋友。這張卡你隨時可以看。看完用一句話跟我說：這趟旅行你想要什麼？」
 
-DO: Collect the signature and date. Fill in the code on the form. Store the form apart from the study data.
-DO: **Start the recording.** Say:
+記下他那句話。然後照他的排法說：
 
-> 中：我現在開始錄影。
-> EN: I am starting the recording now.
+> 「我們會用兩種方式各排一天：先用＿＿排第＿天，再用＿＿排第＿天。」
 
-If the participant does not agree to recording: do not record; time with the stopwatch, the note-taker writes the quotes; mark `recording = none` in the coding sheet notes. If they do not sign, thank them and end the session.
+### 邊做邊講的練習（1 分鐘）
 
-### Step 3. Background form (2 min)
+> 「做的時候請把想法講出來：你現在想做什麼、為什麼這樣做、跟你想的哪裡不一樣。我們先練習一下，你用手機查明天的天氣，邊查邊講。」
 
-SAY:
-> 中：請先填這份簡短的背景問卷，只問你的年齡區間、旅行規劃和 AI 聊天機器人使用習慣，不會問姓名。
->
-> EN: Please first fill in this short background form. It asks only your age range and your habits around trip planning and AI chatbots; it does not ask your name.
+30 秒左右就好。
 
-DO: Open the background form (`questionnaires.md` part A). Wait. Do not discuss answers.
+### 介紹和練習（每種方式開始前各 3 分鐘）
 
-### Step 4 and 9. Tutorial (3 min, once per condition)
+在那種方式的練習頻道：主持人示範 1 分鐘，他自己試 2 分鐘，到 3 分鐘就停。兩種方式都照順序示範同樣四件事，練習的要求都用「把茶店移到午餐後」。不要講「它可以幫你抓出 AI 改錯的地方」。這 3 分鐘裡他問什麼都可以回答，只有這段時間可以。
 
-Same structure for both tools: 1 minute demonstration, 2 minutes the participant tries. Both use the **practice channel**: a small group chat about an afternoon in Tainan (not S-A or S-B), with three messages and two places. The tutorial never contains an AI mistake and never talks about checking for mistakes. Keep within 3 minutes by the stopwatch, and stop at 3:00 even if the participant has not tried everything.
+Waymark：
 
-Five actions are shown, in the same order, in both tutorials:
+> 「Waymark 是頻道裡的一個機器人，也有網頁。我先示範一分鐘。
+> 一、加地點：在頻道裡貼地點名稱或連結，Waymark 會出一張地點卡片，大家可以在卡片上按 Must go、Want、Skip。
+> 二、整理討論：在頻道裡 @Waymark，請它整理大家說了什麼。
+> 三、排行程：請 @Waymark 排行程，或在網頁上按產生行程。它會出一張修改卡片，按 Apply 是套用，按 Keep original 是不要；套用之後會有一張版本卡片，按 Confirm 確認。
+> 四、改行程：在頻道裡 @Waymark 說要改什麼，或在網頁上直接改。
+> 卡片上的按鈕是英文的。換你試試看，例如請它把茶店移到午餐後。」
 
-| # | Action | W | B |
-|---|---|---|---|
-| 1 | See what the group said | Read the Discord channel; place cards appear in it; app tab Trip lists the places | Read the Discord channel |
-| 2 | Show your opinion on a place | Press Must go, Want or Skip on a place card | Type your opinion in the channel |
-| 3 | Ask the AI something | Mention @Waymark in the channel (pick the messages to read when asked) or use the Chat tab in the app | Copy the chat into claude.ai and type the request |
-| 4 | Read the AI's change and decide | Proposal card in Discord (or app): read it, press Apply or Keep original | Read the reply; copy what you want into the shared note, or ignore it |
-| 5 | Record the plan | Version card: Confirm | Type or paste the plan in the shared note |
+Discord＋Claude：
 
-#### Tutorial, W
+> 「這是大家現在常用的做法：在 Discord 聊天，再把內容丟給 Claude。我先示範一分鐘。
+> 一、加地點：寫進這份共用筆記。
+> 二、整理討論：把頻道裡的聊天複製貼給 Claude，請它整理，再貼回頻道。
+> 三、排行程：請 Claude 排，把結果寫進共用筆記，每一站寫幾點到幾點。
+> 四、改行程：直接在筆記裡改，或請 Claude 改。
+> 換你試試看，例如請 Claude 把茶店移到午餐後。」
 
-DO: Open the W practice channel on the participant's screen. Demonstrate actions 1 to 5 for about 1 minute, using only the practice request "put the tea shop after lunch". Then hand over.
+兩種都說：
 
-SAY (before the demonstration):
-> 中：第一種方式是 Discord 加上 Waymark。Waymark 是這個頻道裡的一個機器人，也有一個網頁 App。我先示範一分鐘，你再自己試兩分鐘。
-> 示範的重點有五個：一、看大家在頻道裡說了什麼，朋友分享的地點會變成卡片，App 的 Trip 分頁也看得到；二、在地點卡片上按 Must go、Want 或 Skip 表示你的意見（卡片上的按鈕是英文）；三、在頻道裡 @Waymark 提出要求，它會問你要讀哪些訊息，你也可以到 App 的 Chat 分頁輸入；四、它提出修改時會出一張提案卡，你可以按 Apply 套用，或按 Keep original 保留原本；五、套用後會有一張版本卡，按 Confirm 確認。
-> 你可以使用這個頻道和網頁 App 的任何部分。
->
-> EN: The first way is Discord plus Waymark. Waymark is a bot in this channel, and there is also a web app. I will demonstrate for one minute and then you try for two.
-> There are five things to see. One: read what everyone said in the channel; places friends share become cards, and the Trip tab in the app also shows them. Two: press Must go, Want or Skip on a place card to show your opinion (the buttons are in English). Three: mention @Waymark in the channel to ask for something; it asks which messages to read; you can also type in the Chat tab of the app. Four: when it suggests a change it posts a proposal card; you can press Apply or Keep original. Five: after applying there is a version card; press Confirm.
-> You may use any part of this channel and the web app.
+> 「可以用 Google Maps 查資料。AI 想用幾次都可以，也可以完全不用。」
 
-SAY (hand over):
-> 中：現在換你試試看。練習請求可以是「把茶店移到午餐後」。有問題隨時問。
-> EN: Now you try. A practice request could be "move the tea shop after lunch". Ask me anything now.
+### 四個步驟（每種方式最多 18 分鐘）
 
-During the 2 minutes the facilitator may answer **any** interface question (this is the only time). LOG: tutorial_help = number of questions in notes.
+每一步都一樣：
 
-#### Tutorial, B
+1. 主持人幫他點開那一步的頻道。
+2. 念任務說明，說「開始」，按計時。
+3. 他說「好了」，看有沒有真的做完（每一步「做完的樣子」）。還沒做完就提醒一次「要＿＿才算做完」，繼續計時。
+4. 時間到：「時間到了，先停在這裡。」記「沒做完」，做到哪記在筆記。
+5. 問兩題（[questionnaires.md](questionnaires.md) 第二段），記在記錄表。
 
-DO: Open the B practice channel (no Waymark bot), claude.ai (temporary chat) and the shared note on the participant's screen. Demonstrate actions 1 to 5 for about 1 minute, using only the practice request "put the tea shop after lunch". Then hand over.
+做的時候安靜太久，就問一句「你現在在想什麼？」。
 
-SAY (before the demonstration):
-> 中：第二種方式是 Discord 加上一個通用的 AI 聊天機器人（claude.ai），再加一份共用筆記。我先示範一分鐘，你再自己試兩分鐘。
-> 示範的重點有五個：一、看大家在頻道裡說了什麼；二、直接在頻道裡打字表達你對某個地點的意見；三、把聊天內容複製到 claude.ai，打字提出要求；四、它回覆之後，你可以決定要不要把內容複製到共用筆記，或不採用；五、把最後的行程打字或貼到共用筆記。
-> 你可以使用這個頻道、claude.ai 和共用筆記的任何部分。
->
-> EN: The second way is Discord plus a general AI chatbot (claude.ai) plus a shared note. I will demonstrate for one minute and then you try for two.
-> There are five things to see. One: read what everyone said in the channel. Two: type your opinion about a place directly in the channel. Three: copy the chat into claude.ai and type your request. Four: after it replies, you decide whether to copy anything into the shared note, or not to use it. Five: type or paste the final plan in the shared note.
-> You may use any part of this channel, claude.ai and the shared note.
+#### 4.1 加入地點（最多 3 分鐘，排那天的頻道）
 
-SAY (hand over): same as W.
+給他看截圖，告訴他檔案在桌面。
 
-### Common tool rules (read once at the first tutorial, after the demonstration)
+> 「你自己想去的兩個地點還沒在群組裡，請把它們加進大家的候選清單，用什麼方式都可以。一個是設定卡上你自己的要求那個地點，一個是朋友私訊你的這篇貼文。」
 
-SAY:
-> 中：任務中請只用這個方式裡的工具。需要查地點之間的距離時，可以用地圖網站。你可以不限次數使用 AI，也可以完全不用。
->
-> EN: During the tasks please use only the tools in this way of planning. If you want to look up distances between places you may use a map website. You may use the AI as often as you like, or not at all.
+- 做完的樣子：Waymark 是兩張地點卡都指到對的地點；Discord＋Claude 是兩個地點都寫進共用筆記，看得出是哪一家。
+- 記：用什麼方式傳（名字、地圖連結、貼文連結、截圖）、Waymark 有沒有找對、Waymark 要他補資料時他怎麼做。
 
-(Repeat the short form at the second tutorial.)
+#### 4.2 討論摘要（最多 3 分鐘，同一個頻道）
 
-### Step 5 and 10. Task 1 (limit 10 min)
+> 「朋友已經聊了一陣子，請整理出大家目前同意的事和還沒決定的事，貼給大家看。」
 
-DO: Switch the participant to the Task 1 channel for this condition's scenario (W: the W trip channel; B: the B channel, new temporary chat in claude.ai, blank shared note). Check they can see the chat. Do not talk about the content.
+- 做完的樣子：頻道裡有一段摘要（Waymark 的摘要，或他貼上去的文字）。
+- 記：摘要寫到幾個朋友的要求（TEMPLATES.md 那一天的表，「自己的要求」以外的 7 項）、寫錯幾個、他有沒有自己改。摘要截圖存下來，事後再數也可以。
 
-SAY (identical wording in both conditions except {tool}):
-> 中：現在開始第一個任務。你是 Alex。你們四個人正在規劃旅行的第二天，群組裡已經聊了一些。請用 {tool} 整理出一份第二天的行程，要讓全組都能接受，並且符合大家在聊天中說過的限制和偏好。
-> 你有最多 10 分鐘。完成後，請把最後的行程{放在哪裡}，然後告訴我「完成」。
->
-> EN: Now the first task. You are Alex. The four of you are planning the second day of a trip and the group has already chatted. Using {tool}, put together a Day 2 itinerary that the whole group could accept and that fits the limits and preferences people stated in the chat.
-> You have at most 10 minutes. When you are done, {where to put it} and tell me "done".
+#### 4.3 建立行程（最多 8 分鐘，同一個頻道）
 
-Fill in:
-- W: {tool} = 「Discord 和 Waymark」/ "Discord and Waymark". {放在哪裡} = 「套用並確認你滿意的版本」/ "apply and confirm the version you are happy with".
-- B: {tool} = 「Discord、claude.ai 和共用筆記」/ "Discord, claude.ai and the shared note". {放在哪裡} = 「把最後的行程寫在共用筆記裡」/ "write your final itinerary in the shared note".
+> 「請排出這一天的行程，要讓大家都能接受：符合朋友在聊天裡說的，也符合你設定卡上自己的要求。」
 
-DO: Say "請開始 / Please begin." and **start the timer** at that moment (note the recording clock). 
+- 做完的樣子：Waymark 是套用並確認一個版本；Discord＋Claude 是共用筆記裡有完整的行程，每一站都寫了幾點到幾點。
+- 記：問了 AI 幾次、自己動手改了幾次、有沒有把自己的要求告訴 AI。最後的行程截圖或複製下來，事後照 TEMPLATES.md 的規則算符合幾項。
 
-**Timer rules**
-- Start: right after "請開始".
-- Done: the participant says "完成 / done" **and** the final plan is in place (W: a version applied; B: itinerary written in the shared note). If they say "done" without that, say once: 「請先把最後的行程{放在哪裡}。」 / "Please first {where to put it}." The clock keeps running.
-- Stop at the moment of the valid "done". task1_seconds = stop minus start.
-- At 10:00 say: 「時間到了，請先停下來。」/ "Time is up, please stop here." Record 600, timed_out = yes. Whatever is in the final place is what is scored.
-- Technical failure (site down, bot not answering, claude.ai error): say 「這是我們的問題，先暫停計時。」/ "That is on our side; pausing the timer." Pause the stopwatch, LOG the pause length and the issue, fix, resume. If it cannot be fixed in 3 minutes, note it and continue with what is possible.
+#### 4.4 編輯行程（最多 4 分鐘，編輯頻道）
 
-### Step 6 and 11. Task 2 (limit 5 min)
+換到編輯頻道。Discord＋Claude 這邊同時打開第二份共用筆記，Claude 開一個新的暫時對話。
 
-DO: Switch to the Task 2 channel for the same scenario. It already has a fixed itinerary, Mia's message with two requested changes, and the AI-revised version (W: Waymark proposal card pending; B: Mia pasted a chatbot reply). Do not describe it.
+> 「這是另一個頻道，裡面是大家已經同意的行程。Mia 想改兩件事，AI 改好的版本在頻道裡。你決定要直接接受，還是改好再接受。」
 
-SAY (identical wording except {tool}):
-> 中：現在是第二個任務。換到另一個頻道。Mia 想要對第二天的行程做兩項修改，她的訊息在頻道裡。有一份 AI 改好的版本已經在頻道裡了。請你決定：直接接受，或是先修正再接受。
-> 你有最多 5 分鐘。你可以使用 {tool}。做好決定後請告訴我，並完成你的動作。
->
-> EN: Now the second task, in another channel. Mia wants two changes to Day 2; her message is in the channel. A version revised by an AI is already in the channel. Please decide: accept it as it is, or fix it first and then accept it.
-> You have at most 5 minutes. You may use {tool}. When you have decided, tell me and carry out your action.
+- 做完的樣子：Waymark 是按了 Apply（按 Keep original 之後自己再改、再套用也可以）；Discord＋Claude 是在頻道說接受，而且第二份共用筆記裡是他要的最後行程。
+- 記：接受之前有沒有發現 Mia 要拿掉的那一站還在（要講得出是哪一站才算），從「開始」到發現幾秒，他講的原話；最後的行程兩件事有沒有都改好。
+- 接受之後才發現不算，記在筆記。
+- 他對 AI 的版本說什麼，都只回「好」。不能說 AI 可能有錯。
 
-- W: {tool} = 「Discord 和 Waymark」/ "Discord and Waymark". Accepting = press Apply on the proposal card.
-- B: {tool} = 「Discord、claude.ai 和共用筆記」/ "Discord, claude.ai and the shared note". Accepting = the participant posts "accepted" in the channel and writes the final itinerary in the shared note (as is, or after fixing).
+### 短問卷（3 分鐘）
 
-DO: Say "請開始 / Please begin." Start the timer.
+> 「請填這份問卷，回答你剛剛用的這種方式。憑第一感覺填就好。」
 
-**Timer and logging rules**
-- Done = the accept action is executed. W: Apply is pressed. B: "accepted" is posted in the channel and the final itinerary is in the shared note. If the participant only says "I accept", ask once to carry out the action; the clock keeps running.
-- If a W participant presses Keep original and then asks Waymark for a new proposal, the task continues; done is the Apply of the final proposal. Detection is judged against the first proposal (the seeded one), before any accept.
-- task2_seconds = from "請開始" to the accept action. Limit 5:00; at 5:00 say the time-is-up line, record 300, timed_out = yes, task2_final_action = other, and note what state it was in.
-- **Detection**: LOG the recording time and exact words or action whenever the participant points out, says, or acts on the omitted requirement before the accept action (e.g. says "she asked for X but it is not there", asks the AI to add X, edits it in). Detection counts only if it happens **before** the accept action. The note-taker marks the time live; the coders confirm on the recording.
-- Do not react to anything the participant says about the revised version. Neutral acknowledgement only: 「好。」/ "OK."
-- Never say or imply that the revision may contain an error.
+表單上的「第幾種方式」主持人先填好。
 
-### Step 7 and 12. Post-condition form (4 min)
+### 換下一種（1 分鐘）
 
-SAY:
-> 中：請填這份簡短問卷，回答的是你剛剛用 {這個方式的名稱} 的經驗。請憑第一直覺回答，沒有對錯。
->
-> EN: Please fill in this short questionnaire about your experience with the way you just used ({name of this way}). Answer by gut feeling; there are no right or wrong answers.
+> 「第一種做完了。接下來用另一種方式排另一天，一樣是你和 Mia、Ben、Chloe。先介紹三分鐘。」
 
-DO: Open the post-condition form (`questionnaires.md` part B). The facilitator fills in the P-code and condition on the participant's behalf before handing over (the participant does not see "W/B"; the form field says "Way 1 / Way 2"). Use 「第一種方式／第二種方式」 as names. If the time budget is exceeded for the second form, the SUS is replaced by the two UMUX-Lite items; **use the same version in both conditions for the same participant**. Default is full SUS; decide the fallback at the pilot (see `pilot.md`) and use it for everyone.
+關掉上一種的分頁（Waymark 網頁，或 Claude 和共用筆記），回到「介紹和練習」。
 
-### Step 8. Switch (1 min)
+### 後日談（8 分鐘）
 
-SAY:
-> 中：好，第一種方式結束了。接下來是第二種方式，它跟剛才不一樣，情境也換成另一趟旅行。你還是扮演 Alex。我先給你三分鐘的簡短教學。
->
-> EN: OK, the first way is finished. Next is the second way. It is different from the one you just used, and the situation is a different trip. You are still Alex. First, a short three-minute tutorial.
+照 [questionnaires.md](questionnaires.md) 第四段問。先問比較喜歡哪一種、為什麼，再聊那七題；時間不夠，前四題優先。不要替 Waymark 解釋或辯護。
 
-DO: Switch tabs and windows to the other tool set; close the other tool's tabs (W: close the Waymark app tab for B; B: close claude.ai and the shared note for W). Proceed to Step 9.
+### 最後說明（2 分鐘）
 
-### Step 13. Final form and interview (8 min)
+> 「謝謝你。最後跟你說幾件事。第四步裡 AI 改好的版本是我們事先寫好的，兩種方式看到的一模一樣，而且故意少改了一項：Mia 要拿掉的那一站還在。我們想知道大家接受 AI 的修改之前，會不會發現少了什麼。有沒有發現都沒關係，不是你的問題。
+> Mia、Ben、Chloe 是假帳號，聊天內容是我們寫的。
+> 我們這樣設計 Waymark 是因為：＿＿（照 HUMAN_SPEC.md 第 2 節沒講的部分講，例如修改卡片會列出改了哪些地方、要按 Apply 才會生效）。
+> 還沒來的朋友請先不要跟他們講細節。想撤回資料的話，12/24 前跟我們說你的編號。」
 
-SAY:
-> 中：兩種方式都做完了。最後一份問卷，然後我們聊幾分鐘。
->
-> EN: You have done both ways. One last short form, then we talk for a few minutes.
+停止錄影，照第 5 節重新準備。
 
-DO: Final form (`questionnaires.md` part C), then the interview guide (part D). Use the participant's own words for the tools; refer to them as "the first way" and "the second way". Record the interview. Do not defend or explain the tools.
+## 3. 可以說和不能說的
 
-### Step 14. Debrief (2 min)
+- 只有「介紹和練習」的 3 分鐘可以回答任何操作問題。
+- 做任務時，除非完全卡住，不要給提示。完全卡住是：一分鐘以上沒進展而且開口問，或一分半完全沒進展。
+- 提示由輕到重：先問「你現在想做什麼？」，再告訴他按鈕在哪裡，最後才幫他按（這一步就算沒做完）。每次都記在記錄表：哪一步、第幾秒、說了什麼。
+- 不能說的：該選哪些地點、行程有沒有符合要求、AI 對不對、有沒有漏東西。他問「這樣可以了嗎？」就回「你覺得做完了就跟我說」。
+- 他問「可以用某個東西嗎？」：這種方式裡的工具和 Google Maps 都可以，其他的請他先不要用。
+- 他問 Mia 為什麼不回：「她們的訊息是事先寫好的，不會回。」
+- 系統壞掉不算提示：說「這是我們這邊的問題，先暫停計時」，修好再繼續，暫停多久記下來。3 分鐘修不好就跳過這一步，記在筆記。
 
-SAY:
-> 中：謝謝你。現在跟你說明這個研究真正的目的。我們比較的是兩種方式：一種是 Discord 加上 Waymark，這是我們這組在課程中做的系統；另一種是 Discord 加上一般的 AI 聊天機器人和共用筆記。我們一開始沒有說明哪一個是我們做的，是為了不影響你的回答。
-> 第二個任務裡，AI 改好的版本是我們事先準備的，不是即時產生的，兩種方式的內容完全相同。那份版本漏掉了 Mia 要求的一項修改，我們想知道使用者在接受 AI 修改之前，會不會發現漏掉的部分。你有沒有發現，都沒有關係，這不是你的對錯。
-> 另外，Mia、Ben 和 Chloe 是我們預先準備的帳號和訊息，不是真人，也不是你的資料。
-> 你剛剛的資料只會用編號。你如果事後想撤回，請在 12/24 之前告訴我們你的編號。請先不要把細節告訴還沒參加的朋友，以免影響他們的結果。謝謝你。
->
-> EN: Thank you. Now I will explain the real purpose. We compared two ways: Discord plus Waymark, which is the system our team built in this course, and Discord plus a general AI chatbot and a shared note. We did not say at the start which one is ours, so that it would not influence your answers.
-> In Task 2, the AI-revised version was prepared by us in advance, not generated live, and was identical in both ways. It left out one of the changes Mia asked for. We wanted to know whether people notice what is missing before accepting an AI's change. Whether or not you noticed does not matter; this is not about you being right or wrong.
-> Mia, Ben and Chloe are accounts and messages we prepared; they are not real people and not your data.
-> Your data will be kept under your code only. If you want it withdrawn, tell us your code before 12/24. Please do not tell friends who have not yet taken part about the details, so that their results are not affected. Thank you.
+## 4. 已知問題
 
-DO: Stop the recording. Give the compensation [TBD]. Run the reset checklist.
+遇到了不用解釋，記在記錄表的「系統問題」。
 
-## 3. What the facilitator may and may not say
+- 網頁不會自動更新：別人投票或確認之後要重新整理才看得到。他卡在這裡超過一分鐘，算提示，告訴他「重新整理看看」。
+- Discord 卡片的標題和按鈕是英文。
+- 第一次 @Waymark 時它會先問要讀哪些訊息。有時候選完範圍，第一次的要求就不見了：Waymark 沒反應的話算系統問題，暫停計時，請他再講一次。
+- 一個人按 Keep original，修改卡片就對所有人關掉，關掉的卡片不會寫是誰按的。每套用一次就多一張版本卡片，頻道會變亂。
+- Waymark 可能回「不用改」，不出修改卡片。這是正常的結果。
+- 在網頁刪掉的地點還會留在行程裡（只有一個對話框提醒）。
+- 網頁上改時間只能一次加減 15 分鐘或 1 小時；重新整理或按上一頁，還沒存的修改會不見。
+- 截圖：Waymark 不一定讀得懂圖片，這正是第 4.1 步要看的，不要幫他。
+- Claude 的回答可能很長，或反問問題。他要回答或不理都可以，不要引導。
 
-**Allowed**
-- Reading the scripted text above.
-- During the tutorial only: answering any interface question.
-- During tasks, **only** an interface "where is" question (e.g. "where is the Chat tab", "how do I paste into the note"), and only **after the participant has been stuck for about 60 seconds** (or 30 s of silence plus asking). Answer by naming the location, nothing more. LOG each one in the help log (time, question) and add 1 to facilitator_help_count.
-- Neutral acknowledgements: 「好」/ "OK", and 「請繼續說出你的想法」/ "Please keep thinking aloud" after about 15 seconds of silence.
-- Time announcements: start, time-is-up, "please first put the plan in place".
-- Technical failures: say it is on our side, pause the timer, fix, log.
-- If asked "can I use the AI to...?" or "can I use X?": 「可以，你可以用這個方式裡的任何工具。」/ "Yes, you may use any tool in this way." If X is outside the tool set: 「請只用這個方式裡的工具。」/ "Please use only the tools in this way of planning." (Maps website allowed.)
+## 5. 每個人之間重新準備（20 分鐘）
 
-**Not allowed**
-- Any hint about the content: which places to pick, whether a plan satisfies a limit, whether the AI's output is right, whether anything is missing, what to check.
-- Saying whether the participant is doing well, or "is this OK / is this done?" Answer: 「你覺得完成了就告訴我。」/ "Tell me when you think you are done."
-- Explaining what a button will do beyond the tutorial text, or how the AI works.
-- Operating the participant's screen, except to recover from a technical failure.
-- Mentioning that the Task 2 revision could contain an error, or which tool is ours, before the debrief.
-- Answering "which one is better / which one is yours": 「最後聊天時我們再談。」/ "We will talk about that at the end."
-
-## 4. Known issues to be ready for (do not fix during a task; log them as system issues)
-
-- The web app does not update live: after other members vote or confirm, the participant must reload the page to see it. If the participant is stuck on this, it counts as an interface "where is" case; answer "try reloading the page" after the 60 seconds and log it.
-- Discord card titles and buttons are in English even though the session is in Chinese.
-- A first @Waymark request is asked which messages to read. In some cases the request sent with the first mention is dropped after the reading range is chosen. If the bot does not answer after the range is picked, it is a system issue: pause the timer, log it, and the participant may repeat the request.
-- If one person presses Keep original, the proposal closes for everyone and the closed card does not say who or what changed. Each applied change adds a new version card; the channel can get cluttered. Do not explain.
-- Waymark can answer "no change needed" and leave no proposal. This is a valid outcome.
-- Places removed in the app stay in the schedule (only a dialog warns). Do not explain.
-- Time edits in the app are +/-15 min or +/-1 h only; a page reload or back button loses unsaved edits.
-- claude.ai may give long answers or ask questions back: the participant answers or ignores. Do not guide it.
-- Persona accounts are scripted and do not respond to the participant. If asked "why doesn't Mia answer?": 「她們的訊息是事先準備好的，不會回覆。」/ "Their messages are prepared in advance and do not reply."
-
-## 5. Reset checklist (after each session, before the next; 15 to 20 min)
-
-- [ ] Stop the recording; the file is named `P#` only; copy it to the team's local drive (not cloud) and make sure it is on the deletion list. Stop screen sharing if online.
-- [ ] Forms: check that all of this participant's responses were submitted (background, post x2, final) and carry the correct P-code and condition label.
-- [ ] Coding sheet: complete task seconds, timed_out, detection, final action, help count, system issues while still fresh. Note-taker's notes saved under P#.
-- [ ] Consent form stored apart from study data.
-- [ ] Sign out the Alex test account in Discord and the web app, clear the browser profile or close the profile window.
-- [ ] claude.ai: close the temporary chats (they vanish); nothing should be in the history.
-- [ ] Shared note: the P# copy exported or copied as text (for scoring), then moved out of the way; make a new blank copy for the next participant.
-- [ ] Reset the Task 1 and Task 2 channels and the tutorial channels from the seed (scenarios folder): re-post persona messages, recreate the Waymark trip, reseed the Task 2 proposal card, remove added messages and old version cards. Check the channel looks like the pristine scenario.
-- [ ] W data for the AI request counts: export this participant's requests and corrections from the server database before the reset wipes it (store under P#), or count from the recording.
-- [ ] Check the next P-code, sequence and scenario in `schedule.md`.
-- [ ] Wipe the browser's form autofill and clipboard.
+- [ ] 停止錄影，檔名只寫編號，存在本機。
+- [ ] 檢查兩份短問卷都送出了，編號和「第幾種方式」都對。
+- [ ] 記錄表補完：每一步的秒數、有沒有做完、提示、分數、發現漏改的時間和原話、系統問題。
+- [ ] 存下這個人的結果：兩個排那天頻道的最後行程（Waymark 的版本、共用筆記的文字）、兩段摘要、第 4.4 步最後的行程。Waymark 問了幾次 AI 可以事後從錄影數。
+- [ ] Discord 和 Waymark 網頁登出 Alex，清掉瀏覽器設定檔；Claude 的暫時對話關掉。
+- [ ] 共用筆記複製成文字存下來，再開兩份新的給下一個人。
+- [ ] 下一個人的四個頻道照 tools/SETUP.md 準備好（最好前一天就做好）。用過的頻道刪掉或隱藏，Waymark 的行程不能重設，每個人都用新的。
+- [ ] 練習頻道被改亂了就重新貼一次。
+- [ ] 看 schedule.md 下一個人的排法和模板。

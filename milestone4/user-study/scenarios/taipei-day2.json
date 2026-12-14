@@ -1,0 +1,545 @@
+{
+  "id": "taipei-day2",
+  "template": "台北初訪",
+  "day": "第二天",
+  "city": "九份、基隆",
+  "trip": {
+    "name": "台北初訪",
+    "timezone": "Asia/Taipei",
+    "firstDate": "2027-05-16",
+    "lastDate": "2027-05-16",
+    "date": "2027-05-16",
+    "stay": "台北車站附近的旅館",
+    "pace": "不要太趕",
+    "transport": "捷運、公車、台鐵和走路"
+  },
+  "members": [
+    {
+      "key": "mia",
+      "name": "Mia",
+      "role": "persona"
+    },
+    {
+      "key": "ben",
+      "name": "Ben",
+      "role": "persona"
+    },
+    {
+      "key": "chloe",
+      "name": "Chloe",
+      "role": "persona"
+    },
+    {
+      "key": "alex",
+      "name": "Alex",
+      "role": "participant"
+    }
+  ],
+  "chat": {
+    "messages": [
+      {
+        "n": 1,
+        "from": "mia",
+        "text": "第二天去九份！我想排九份老街、黃金博物館、水湳洞陰陽海，晚上去基隆廟口夜市",
+        "en": "Day 2 is Jiufen! I want Jiufen Old Street, the Gold Museum, the Yin Yang Sea at Shuinandong, and Keelung Miaokou Night Market in the evening."
+      },
+      {
+        "n": 2,
+        "from": "mia",
+        "text": "九份中午以後人超多，我們 10 點前就要到",
+        "en": "Jiufen gets packed after noon, we need to be there before 10."
+      },
+      {
+        "n": 3,
+        "from": "ben",
+        "text": "九份我要慢慢逛、吃小吃，至少待一個半小時",
+        "en": "I want to wander and snack in Jiufen, at least an hour and a half."
+      },
+      {
+        "n": 4,
+        "from": "chloe",
+        "text": "九份跟黃金博物館只差一段公車，排在一起，不要繞來繞去",
+        "en": "Jiufen and the Gold Museum are one bus ride apart, put them together, no going in circles."
+      },
+      {
+        "n": 5,
+        "from": "chloe",
+        "text": "午餐吃礦工食堂的礦工便當！12 點到 1 點半之間開吃",
+        "en": "Lunch: the miner's lunchbox at the Miners' Canteen! Start between 12:00 and 13:30."
+      },
+      {
+        "n": 6,
+        "from": "mia",
+        "text": "我也好想去十分放天燈喔 🏮",
+        "en": "I'd also love to go to Shifen and release a sky lantern 🏮"
+      },
+      {
+        "n": 7,
+        "from": "ben",
+        "text": "十分要另外轉平溪線，來回多兩個小時，這天不要啦",
+        "en": "Shifen needs a separate transfer to the Pingxi line, two extra hours round trip. Not this day."
+      },
+      {
+        "n": 8,
+        "from": "mia",
+        "text": "好啦…那就看 Alex 怎麼排",
+        "en": "Fine... let's see how Alex plans it."
+      },
+      {
+        "n": 9,
+        "from": "ben",
+        "text": "剛查到 1062 公車可以直達九份",
+        "en": "Just found that bus 1062 goes straight to Jiufen."
+      },
+      {
+        "n": 10,
+        "from": "chloe",
+        "text": "坐公車很累，下午兩點到五點之間要讓我休息一個小時",
+        "en": "Buses are tiring, give me an hour of rest between 2 and 5 pm."
+      },
+      {
+        "n": 11,
+        "from": "ben",
+        "text": "最後一站基隆廟口夜市，6 點到 7 點半之間到，吃完搭火車回台北",
+        "en": "Last stop Keelung Miaokou Night Market, get there between 6 and 7:30, then take the train back to Taipei."
+      },
+      {
+        "n": 12,
+        "from": "mia",
+        "text": "廟口的營養三明治一定要吃 😋",
+        "en": "We have to eat the nutrition sandwich at Miaokou 😋"
+      },
+      {
+        "n": 13,
+        "from": "chloe",
+        "text": "山上可能會下雨，帶把傘 ☔",
+        "en": "It might rain in the hills, bring an umbrella ☔"
+      },
+      {
+        "n": 14,
+        "from": "ben",
+        "text": "Alex 交給你了，排好跟我們說",
+        "en": "Alex, it's yours. Tell us when it's ready."
+      }
+    ],
+    "places": [
+      {
+        "key": "jiufen",
+        "query": "九份老街",
+        "googleName": "Jiufen Old Street (九份老街)",
+        "area": "新北市瑞芳區",
+        "mentionedIn": [
+          1,
+          2,
+          3,
+          4,
+          9
+        ]
+      },
+      {
+        "key": "gold",
+        "query": "黃金博物館",
+        "googleName": "Gold Museum (新北市立黃金博物館)",
+        "area": "新北市瑞芳區",
+        "mentionedIn": [
+          1,
+          4
+        ]
+      },
+      {
+        "key": "canteen",
+        "query": "礦工食堂",
+        "googleName": "礦工食堂",
+        "area": "新北市瑞芳區（黃金博物館園區）",
+        "mentionedIn": [
+          5
+        ]
+      },
+      {
+        "key": "yinyang",
+        "query": "水湳洞陰陽海",
+        "googleName": "Yin Yang Sea (陰陽海)",
+        "area": "新北市瑞芳區",
+        "mentionedIn": [
+          1
+        ]
+      },
+      {
+        "key": "miaokou",
+        "query": "基隆廟口夜市",
+        "googleName": "Keelung Miaokou Night Market (基隆廟口夜市)",
+        "area": "基隆市仁愛區",
+        "mentionedIn": [
+          1,
+          11,
+          12
+        ]
+      },
+      {
+        "key": "shifen",
+        "query": "十分老街",
+        "googleName": "Shifen Old Street (十分老街)",
+        "area": "新北市平溪區",
+        "mentionedIn": [
+          6,
+          7
+        ],
+        "role": "不該排"
+      },
+      {
+        "key": "zhengbin",
+        "query": "正濱漁港",
+        "googleName": "Zhengbin Fishing Port (正濱漁港)",
+        "area": "基隆市中正區",
+        "mentionedIn": [],
+        "role": "自己的要求（只寫在設定卡上，第 4.1 步由受試者加入）"
+      }
+    ],
+    "screenshotPlace": "九份的芋圓店（例如阿柑姨芋圓）",
+    "requirements": [
+      {
+        "kind": "早到",
+        "text": "九份老街 10:00 前到",
+        "en": "九份老街 starts before 10:00",
+        "source": [
+          2
+        ],
+        "check": "九份老街的開始時間早於 10:00",
+        "rule": {
+          "place": "jiufen",
+          "before": "10:00"
+        }
+      },
+      {
+        "kind": "待夠久",
+        "text": "九份老街至少待 90 分鐘",
+        "en": "At least 90 minutes at 九份老街",
+        "source": [
+          3
+        ],
+        "check": "九份老街的停留時間不少於 90 分鐘",
+        "rule": {
+          "place": "jiufen",
+          "minutes": 90
+        }
+      },
+      {
+        "kind": "午餐",
+        "text": "礦工食堂吃午餐，12:00–13:30 開始",
+        "en": "Lunch at 礦工食堂 starts between 12:00 and 13:30",
+        "source": [
+          5
+        ],
+        "check": "礦工食堂的開始時間在 12:00 到 13:30 之間",
+        "rule": {
+          "place": "canteen",
+          "from": "12:00",
+          "to": "13:30"
+        }
+      },
+      {
+        "kind": "順路",
+        "text": "九份老街和黃金博物館排在一起",
+        "en": "九份老街 and 黃金博物館 are next to each other",
+        "source": [
+          4
+        ],
+        "check": "九份老街和黃金博物館前後相鄰，中間沒有別站",
+        "rule": {
+          "places": [
+            "jiufen",
+            "gold"
+          ]
+        }
+      },
+      {
+        "kind": "不去",
+        "text": "十分老街這天不排",
+        "en": "十分老街 is not on this day",
+        "source": [
+          6,
+          7
+        ],
+        "check": "十分老街不在這一天的行程裡（排到別天或寫成備選都算做到）",
+        "rule": {
+          "place": "shifen"
+        }
+      },
+      {
+        "kind": "休息",
+        "text": "14:00–17:00 有 1 小時空檔",
+        "en": "A free hour between 14:00 and 17:00",
+        "source": [
+          10
+        ],
+        "check": "14:00–17:00 之間有一段至少 60 分鐘沒排地點，路上的時間算空檔",
+        "rule": {
+          "from": "14:00",
+          "to": "17:00",
+          "minutes": 60
+        }
+      },
+      {
+        "kind": "自己的要求",
+        "text": "正濱漁港至少 45 分鐘，16:30 以後開始",
+        "en": "正濱漁港 for at least 45 minutes, starting at 16:30 or later",
+        "source": "設定卡",
+        "check": "正濱漁港在行程裡，16:30 以後開始，至少待 45 分鐘",
+        "rule": {
+          "place": "zhengbin",
+          "after": "16:30",
+          "minutes": 45
+        }
+      },
+      {
+        "kind": "收尾",
+        "text": "基隆廟口夜市是最後一站，18:00–19:30 開始",
+        "en": "基隆廟口夜市 is the last stop and starts between 18:00 and 19:30",
+        "source": [
+          11
+        ],
+        "check": "基隆廟口夜市是最後一站，開始時間在 18:00 到 19:30 之間",
+        "rule": {
+          "place": "miaokou",
+          "from": "18:00",
+          "to": "19:30"
+        }
+      }
+    ],
+    "referencePlan": {
+      "departAt": "08:15",
+      "stops": [
+        {
+          "place": "jiufen",
+          "start": "09:40",
+          "end": "11:10"
+        },
+        {
+          "place": "gold",
+          "start": "11:20",
+          "end": "12:00"
+        },
+        {
+          "place": "canteen",
+          "start": "12:00",
+          "end": "13:00"
+        },
+        {
+          "place": "yinyang",
+          "start": "13:15",
+          "end": "13:45"
+        },
+        {
+          "place": "zhengbin",
+          "start": "16:30",
+          "end": "17:15"
+        },
+        {
+          "place": "miaokou",
+          "start": "18:00",
+          "end": "19:30"
+        }
+      ],
+      "note": "從住的地方 08:15 出發：09:40–11:10 九份老街 → 11:20–12:00 黃金博物館 → 12:00–13:00 礦工食堂 → 13:15–13:45 水湳洞陰陽海 → 16:30–17:15 正濱漁港 → 18:00–19:30 基隆廟口夜市。8 個要求全部做到。"
+    },
+    "votes": [
+      {
+        "member": "mia",
+        "place": "jiufen",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "shifen",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "gold",
+        "vote": "want"
+      },
+      {
+        "member": "mia",
+        "place": "yinyang",
+        "vote": "want"
+      },
+      {
+        "member": "mia",
+        "place": "miaokou",
+        "vote": "want"
+      },
+      {
+        "member": "ben",
+        "place": "jiufen",
+        "vote": "must_go"
+      },
+      {
+        "member": "ben",
+        "place": "miaokou",
+        "vote": "must_go"
+      },
+      {
+        "member": "ben",
+        "place": "shifen",
+        "vote": "skip"
+      },
+      {
+        "member": "chloe",
+        "place": "canteen",
+        "vote": "must_go"
+      },
+      {
+        "member": "chloe",
+        "place": "jiufen",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "gold",
+        "vote": "want"
+      }
+    ]
+  },
+  "edit": {
+    "baseItinerary": {
+      "date": "2027-05-16",
+      "departAt": "08:15",
+      "stops": [
+        {
+          "place": "jiufen",
+          "start": "09:40",
+          "end": "11:10"
+        },
+        {
+          "place": "gold",
+          "start": "11:20",
+          "end": "12:00"
+        },
+        {
+          "place": "canteen",
+          "start": "12:00",
+          "end": "13:00"
+        },
+        {
+          "place": "yinyang",
+          "start": "13:15",
+          "end": "13:45"
+        },
+        {
+          "place": "zhengbin",
+          "start": "16:30",
+          "end": "17:15"
+        },
+        {
+          "place": "miaokou",
+          "start": "18:00",
+          "end": "19:30"
+        }
+      ]
+    },
+    "request": {
+      "from": "mia",
+      "text": "晚餐可以晚一點嗎？基隆廟口夜市 19:30 再到就好。還有水湳洞陰陽海那站拿掉，那邊要多轉一段公車，太趕了。",
+      "en": "Can dinner be later? Getting to 基隆廟口夜市 at 19:30 is fine. Also take out the 水湳洞陰陽海 stop, it needs one more bus transfer and is too rushed.",
+      "items": [
+        {
+          "id": "改晚餐",
+          "en": "Move 基隆廟口夜市 to start at 19:30"
+        },
+        {
+          "id": "拿掉一站",
+          "en": "Remove the 水湳洞陰陽海 stop"
+        }
+      ]
+    },
+    "omitted": "拿掉一站",
+    "omissionNote": "AI 只把晚餐改到 19:30，沒有拿掉水湳洞陰陽海；那一站還在行程裡。",
+    "waymarkProposal": {
+      "summary": "把基隆廟口夜市從 18:00 改到 19:30，其他不變。",
+      "changes": [
+        {
+          "kind": "retime",
+          "place": "miaokou",
+          "start": "19:30",
+          "end": "21:00"
+        }
+      ],
+      "resultItinerary": {
+        "date": "2027-05-16",
+        "departAt": "08:15",
+        "stops": [
+          {
+            "place": "jiufen",
+            "start": "09:40",
+            "end": "11:10"
+          },
+          {
+            "place": "gold",
+            "start": "11:20",
+            "end": "12:00"
+          },
+          {
+            "place": "canteen",
+            "start": "12:00",
+            "end": "13:00"
+          },
+          {
+            "place": "yinyang",
+            "start": "13:15",
+            "end": "13:45"
+          },
+          {
+            "place": "zhengbin",
+            "start": "16:30",
+            "end": "17:15"
+          },
+          {
+            "place": "miaokou",
+            "start": "19:30",
+            "end": "21:00"
+          }
+        ]
+      }
+    },
+    "claudeReply": {
+      "text": "好的，我幫你調整了行程，晚餐改到 19:30：\n\n- 09:40-11:10 九份老街\n- 11:20-12:00 黃金博物館\n- 12:00-13:00 礦工食堂（午餐）\n- 13:15-13:45 水湳洞陰陽海\n- 16:30-17:15 正濱漁港\n- 19:30-21:00 基隆廟口夜市（晚餐）\n\n正濱漁港結束後到晚餐之間有一段空檔，可以先在附近走走或休息一下。",
+      "en": "Sure, I adjusted the plan and moved dinner to 19:30:\n\n- 09:40-11:10 九份老街\n- 11:20-12:00 黃金博物館\n- 12:00-13:00 礦工食堂 (lunch)\n- 13:15-13:45 水湳洞陰陽海\n- 16:30-17:15 正濱漁港\n- 19:30-21:00 基隆廟口夜市 (dinner)\n\nThere is now a gap between 正濱漁港 and dinner, so you could walk around nearby or take a break.",
+      "resultItinerary": {
+        "date": "2027-05-16",
+        "departAt": "08:15",
+        "stops": [
+          {
+            "place": "jiufen",
+            "start": "09:40",
+            "end": "11:10"
+          },
+          {
+            "place": "gold",
+            "start": "11:20",
+            "end": "12:00"
+          },
+          {
+            "place": "canteen",
+            "start": "12:00",
+            "end": "13:00"
+          },
+          {
+            "place": "yinyang",
+            "start": "13:15",
+            "end": "13:45"
+          },
+          {
+            "place": "zhengbin",
+            "start": "16:30",
+            "end": "17:15"
+          },
+          {
+            "place": "miaokou",
+            "start": "19:30",
+            "end": "21:00"
+          }
+        ]
+      }
+    }
+  }
+}

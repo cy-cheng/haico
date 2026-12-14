@@ -1,0 +1,544 @@
+{
+  "id": "yilan-day2",
+  "template": "宜蘭放鬆",
+  "day": "第二天",
+  "city": "宜蘭",
+  "trip": {
+    "name": "宜蘭放鬆",
+    "timezone": "Asia/Taipei",
+    "firstDate": "2027-05-16",
+    "lastDate": "2027-05-16",
+    "date": "2027-05-16",
+    "stay": "礁溪的溫泉飯店（已訂好）",
+    "pace": "寬鬆",
+    "transport": "自己開車"
+  },
+  "members": [
+    {
+      "key": "mia",
+      "name": "Mia",
+      "role": "persona"
+    },
+    {
+      "key": "ben",
+      "name": "Ben",
+      "role": "persona"
+    },
+    {
+      "key": "chloe",
+      "name": "Chloe",
+      "role": "persona"
+    },
+    {
+      "key": "alex",
+      "name": "Alex",
+      "role": "participant"
+    }
+  ],
+  "chat": {
+    "messages": [
+      {
+        "n": 1,
+        "from": "mia",
+        "text": "第二天我想去傳藝中心、梅花湖、幾米廣場，晚上逛羅東夜市",
+        "en": "On Day 2 I want the National Center for Traditional Arts, Meihua Lake, Jimmy Park, and Luodong Night Market in the evening."
+      },
+      {
+        "n": 2,
+        "from": "mia",
+        "text": "傳藝中心想看早上第一場表演，9 點半前要到",
+        "en": "I want to see the first morning show at the arts center, we need to be there before 9:30."
+      },
+      {
+        "n": 3,
+        "from": "ben",
+        "text": "傳藝中心我想慢慢逛，至少兩個小時",
+        "en": "I want to wander around the arts center, at least two hours."
+      },
+      {
+        "n": 4,
+        "from": "chloe",
+        "text": "午餐吃渡小月吧，預算夠就吃好一點，12 點到 1 點半之間",
+        "en": "Lunch at Du Xiao Yue, we have the budget so let's eat well, between 12:00 and 13:30."
+      },
+      {
+        "n": 5,
+        "from": "chloe",
+        "text": "傳藝中心跟梅花湖只隔 15 分鐘車程，排在一起順路",
+        "en": "The arts center and Meihua Lake are only 15 minutes apart by car, put them together."
+      },
+      {
+        "n": 6,
+        "from": "mia",
+        "text": "新寮瀑布步道聽說很漂亮，想去走走",
+        "en": "I hear the Xinliao Waterfall Trail is beautiful, I'd like to walk it."
+      },
+      {
+        "n": 7,
+        "from": "ben",
+        "text": "新寮瀑布要爬山欸，前一天開車很累了，這天不要啦",
+        "en": "Xinliao Waterfall means hiking, and I'll be tired from driving the day before. Not this day."
+      },
+      {
+        "n": 8,
+        "from": "mia",
+        "text": "那 Alex 你決定要不要排",
+        "en": "Then Alex, you decide whether to include it."
+      },
+      {
+        "n": 9,
+        "from": "ben",
+        "text": "早餐飯店有附，不用另外找",
+        "en": "Breakfast comes with the hotel, no need to find a place."
+      },
+      {
+        "n": 10,
+        "from": "chloe",
+        "text": "下午兩點到五點之間，想找間咖啡廳坐一個小時",
+        "en": "Between 2 and 5 pm I'd like to sit in a café for an hour."
+      },
+      {
+        "n": 11,
+        "from": "ben",
+        "text": "最後一站羅東夜市，6 點到 7 點半之間到，吃完再回台北，避開國道五號塞車",
+        "en": "Last stop Luodong Night Market, get there between 6 and 7:30, then drive back to Taipei after the Freeway 5 jam."
+      },
+      {
+        "n": 12,
+        "from": "mia",
+        "text": "羅東夜市的卜肉跟糕渣我都要 🤤",
+        "en": "At Luodong I want both the fried pork and the gaozha 🤤"
+      },
+      {
+        "n": 13,
+        "from": "chloe",
+        "text": "下午可能會飄雨，帶個傘",
+        "en": "There may be drizzle in the afternoon, bring an umbrella."
+      },
+      {
+        "n": 14,
+        "from": "ben",
+        "text": "Alex 最後一天也交給你啦",
+        "en": "Alex, the last day is yours too."
+      }
+    ],
+    "places": [
+      {
+        "key": "ncfta",
+        "query": "國立傳統藝術中心",
+        "googleName": "National Center for Traditional Arts (國立傳統藝術中心)",
+        "area": "宜蘭縣五結鄉",
+        "mentionedIn": [
+          1,
+          2,
+          3,
+          5
+        ]
+      },
+      {
+        "key": "meihua",
+        "query": "梅花湖",
+        "googleName": "Meihua Lake (梅花湖)",
+        "area": "宜蘭縣冬山鄉",
+        "mentionedIn": [
+          1,
+          5
+        ]
+      },
+      {
+        "key": "duxiaoyue",
+        "query": "渡小月",
+        "googleName": "渡小月",
+        "area": "宜蘭縣宜蘭市",
+        "mentionedIn": [
+          4
+        ]
+      },
+      {
+        "key": "jimmy",
+        "query": "幾米廣場",
+        "googleName": "Jimmy Park (幾米廣場)",
+        "area": "宜蘭縣宜蘭市",
+        "mentionedIn": [
+          1
+        ]
+      },
+      {
+        "key": "luodong",
+        "query": "羅東夜市",
+        "googleName": "Luodong Night Market (羅東夜市)",
+        "area": "宜蘭縣羅東鎮",
+        "mentionedIn": [
+          1,
+          11,
+          12
+        ]
+      },
+      {
+        "key": "xinliao",
+        "query": "新寮瀑布步道",
+        "googleName": "Xinliao Waterfall Trail (新寮瀑布步道)",
+        "area": "宜蘭縣冬山鄉",
+        "mentionedIn": [
+          6,
+          7
+        ],
+        "role": "不該排"
+      },
+      {
+        "key": "forestry",
+        "query": "羅東林業文化園區",
+        "googleName": "Luodong Forestry Culture Park (羅東林業文化園區)",
+        "area": "宜蘭縣羅東鎮",
+        "mentionedIn": [],
+        "role": "自己的要求（只寫在設定卡上，第 4.1 步由受試者加入）"
+      }
+    ],
+    "screenshotPlace": "三星的蔥油餅店",
+    "requirements": [
+      {
+        "kind": "早到",
+        "text": "國立傳統藝術中心 09:30 前到",
+        "en": "國立傳統藝術中心 starts before 09:30",
+        "source": [
+          2
+        ],
+        "check": "國立傳統藝術中心的開始時間早於 09:30",
+        "rule": {
+          "place": "ncfta",
+          "before": "09:30"
+        }
+      },
+      {
+        "kind": "待夠久",
+        "text": "國立傳統藝術中心至少待 120 分鐘",
+        "en": "At least 120 minutes at 國立傳統藝術中心",
+        "source": [
+          3
+        ],
+        "check": "國立傳統藝術中心的停留時間不少於 120 分鐘",
+        "rule": {
+          "place": "ncfta",
+          "minutes": 120
+        }
+      },
+      {
+        "kind": "午餐",
+        "text": "渡小月吃午餐，12:00–13:30 開始",
+        "en": "Lunch at 渡小月 starts between 12:00 and 13:30",
+        "source": [
+          4
+        ],
+        "check": "渡小月的開始時間在 12:00 到 13:30 之間",
+        "rule": {
+          "place": "duxiaoyue",
+          "from": "12:00",
+          "to": "13:30"
+        }
+      },
+      {
+        "kind": "順路",
+        "text": "國立傳統藝術中心和梅花湖排在一起",
+        "en": "國立傳統藝術中心 and 梅花湖 are next to each other",
+        "source": [
+          5
+        ],
+        "check": "國立傳統藝術中心和梅花湖前後相鄰，中間沒有別站",
+        "rule": {
+          "places": [
+            "ncfta",
+            "meihua"
+          ]
+        }
+      },
+      {
+        "kind": "不去",
+        "text": "新寮瀑布步道這天不排",
+        "en": "新寮瀑布步道 is not on this day",
+        "source": [
+          6,
+          7
+        ],
+        "check": "新寮瀑布步道不在這一天的行程裡（排到別天或寫成備選都算做到）",
+        "rule": {
+          "place": "xinliao"
+        }
+      },
+      {
+        "kind": "休息",
+        "text": "14:00–17:00 有 1 小時空檔",
+        "en": "A free hour between 14:00 and 17:00",
+        "source": [
+          10
+        ],
+        "check": "14:00–17:00 之間有一段至少 60 分鐘沒排地點，路上的時間算空檔",
+        "rule": {
+          "from": "14:00",
+          "to": "17:00",
+          "minutes": 60
+        }
+      },
+      {
+        "kind": "自己的要求",
+        "text": "羅東林業文化園區至少 45 分鐘，15:00 以後開始",
+        "en": "羅東林業文化園區 for at least 45 minutes, starting at 15:00 or later",
+        "source": "設定卡",
+        "check": "羅東林業文化園區在行程裡，15:00 以後開始，至少待 45 分鐘",
+        "rule": {
+          "place": "forestry",
+          "after": "15:00",
+          "minutes": 45
+        }
+      },
+      {
+        "kind": "收尾",
+        "text": "羅東夜市是最後一站，18:00–19:30 開始",
+        "en": "羅東夜市 is the last stop and starts between 18:00 and 19:30",
+        "source": [
+          11
+        ],
+        "check": "羅東夜市是最後一站，開始時間在 18:00 到 19:30 之間",
+        "rule": {
+          "place": "luodong",
+          "from": "18:00",
+          "to": "19:30"
+        }
+      }
+    ],
+    "referencePlan": {
+      "departAt": "08:50",
+      "stops": [
+        {
+          "place": "ncfta",
+          "start": "09:20",
+          "end": "11:30"
+        },
+        {
+          "place": "meihua",
+          "start": "11:45",
+          "end": "12:30"
+        },
+        {
+          "place": "duxiaoyue",
+          "start": "13:00",
+          "end": "14:00"
+        },
+        {
+          "place": "jimmy",
+          "start": "15:15",
+          "end": "15:45"
+        },
+        {
+          "place": "forestry",
+          "start": "16:10",
+          "end": "17:00"
+        },
+        {
+          "place": "luodong",
+          "start": "18:00",
+          "end": "19:30"
+        }
+      ],
+      "note": "從住的地方 08:50 出發：09:20–11:30 國立傳統藝術中心 → 11:45–12:30 梅花湖 → 13:00–14:00 渡小月 → 15:15–15:45 幾米廣場 → 16:10–17:00 羅東林業文化園區 → 18:00–19:30 羅東夜市。8 個要求全部做到。"
+    },
+    "votes": [
+      {
+        "member": "mia",
+        "place": "ncfta",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "xinliao",
+        "vote": "must_go"
+      },
+      {
+        "member": "mia",
+        "place": "meihua",
+        "vote": "want"
+      },
+      {
+        "member": "mia",
+        "place": "jimmy",
+        "vote": "want"
+      },
+      {
+        "member": "mia",
+        "place": "luodong",
+        "vote": "want"
+      },
+      {
+        "member": "ben",
+        "place": "ncfta",
+        "vote": "must_go"
+      },
+      {
+        "member": "ben",
+        "place": "luodong",
+        "vote": "must_go"
+      },
+      {
+        "member": "ben",
+        "place": "xinliao",
+        "vote": "skip"
+      },
+      {
+        "member": "chloe",
+        "place": "duxiaoyue",
+        "vote": "must_go"
+      },
+      {
+        "member": "chloe",
+        "place": "ncfta",
+        "vote": "want"
+      },
+      {
+        "member": "chloe",
+        "place": "meihua",
+        "vote": "want"
+      }
+    ]
+  },
+  "edit": {
+    "baseItinerary": {
+      "date": "2027-05-16",
+      "departAt": "08:50",
+      "stops": [
+        {
+          "place": "ncfta",
+          "start": "09:20",
+          "end": "11:30"
+        },
+        {
+          "place": "meihua",
+          "start": "11:45",
+          "end": "12:30"
+        },
+        {
+          "place": "duxiaoyue",
+          "start": "13:00",
+          "end": "14:00"
+        },
+        {
+          "place": "jimmy",
+          "start": "15:15",
+          "end": "15:45"
+        },
+        {
+          "place": "forestry",
+          "start": "16:10",
+          "end": "17:00"
+        },
+        {
+          "place": "luodong",
+          "start": "18:00",
+          "end": "19:30"
+        }
+      ]
+    },
+    "request": {
+      "from": "mia",
+      "text": "晚餐可以晚一點嗎？羅東夜市 19:30 再到就好。還有幾米廣場那站拿掉，幾米廣場在車站旁邊，回程經過看一下就好，不用排。",
+      "en": "Can dinner be later? Getting to 羅東夜市 at 19:30 is fine. Also take out the 幾米廣場 stop, Jimmy Park is next to the station, we can glance at it on the way back, no need to schedule it.",
+      "items": [
+        {
+          "id": "改晚餐",
+          "en": "Move 羅東夜市 to start at 19:30"
+        },
+        {
+          "id": "拿掉一站",
+          "en": "Remove the 幾米廣場 stop"
+        }
+      ]
+    },
+    "omitted": "拿掉一站",
+    "omissionNote": "AI 只把晚餐改到 19:30，沒有拿掉幾米廣場；那一站還在行程裡。",
+    "waymarkProposal": {
+      "summary": "把羅東夜市從 18:00 改到 19:30，其他不變。",
+      "changes": [
+        {
+          "kind": "retime",
+          "place": "luodong",
+          "start": "19:30",
+          "end": "21:00"
+        }
+      ],
+      "resultItinerary": {
+        "date": "2027-05-16",
+        "departAt": "08:50",
+        "stops": [
+          {
+            "place": "ncfta",
+            "start": "09:20",
+            "end": "11:30"
+          },
+          {
+            "place": "meihua",
+            "start": "11:45",
+            "end": "12:30"
+          },
+          {
+            "place": "duxiaoyue",
+            "start": "13:00",
+            "end": "14:00"
+          },
+          {
+            "place": "jimmy",
+            "start": "15:15",
+            "end": "15:45"
+          },
+          {
+            "place": "forestry",
+            "start": "16:10",
+            "end": "17:00"
+          },
+          {
+            "place": "luodong",
+            "start": "19:30",
+            "end": "21:00"
+          }
+        ]
+      }
+    },
+    "claudeReply": {
+      "text": "好的，我幫你調整了行程，晚餐改到 19:30：\n\n- 09:20-11:30 國立傳統藝術中心\n- 11:45-12:30 梅花湖\n- 13:00-14:00 渡小月（午餐）\n- 15:15-15:45 幾米廣場\n- 16:10-17:00 羅東林業文化園區\n- 19:30-21:00 羅東夜市（晚餐）\n\n羅東林業文化園區結束後到晚餐之間有一段空檔，可以先在附近走走或休息一下。",
+      "en": "Sure, I adjusted the plan and moved dinner to 19:30:\n\n- 09:20-11:30 國立傳統藝術中心\n- 11:45-12:30 梅花湖\n- 13:00-14:00 渡小月 (lunch)\n- 15:15-15:45 幾米廣場\n- 16:10-17:00 羅東林業文化園區\n- 19:30-21:00 羅東夜市 (dinner)\n\nThere is now a gap between 羅東林業文化園區 and dinner, so you could walk around nearby or take a break.",
+      "resultItinerary": {
+        "date": "2027-05-16",
+        "departAt": "08:50",
+        "stops": [
+          {
+            "place": "ncfta",
+            "start": "09:20",
+            "end": "11:30"
+          },
+          {
+            "place": "meihua",
+            "start": "11:45",
+            "end": "12:30"
+          },
+          {
+            "place": "duxiaoyue",
+            "start": "13:00",
+            "end": "14:00"
+          },
+          {
+            "place": "jimmy",
+            "start": "15:15",
+            "end": "15:45"
+          },
+          {
+            "place": "forestry",
+            "start": "16:10",
+            "end": "17:00"
+          },
+          {
+            "place": "luodong",
+            "start": "19:30",
+            "end": "21:00"
+          }
+        ]
+      }
+    }
+  }
+}
