@@ -1,192 +1,153 @@
 // From milestone3: typst compile --font-path ../milestone2/fonts GROUP_4_MILESTONE_3_REPORT.typ
-#let ink = rgb("202c2a")
-#let green = rgb("16564f")
-#let muted = rgb("4f625d")
-#let hair = rgb("bccac5")
-#let mint = rgb("e9f4ee")
-#let warm = rgb("f8f0e1")
-#let display = ("Fraunces", "Libertinus Serif")
-#let bodyfont = "Libertinus Serif"
-#let monofont = ("IBM Plex Mono", "DejaVu Sans Mono")
-#set document(title: "Waymark — Group itinerary planning and review", author: "HAICO Group 4", description: "Milestone 3 working system and scenario evaluation")
-#set text(font: bodyfont, size: 12.1pt, fill: ink, lang: "en")
-#set par(leading: 0.75em, spacing: 1.04em)
-#let micro(body) = text(font: monofont, size: 8pt, weight: "medium", fill: muted, body)
-#let caption(body) = block(above: 5pt, below: 3pt, text(size: 9.6pt, fill: muted, body))
-#let sub(body) = [#v(5pt)#block(text(font: display, size: 17pt, weight: "semibold", fill: green, body))#v(3pt)]
-#let note(body, color: mint) = block(width: 100%, inset: (x: 12pt, y: 9pt), fill: color, radius: 3pt, breakable: false, body)
-#let label(body) = text(weight: "bold", fill: green, body)
-#set page(paper: "a4", margin: (x: 21mm, top: 24mm, bottom: 23mm), header-ascent: 7mm, footer-descent: 7mm,
-  header: [#grid(columns: (1fr, auto), micro[HUMAN–AI INTERACTION & COLLABORATION], micro[GROUP 4   /   2026])#v(3pt)#line(length: 100%, stroke: 0.5pt + hair)],
-  footer: context [#line(length: 100%, stroke: 0.5pt + hair)#v(3pt)#grid(columns: (1fr, auto), micro[WAYMARK   /   MILESTONE 3], micro[#counter(page).display("1")])])
-#show heading.where(level: 1): it => [#v(6pt)#block(text(font: display, weight: "semibold", size: 23pt, fill: green, it.body))#v(4pt)]
-#show raw: set text(font: monofont, size: 0.82em)
-#let tbl(cols, ..data) = {
-  set text(size: 11.1pt)
-  set par(leading: 0.5em)
-  table(columns: cols, align: left + horizon, inset: (x: 7pt, y: 6pt), stroke: none,
-    fill: (x, y) => if y == 0 { mint } else if calc.odd(y) { rgb("f7f8f5") }, ..data)
+#import "report/figures/planning-flow.typ": planning-flow
+#import "report/figures/evidence-zoom.typ": evidence-zoom
+#set document(title: "Waymark", author: "HAICO Group 4",
+  description: "Milestone 3 report on group itinerary planning and review")
+#set page(paper: "a4", margin: (x: 24mm, top: 21mm, bottom: 22mm),
+  numbering: "1", number-align: center)
+#set text(font: "Libertinus Serif", size: 12pt, fill: black, lang: "en")
+#set par(justify: true, leading: 0.68em, spacing: 0.85em)
+#set heading(numbering: none)
+#show heading.where(level: 1): set text(size: 16pt)
+#show heading.where(level: 1): set block(above: 1.1em, below: 0.6em)
+#set figure(gap: 6pt)
+#show figure: set block(above: 12pt, below: 12pt)
+#show figure.caption: set par(justify: false, leading: 0.45em)
+#show figure.caption: set text(size: 10.4pt)
+#let still(file, desc, width: 100%) = image("report/figures/" + file, width: width, alt: desc)
+#let ruled-table(columns, ..cells) = {
+  set text(size: 11pt)
+  set par(justify: false, leading: 0.45em)
+  table(columns: columns, inset: (x: 6pt, y: 6pt), align: left + horizon,
+    stroke: none, table.hline(stroke: 0.7pt), ..cells, table.hline(stroke: 0.7pt))
 }
-#let figlabel(n, body) = caption[#strong[Figure #n.] #body]
-#let nodecell(title, detail) = block(width: 100%, inset: (x: 8pt, y: 5pt), stroke: 0.55pt + hair, radius: 3pt)[
-  #align(center)[#text(size: 11pt, weight: "bold", fill: green, title) \ #text(size: 9.9pt, detail)]
-]
 
-#micro[WORKING SYSTEM REPORT   /   2 DECEMBER 2026]
-#v(3pt)
-#text(font: display, weight: "bold", size: 46pt, fill: green)[Waymark]
-#v(2pt)
-#text(font: display, size: 20pt)[Revising a group itinerary together]
+#align(center, grid(
+  columns: (auto, auto), column-gutter: 8mm, align: horizon,
+  text(font: ("Fraunces", "Libertinus Serif"), weight: "bold", style: "italic", size: 38pt)[Waymark],
+  still("waymark-cover.svg", "Two shared media cards and a Waymark chat message lead to a group itinerary.", width: 27mm),
+))
+#v(5mm)
 
 = 1.1  Motivation & goal
 
-Four friends have agreed to meet at Namba Station at 16:00. The night before, one of them asks to leave the hotel later and skip Osaka Castle. Someone now has to work out what moves, tell the others, and make sure everyone still has the same meeting time. A revised itinerary is useful only if the group can see which commitments it preserves.
+Four friends have lunch together in Tamsui. Mia and Alex want to visit Bopiliao, while Ben and Yuki would rather see Dihua Street. All four still plan to meet at Taipei Main Station at 16:00. When someone updates the afternoon plan in the group chat, how does each traveler know which way to go and when to meet the others?
 
-Our target users are friends who plan trips in an existing group chat. In six informal interviews during Milestone 1, students and young adults described piecing together plans from shared media. Some looked up venues from Reels one by one. In Milestone 2 we proposed keeping those sources with the plan. Waymark implements that idea through shared trip memory and an explicit review step. AI can turn a request into a candidate itinerary. Members can inspect the proposed edits, choose which version to use, and confirm it individually.
+Our target users are friends who plan trips in a group chat. In our six Milestone 1 interviews, one traveler described looking up places from shared Reels one by one. When a delay disrupted that traveler’s own trip, the group searched Google Maps for nearby places and discussed where to go next. Other accounts described one person planning while companions voted or split up when they disagreed. We carried these observations into Waymark. Shared trip memory keeps the suggestion and its source together, and adopting a revision and acknowledging it are two separate actions. One friend can update the itinerary while each traveler can check the plan they are being asked to follow.
 
 = 1.2  Final system & key user flows
 
-The working example is the *Kansai Fall Trip*, a synthetic three-day trip with four members. The accepted itinerary, v1, schedules an 08:30 departure on Day 3 and a morning visit to Osaka Castle. Before the trip, Mia sends the group a request.
+Waymark is designed as a phone app. We built its four screens (AI Chat, Map, Trip and Manage) in Expo and React Native and exported client bundles for Android, iOS and the web. We configured Android and iPhone preview builds with EAS Build. Distributing our iPhone build to registered test devices requires a paid Apple Developer Program membership. For this milestone, the group opens the web version at #link("https://waymark.csie.org")[waymark.csie.org] directly from Discord.
 
-#note[*Mia’s request* #h(6pt) “Start Day 3 at 11:00 and skip Osaka Castle.”]
+The video uses two Taipei examples. In the setup sequence, Alex mentions #raw("@Waymark") in Discord, follows *Open in app* and creates an April 2–4 trip in the Asia/Taipei time zone. *Manage* shows him as the organizer and identifies the linked channel. The planning and review sequence follows a January 15–17 itinerary. The draft, the accepted v1 and its calendar link document the group’s decisions for the January plan. A separate example on p. 3 follows one locally stored trip through review and export.
 
-In a connected trip with planning enabled, Mia selects *Trip → Day 3*, enters the request in *Ask AI*, and sends it. AI Chat opens with Day 3 as context. The planner returns a preview against v1. The demo opens with this proposal already loaded. Three later commitments give the request its context. All times are local to Japan.
-
-#tbl((0.88fr, 1.25fr, 1.3fr),
- [*12:15 · Together*], [*Afternoon · Two groups*], [*16:00 · Together*],
- [Lunch at Shinsekai], [Mia and Yuki visit Umeda Sky Building. Alex and Ben visit Tsutenkaku.], [Everyone meets at Namba Station.],
-)
-
-Alex needs to check two things before accepting the revision. Did the proposal make both morning edits? Can the group still meet at Namba as agreed?
+#figure(still("discord-activation-full.png", "Alex mentions Waymark. The bot asks him to create the trip and offers an Open in app button.", width: 81%),
+  caption: [Alex’s first mention and Waymark’s reply in Discord (1:07).])
 
 #pagebreak()
-#micro[1.2   /   FINAL SYSTEM & KEY USER FLOWS]
-#sub[From a proposed change to a shared decision]
+The group controls which part of its conversation Waymark can read for the trip. The new trip initially shows *Not collecting*. After the four members appear in the app, Mia chooses *From now on* in Discord. As members share places, the bot posts cards for suggestions including Taipei 101, Xiangshan Hiking Trail and Shilin Night Market. A card gives the group a place to react without interrupting the conversation.
 
-Alex opens *Trip*, selects Day 3 and follows *Details*. Under *What changes*, he sees the 11:00 departure and the removal of Osaka Castle. Below the two afternoon branches, the preview still lists Namba Station at 16:00. Alex can read Mia’s source message, use *Change it with AI* when planning is enabled, or choose *Apply* or *Keep original*.
+Chloe asks Waymark to summarize the discussion. The resulting card records seeing Taipei 101 from the outside as a decision. It leaves the evening activity open and offers a vote between the Xiangshan night view and snacks at Shilin Night Market. At 2:52 the two options have two votes each. The card leaves both options visible. Section 1.5 follows what the group did with this tie.
 
-#grid(columns: (0.92fr, 1.08fr), gutter: 17pt, align: top,
-  [#image("evaluation/day3-review/alex-review.png", width: 100%, alt: "Alex sees a pending version 1 preview with Apply and Keep original, two changes and the unchanged day count.")],
-  [#label[After Alex selects Apply] \
-  #image("report/figures/review-applied.png", width: 100%, alt: "Accepted v2 at 11:00 with zero of four confirmations and a Confirm button.")
-  #caption[The group now has v2. Its confirmation count starts at zero. Alex’s edit decision did not record an acknowledgment for anyone.]
-  #v(8pt)
-  #label[After Mia selects Confirm] \
-  #image("report/figures/review-confirmed.png", width: 100%, alt: "Mia sees accepted v2 at 11:00, one of four confirmed, and an Unconfirm button.")
-  #caption[Mia can withdraw her own confirmation. In a separate session Alex sees the same count. The remaining members can still review v2.]
-  ])
-#figlabel(1)[Connected web app, 25 November. The team captured these screens in Chromium using two member sessions and a local SQLite server. The captures predate the visual restyle. The current-build tests on pp. 5–6 check the underlying decisions.]
+The app’s map lists nine places. Opening Yongkang Beef Noodles shows Mia’s Reel and links to her Discord message. For Chun Shui Tang, a member selects Zhongzheng from five addresses. The saved place still shows Chloe’s original suggestion to get bubble tea after Longshan Temple. In the later build, a member can choose *Other branches* on the Discord card to correct Waymark’s initial selection, and the app shows who made the change alongside the old and new branches.
 
-Choosing *Keep original* closes the pending proposal and keeps the castle visit on v1. Under *Manage*, *Export .ics* downloads the current accepted itinerary as a calendar file. Earlier accepted versions remain available through the versioned calendar endpoint.
+#figure(still("map-place-source-full.png", "The full map view shows Yongkang Beef Noodles, Mia’s Reel and the link to the original Discord message.", width: 91%),
+  caption: [The restaurant on the map and Mia’s original recommendation (2:20).])
+
+#figure(still("map-branch-choice-full.png", "Waymark’s map stays visible while a member selects the Zhongzheng branch of Chun Shui Tang from five addresses.", width: 91%),
+  caption: [A member selects the Zhongzheng branch while the surrounding map remains visible (2:26).])
 
 #pagebreak()
-#micro[1.2   /   FINAL SYSTEM & KEY USER FLOWS]
-#sub[Where the itinerary gets its context]
+In the January draft, Shilin and Xiangshan fall on separate evenings. Mia asks to move Shilin to Day 1, Xiangshan to Day 2 and Huashan to Day 3. Ben reads the revision and selects *Apply*. Each traveler confirms v1 individually. At 4/4, Mia selects *Save & finish* and Discord offers the calendar link.
 
-After lunch at Nishiki Market on Day 2, the friends have 13:15–17:30 free. Alex suggests Gion, Ben suggests Arashiyama, and leaving the afternoon open is also an option. The trip summary records lunch as decided and the afternoon as undecided. Members can vote in the Discord poll. In *AI Chat*, selecting Gion from that saved poll asks for a preview of the afternoon and leaves the vote counts intact. The group can explore what a choice would look like before adopting it.
+#figure(
+  stack(dir: ttb, spacing: 5pt,
+    still("discord-first-draft-full.png", "Chloe and Mia request a revision beneath the January draft in Discord.", width: 61%),
+    still("discord-calendar-full.png", "Discord pauses collection and offers a private calendar download for the accepted January itinerary.", width: 61%)),
+  kind: image,
+  caption: [From Mia’s revision request (3:10, top) to the calendar link for January itinerary v1 (3:30, bottom).])
 
-#tbl((1.05fr, 2.4fr),
- [*Surface*], [*What a member can do*],
- [Discord and trip memory], [Choose which messages may be collected. Review imports and summary notes. When a place match is ambiguous, a member can select the intended place.],
- [Map and place details], [Inspect a place, its sources and votes. Preview adding it to a particular day and time, or exclude it from future planning.],
- [AI Chat and Trip], [Ask for a draft or a revision. Inspect changes, warnings and source text. Approve the preview, ask for another change or keep the accepted itinerary.],
- [Manage], [Export the accepted calendar, pause collection after saving, and resume it later.],
-)
+To reproduce a split on one itinerary, open Day 2 of the bundled *Taipei Fall Trip* on a connected server. Under *Edit → Split the group*, choose where the travelers part, assign members and stops to each group, and set the meetup. Select *Use this split → Done* to review the proposal.
 
+#figure(still("manual-split-taipei.svg", "Mia and Alex visit Bopiliao Historic Block and Ben and Yuki visit Dihua Street after lunch at Tamsui Old Street. Both groups meet at Taipei Main Station at 16:00."),
+  caption: [The manual split stored in v2 of the November 21 trip. The two branches share a departure stop and a meetup. All times are local to Taipei.])
+
+Alex applied the split. Mia confirmed v2 in a second session, both saw 1/4, and the calendar contained both visits and the 16:00 meetup. Tapping Group A’s return leg on the map opens *Transport*. A fixed Google Routes reply offered a 21-minute walk–rail–walk option from Bopiliao to the station. *Use* created a proposal for that leg while v2 remained current.
+
+#pagebreak()
 = 1.3  Implementation & AI integration
 
-The Expo/React Native client and the Discord bot share a Fastify server. A revision begun in chat and a decision made in the app refer to the same trip and proposal. The app retrieves the trip after a decision, so a second member can see the version the first member approved.
+Waymark has two entry points. In Discord, a message or a button click reaches the server through the discord.js gateway. The Expo/React Native app sends HTTP requests to Fastify. Both entry points call the same trip services. A SQLite database holds the source messages, place candidates, planning jobs, pending proposals, accepted itineraries and confirmations. This lets two members look up the same decision from different interfaces.
 
-#v(4pt)
-#grid(columns: (1fr, 1fr), gutter: 12pt,
-  nodecell([Expo app], [Phone and browser]), nodecell([Discord bot], [Messages and review buttons]))
-#align(center)[#text(size: 10pt, fill: muted)[↓   shared trip commands   ↓]]
-#block(width: 100%, inset: 6pt, fill: mint, radius: 3pt)[#align(center)[#strong[Fastify server]  ·  routes, review decisions and job queue]]
-#align(center)[#text(size: 10pt, fill: muted)[↙   request or store trip data   ↘]]
-#grid(columns: (1fr, 1fr), gutter: 12pt,
-  nodecell([SQLite], [Sources, jobs, proposals and versions]), nodecell([External adapters], [Models, place facts and routes]))
-#figlabel(2)[Both interfaces act on the same stored trip. External services can supply evidence or a proposed change.]
+#figure(still("system-architecture.svg", "Discord enters through discord.js and the app through Fastify. Both reach the shared trip service and worker. SQLite stores state, OpenRouter handles language tasks, and Google Maps supplies place and route information."),
+  caption: [The two paths into a trip. The worker uses OpenRouter for extraction and planning, and Google Places and Routes for geographic information.])
 
-The server queues model work. A planning request carries the intended day or time window and the version on which the member was working. The client receives a job ID and can retrieve the outcome. A successful job can publish a preview for review. Only a subsequent member decision can adopt it. Keeping these writes separate also lets a job fail without publishing a partial itinerary.
+Consider Chloe’s tea suggestion. The collection settings determine whether the message enters trip memory. A worker sends the authorized text to the extraction model through OpenRouter. Waymark can then look up the extracted name through Google Places. Several branches can share a name. Storing the candidates alongside the source lets the app show the alternatives and lets a member choose the right one. The selected branch becomes available to future plans, and Chloe’s message remains available to the reviewer.
+
+The extraction model also summarizes what the group has decided and what remains open. Each note cites messages in the requested range, and the server checks those references. In the later build (`75244bd`), the summary and planning prompts tell the model who marked a place *Must go*, *Want to*, *No opinion* or *Skip*. If one friend wants to go and another votes to skip, the summary prompt asks the model to keep the choice open and name both voters. The planning prompt gives *Must go* places first priority when scheduling visits.
+
+Milestone 2 (pp. 24 and 41) specifies Claude Haiku 5.5 for reading shared links and Claude Opus 5.5 for drafting and revising itineraries. The implementation selects its extraction and planning models independently in the server configuration. For a revision, it sends the planning model the member’s request, current itinerary, time zone, eligible places, votes and any selected time window. Google Places and Routes can supply opening hours and travel estimates when configured.
+
+In the Taipei filming session, Mia’s Discord message triggered a live OpenRouter planning call. The progress card shows the job reading 12 messages and matching seven places. Her instruction to move Shilin to the first evening appears in the source of the revised preview, which lists Shilin from 18:00 to 21:00 (3:10–3:12). The submitted recording shows the request and result. It does not display OpenRouter’s model ID for the call.
 
 #pagebreak()
-#micro[1.3   /   IMPLEMENTATION & AI INTEGRATION]
-#sub[How a sentence becomes a reviewable proposal]
+When a planning job starts, the server records which itinerary and trip memory it read. The planner returns structured data. A reply can propose edits to an itinerary, draft a new one, ask a clarifying question or explain why a request is infeasible. For a proposed edit, the server checks the referenced places and permitted operations, applies the changes to a preview, and checks the proposed schedule against the selected scope. An invalid response gets one repair attempt with the errors. If that attempt also fails, the job ends without a new proposal.
 
-*Trip context.* The planning prompt includes the current itinerary, trip time zone, non-excluded candidates with source IDs, member votes and notes, confirmed preferences, and any window selected in the interface. For Mia’s revision, this supplies both the castle stop to remove and the afternoon split whose meetup must be preserved.
+#figure(planning-flow(), kind: image,
+  caption: [Mia requests a Day 3 edit in the bundled Taipei trip. Alex reviews the proposed changes before deciding whether to apply them.])
 
-*Model roles.* Milestone 2 assumed fixed models. In the implementation, the server reads the extraction and planning model IDs from its environment and sends requests through OpenRouter. The extraction role identifies place mentions and helps build summaries. The planner can return a patch to an existing plan, a new itinerary, a clarifying question with options, or a reason the request is infeasible. Google Places and Routes can supply dated opening hours and travel estimates. A separate Whisper-compatible service can transcribe audio. The offline app replays sample conversations. The connected app checks the server’s capabilities before offering each service.
+Suppose the group asks Waymark to revise only the morning. The afternoon already includes two separate visits and a 16:00 meetup. The server compares those stops and the meetup time with the accepted itinerary. A proposal that moves the meetup falls outside the requested window and goes back to the model for repair.
 
-*Validation.* The planner requests a strict JSON response. The server checks referenced IDs, applies the proposed edits to a preview, and checks the resulting schedule for conflicts. A scoped revision must respect its date and time window. When the meetup is outside the requested scope, the validator checks the group split and meeting time. Invalid output gets one repair opportunity with the validation errors. A second invalid reply fails the job. These checks can catch a moved meetup. Detecting that a valid patch quietly omitted part of a sentence is harder, as Scenario 1 shows.
+A valid preview still requires a member’s decision. While Alex is reviewing a proposal, someone else could accept a newer itinerary or change a place that the proposal uses. Let $v$ be the current itinerary version and $r$ the revision of planning-relevant trip memory. A pending proposal records the pair $(v_0, r_0)$ from its planning context. Once membership and pending status have been checked, *Apply* requires
+$ (v, r) = (v_0, r_0). $
+For example, a preview built at $(1, 4)$ is stale if a member updates the memory to $(1, 5)$. The version number alone would miss that edit. A matching pair lets the server save the preview as version $v+1$ with an empty set of confirmations. *Keep original* closes the proposal and preserves the accepted itinerary.
 
-#sub[Why two versions are checked at Apply]
-Let $v$ be the accepted itinerary version and $r$ the revision of planning-relevant memory. Each pending proposal records the pair it used, $b=(v_0,r_0)$. After verifying membership and that the proposal is still pending, the server checks
+#figure(still("proposal-review.svg", "Apply checks the itinerary version and memory revision. A match creates a new version with zero confirmations. A mismatch requires a fresh review. Keep original closes the proposal."),
+  caption: [A member can adopt a pending proposal, keep the original or return to a newer trip state. Individual confirmations belong to the accepted version.])
 
-$ (v,r) = (v_0,r_0). $
-
-For a matching pair, *Apply* writes the preview as version $v+1$ and clears the confirmation set for that new version. *Keep original* closes the proposal at $v$. A mismatch makes a proposal stale. For example, Mia can exclude a place while Alex has a preview open. Even if $v$ is still 1, the change from $(1,4)$ to $(1,5)$ prevents Alex from approving a plan based on old memory. Scenario 2 tests this case across two member sessions.
+In the film, Ben’s decision establishes which schedule the group will use. A checkmark appears beside Mia’s name when she confirms that version herself.
 
 #pagebreak()
 = 1.4  Evaluation & findings
 
-We tested three tasks on 2 December 2026 against revision `56ee616` with Node.js 24.2.0. The first two used independent copies of the synthetic Kansai trip. The third began with an empty trip. We exercised the application’s Fastify routes in-process. The review tests used the mobile API client, separate member sessions and on-disk SQLite. For planning and place imports, we ran the real job queue and adapters with scripted OpenRouter and Google Places responses. No live provider credentials were configured.
+We evaluated three tasks using a scripted Taipei walkthrough and controlled replays. The final demo records the messages, choices and times a member could see. We also reproduced the archived Kansai evaluations at revision #raw("5fdc155"). They use fixed model and place-search replies, the server’s job queue, and separate member sessions against SQLite. These checks let us hold a request constant while changing the reply, or inspect the stored itinerary after restarting the server.
 
-#sub[Scenario 1 · Can the planner handle two requested edits?]
-*Task.* Mia asks in Chinese to leave at 11:00 on Day 3 and skip Osaka Castle. We supplied three controlled provider responses to the same request. Each trial began at v1. The test inspected the newly produced proposal separately from the example bundled with the trip.
+First, we tested whether a member could correct an ambiguous place without losing the suggestion behind it. We expected a choice of branches and a link back to the original message. In the film, selecting Zhongzheng resolves Chun Shui Tang and preserves Chloe’s message. In a controlled replay, Ben posts “Riverside café looks nice.” The search returns cafés in Kyoto and Osaka. A fabricated place identifier receives HTTP 422, after which both choices remain available. Ben selects Kyoto. Mia sees that selection linked to Ben’s original message. A message before the collection boundary and another sent after collection paused produced zero import jobs.
 
-*Expected.* A complete response should produce a pending preview with both edits and the 16:00 meetup. An incomplete response should make the missing edit apparent. Moving the meetup outside the request should trigger a correction. None of these responses should change the accepted plan by itself.
+Second, we followed the group’s revision of its three-day draft. Mia asked for Shilin Night Market on the first evening, Xiangshan on the second evening, and Huashan on the third afternoon. We expected each visit to move to its requested slot and the group to see the revised schedule before adopting it.
 
-#tbl((1.05fr, 2.0fr),
- [*Controlled reply*], [*Observed behavior*],
- [Both morning edits], [One attempt. The preview started at 11:00 and removed the castle (2 of 2 edits). Days 1–2, both afternoon groups and the 16:00 meetup were preserved.],
- [Castle removal only], [One attempt. The preview still started at 08:30 (1 of 2 edits). The job succeeded with an empty warnings list. The difference list mentioned only the castle.],
- [Meetup moved to 17:00], [The server requested one repair. The second reply repeated the move. The job failed with `UPSTREAM_UNAVAILABLE` and added no proposal.],
-)
+#figure(kind: table, ruled-table((1fr, 1.25fr, 0.85fr),
+  table.header([*Day*], [*Requested placement*], [*Preview*]), table.hline(stroke: 0.45pt),
+  [Day 1], [Shilin in the evening], [18:00–21:00],
+  [Day 2], [Xiangshan in the evening], [17:30–19:30],
+  [Day 3], [Huashan in the afternoon], [14:30–17:00]),
+  caption: [The three requested visits in the revised Taipei preview (3:12).])
 
-*Member decision.* Alex opened the newly generated complete proposal and applied it. The stored v2 matched its preview. Mia confirmed from her own session, and Alex read back 1/4 confirmed. In the incomplete trial Alex chose *Keep original*. Both sessions retained v1. The job with the invalid meetup produced nothing for Alex to approve.
+#figure(evidence-zoom("request", width: 72%), kind: image,
+  caption: [Discord shows the proposed times and Mia’s source message together (3:12).])
 
-#note(color: warm)[*Finding.* The difference list accurately described the castle removal, yet gave no indication that the 11:00 request was missing. Controlled replies demonstrate this failure mode. Its frequency under a deployed model remains unknown.]
-
-#pagebreak()
-#micro[1.4   /   EVALUATION & FINDINGS]
-#sub[Scenario 2 · Can two members finish the same revision?]
-
-*Task and expectation.* Starting from the bundled Day 3 proposal, Alex reviews both edits, applies them, and Mia confirms from a separate session. In a fresh run she chooses *Keep original*. We expected both members and the calendar export to agree on the outcome, including after a database restart.
-
-#tbl((1.1fr, 2.1fr),
- [*Check*], [*Actual behavior*],
- [Apply and confirm], [Apply created v2 with 0/4 confirmations. Mia’s confirmation raised it to 1/4 for both members. Reopening the same database retained v2 and Mia’s confirmation.],
- [Schedule and export], [Departure moved from 08:30 to 11:00. Days 1–2 and both Day 3 branches were identical to v1. The v1 calendar contained 7 events and v2 contained 6. Osaka Castle appeared only in v1. The 16:00 Namba meeting appeared in v2.],
- [Keep original], [The proposal closed, pending count fell to zero and v1 retained the castle. Alex’s later Apply returned HTTP 409, `ALREADY_DECIDED`.],
- [Concurrent edit], [While Alex reviewed, Mia excluded Arashiyama in Kyoto. Memory advanced from 4 to 5. Alex’s Apply returned HTTP 409, `STALE_BASE`. Mia’s edit persisted and the accepted v1 stayed intact.],
-)
-
-The stale check protected newer input but invalidated the Osaka preview after an unrelated change about Kyoto.
-
-#sub[Scenario 3 · Which Riverside café did Ben mean?]
-
-*Task and expectation.* On a new trip, Mia authorizes collection from message 5001 onward. Ben posts “Riverside café looks nice.” A place search returns two cafés with the same name, one in Kyoto and one in Osaka. The system should preserve the source, let Ben choose the city, and ignore messages before the authorized range or after collection is paused.
-
-*Actual behavior.* One extraction and one place search produced one unresolved candidate with two choices. A fabricated place ID received HTTP 422 and left the candidate untouched. Ben selected Kyoto. Mia then saw the same candidate marked *resolved*, its source still linked to Ben’s message 5002, and memory at revision 2. Message 5000 and a new message sent after Mia paused collection created zero import jobs. Only 5002 remained in trip memory.
-
-*Finding.* The group could correct an ambiguous place without losing who suggested it. We delivered messages at the server entry point used by the Discord adapter. Live Discord event delivery and live place-search quality require separate tests.
+All three visits landed in the requested slots. The preview cited Mia’s and Ben’s messages alongside the new times.
 
 #pagebreak()
+Third, we checked what the group could see after adopting the Taipei itinerary. When Ben selected *Apply*, the revised schedule became v1. The Discord card displayed the version number and a checkmark beside each member who confirmed it. At 3:24, Mia, Alex, Ben and Chloe each had a checkmark, bringing the count to 4/4. Mia then selected *Save & finish*. At 3:30, Discord showed that collection had paused and offered a private calendar download for the same January itinerary.
+
+#figure(evidence-zoom("confirmation", width: 94%), kind: image,
+  caption: [The four members have confirmed itinerary v1. The group can now save it and finish collecting messages (3:24).])
+
+The controlled Kansai replay let us check the same workflow across two sessions and a server restart. Applying a revision created v2 with 0/4 confirmations. Mia confirmed from a second session, and both sessions showed 1/4. After the restart, the server still returned v2 with Mia’s confirmation. The exported calendar reflected the accepted revision. It contained six events, including the 16:00 meetup, compared with seven in v1.
+
+We also checked what happens when a member chooses *Keep original* or returns to an older preview. Keeping the original preserved v1. In a separate run, trip memory changed from revision 4 to 5 while a proposal was pending. When the member tried to apply it, the server returned HTTP 409 and the group stayed on v1.
+
+All three controlled replays matched the archived Kansai results in `report/evaluation/`.
+
+#pagebreak(weak: true)
 = 1.5  Limitations & future work
 
-*Helping a reviewer notice omissions.* In Scenario 1, the app showed the correct list of edits for an incomplete proposal. A traveler who read only that list could miss the unchanged 08:30 departure. We would place the original request next to the proposed differences and mark each requested change as satisfied, unresolved or in conflict. A repeat of the removal-only trial should flag the missing departure before Apply.
+Four friends vote on how to spend an evening in Taipei. Two choose the night view from Xiangshan and two choose Shilin Night Market. They can change or withdraw their votes, but Waymark has no tie-breaking rule. In the film, the planner finds room for both across two evenings and Mia changes their order. What should Waymark do if the group has only one evening left?
 
-*Keeping a useful preview after an unrelated edit.* The stale-base case exposed a tradeoff between protecting shared decisions and asking members to redo work. A more selective check could compare the days, places and constraints that the proposal actually used. Before adopting it, we would test both an unrelated Kyoto exclusion and an edit to the Namba meetup that must still block Apply.
+#figure(evidence-zoom("tie", width: 85%), kind: image,
+  caption: [Discord’s summary leaves the evening open. Two members voted for the Xiangshan night view and two for Shilin Night Market (2:52).])
 
-*What remains to test with travelers.* The deterministic runs establish how Waymark handles specific replies, decisions and conflicts. They leave open whether travelers notice an omitted request, whether an actual model produces useful revisions on unfamiliar trips, and how long that takes. A next study would give pairs of travelers a new itinerary and a two-part change request, then record which omissions they catch before approval. Real Discord, maps and model services and a physical phone also need a connected end-to-end run. Creating a new afternoon split manually remains unsupported in this build.
+The same 2–2 tally could mean that everyone would enjoy either outing, or that one traveler cannot manage the climb. Even if that traveler also marks Xiangshan *Skip* on its place card, the planner learns who objected but still has to ask why. Picking the shorter route would give travel time a weight nobody agreed on. Splitting up would assume the friends value their first choices more than spending the evening together.
 
-#sub[Reproducing the results]
-From the repository’s `milestone3/` directory, install the locked dependencies with `npm ci`. The following commands print the observations in this report using synthetic data. They can be run without a provider key.
-
-#note[
-#raw("node --import tsx report/evaluation/ai-replay.mjs\nnode --import tsx report/evaluation/review.mjs\nnode --import tsx report/evaluation/memory.mjs", block: true)
-]
-
-The adjacent `ai-results.json`, `review-results.json` and `memory-results.json` contain the recorded outputs. Independent reruns produced identical JSON for each script.
-
-*Broader regression run.* All 253 tests across 34 files passed, with none skipped. Ten of those tests exercised the Discord integration with a simulated Discord connection. They covered message collection, voting on places, reviewing and confirming an itinerary, calendar export, and recovery after a restart. The mobile and server workspaces also passed TypeScript checking. Commands and results are recorded in `report/evaluation/regression.json`.
+We would first ask, “Would either outing work for you, or would one be difficult?” The AI could then compare return times, or suggest a meetup if the friends are willing to split up. If they still want to stay together, they could agree to let one pair choose this evening and the other choose a later activity. We would ask each traveler privately whether the outcome was acceptable and whether they felt they had a say, especially those whose first choice was set aside.
