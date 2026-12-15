@@ -3,13 +3,13 @@
 Sections 3 and 4 (technical part) of the Milestone 4 talk, in the Milestone 2 "Riso paper" style, with the icons, divider art and footer of the group deck:
 
 - **3 · AI Harnessing Methods, about 3.5 minutes:** divider, architecture, the life of a Discord message, one real request through the harness (case T04 from the evaluation log), the system prompt and prompt template, and retrieval from the SQLite trip memory. The four-layer pipeline, its risks and a real answer are in the appendix.
-- **4 · Evaluation Results, technical part, 2.5 minutes:** divider, design, results, failure cases. The user study follows in the same section.
+- **4 · Evaluation Results, technical part, 2.5 minutes:** divider, design, results (pass rate and wrong plans), the other metrics (time and travel errors, message accuracy, latency), failure cases. The user study follows in the same section.
 
 Speaker notes with timings are comments above each slide in `technical_evaluation.typ`. Everything after the "A" divider is backup for Q&A: the six experiments one slide each, definitions, full tables and statistics.
 
 | File | Contents |
 |---|---|
-| `technical_evaluation.pdf` | The built deck: 10 main pages (2 dividers, 8 slides) and the appendix |
+| `technical_evaluation.pdf` | The built deck: 11 main pages (2 dividers, 9 slides) and the appendix |
 | `technical_evaluation.typ` | Deck source; reads every number from `data/technical.json` |
 | `data/technical.json` | Numbers for the slides, written by `tools/make_data.py`; do not edit |
 | `tools/make_data.py` | Collects the numbers from `../technical/analysis/out/` and `../technical/results/` (no new statistics) |

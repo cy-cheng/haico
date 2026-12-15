@@ -2,7 +2,7 @@
 // in the Milestone 2 "Riso paper" style. Build: make  (fonts from milestone2/slides_presentation/fonts).
 // Every number comes from data/technical.json, which tools/make_data.py writes from
 // ../technical/analysis/out and ../technical/results. Do not type numbers into this file.
-// Main part: two dividers and eight slides, about 6 minutes. Everything else is in the appendix for Q&A.
+// Main part: two dividers and nine slides, about 6.5 minutes. Everything else is in the appendix for Q&A.
 #import "theme.typ": *
 #show: setup
 #show raw: set text(font: f-mono, size: 10.5pt)
@@ -578,6 +578,46 @@
         put(bx + n * unit + 0.2cm, y - 0.1cm, 2cm, text(font: f-display, size: 15pt, weight: 600, fill: if n > 0 { tomato.darken(10%) } else { ink })[#n])
       }
     }
+  })
+]
+
+// 4b2 — the other metrics, about 40 seconds.
+// Say: time and travel errors: Waymark has the fewest on both models, none on Sonnet, and on Haiku its travel
+// check warns the group about every one. Messages that contradict their own plan: the harness does not help;
+// Waymark and No checks reorder stops, the server re-times them, and the message keeps the old time (next slide).
+// Latency: Waymark's median answer is faster than Plain prompt's, but a repair call makes its slowest answers slower.
+#slide(title: [Fewer time errors, but not a more accurate message], kicker-text: [Technical evaluation], accent: cobalt)[
+  #frame({
+    put(0cm, 0.05cm, 26.7cm, statement[Waymark makes #hl(c: cobalt)[the fewest time and travel errors]#[;] its messages are no more accurate.])
+    let (pw, gap) = (8.4cm, 0.9cm)
+    let panel(i, label, unit, get, fmt, scale, takeaway) = {
+      let x = i * (pw + gap)
+      put(x, 1.55cm, pw, v-label(label, size: 10.5pt))
+      put(x, 2.05cm, pw, text(size: 12.5pt, fill: muted, unit))
+      for (gi, m) in D.models.enumerate() {
+        let gy = 2.75cm + gi * 2.65cm
+        put(x, gy, pw, text(font: f-display, size: 15pt, weight: 600, m))
+        for (ci, c) in C.enumerate() {
+          let y = gy + 0.65cm + ci * 0.58cm
+          let v = get(m, c)
+          put(x, y - 0.05cm, 3.4cm, ckey(c, size: 12.5pt, full: true))
+          let bx = x + 3.4cm
+          if v > 0 { put(bx, y, v * scale, box(width: v * scale, height: 0.38cm, fill: ccol.at(c), stroke: 0.8pt + ink, radius: (right: 3pt))) }
+          else { put(bx, y - 0.05cm, 0.1cm, line(start: (0cm, 0cm), end: (0cm, 0.48cm), stroke: 1.2pt + ink)) }
+          put(bx + v * scale + 0.18cm, y - 0.1cm, 2.2cm, text(font: f-display, size: 14pt, weight: 600, fmt(v)))
+        }
+      }
+      put(x, 8.25cm, pw, par(leading: 0.4em, text(size: 14pt, takeaway)))
+    }
+    panel(0, [Time and travel errors], [answers with an error, of #F(son, "W").runs],
+      (m, c) => F(m, c).bad, v => str(v), 0.42cm,
+      [On Haiku, Waymark warned the group about all #F(hai, "W").warned of its travel errors.])
+    panel(1, [Message accuracy], [messages that contradict their plan, of #MS(son, "W").checked],
+      (m, c) => MS(m, c).confirmed, v => str(v), 0.42cm,
+      [No better with the harness: a reorder moves lunch, the message keeps the old time.])
+    panel(2, [Latency], [median seconds per edit request],
+      (m, c) => E(m, c).median_s, v => str(calc.round(v, digits: 1)), 0.33cm,
+      [Usually faster than Plain prompt. The slowest, #E(son, "W").max_txt s, made a repair call.])
   })
 ]
 
