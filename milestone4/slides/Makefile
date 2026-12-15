@@ -1,15 +1,16 @@
+ROOT := ../..
+FONTS := $(ROOT)/milestone2/slides_presentation/fonts
+PDF := ../GROUP_4_MILESTONE_4_SLIDES.pdf
 TYPST ?= typst
-FONTS ?= ../../milestone2/slides_presentation/fonts
+FLAGS := --root $(ROOT) --ignore-system-fonts --font-path $(FONTS)
 
-.PHONY: all data help
+.PHONY: all watch data
+all:
+	$(TYPST) compile $(FLAGS) slides.typ $(PDF)
 
-all: technical_evaluation.pdf
+watch:
+	$(TYPST) watch $(FLAGS) slides.typ $(PDF)
 
-technical_evaluation.pdf: technical_evaluation.typ theme.typ data/technical.json
-	$(TYPST) compile --font-path $(FONTS) technical_evaluation.typ technical_evaluation.pdf
-
+# Rewrite data/technical.json from ../technical/analysis/out and ../technical/results.
 data:
 	python3 tools/make_data.py
-
-help:
-	@printf '%s\n' 'make        Build technical_evaluation.pdf' 'make data   Rewrite data/technical.json from ../technical/analysis/out and results'

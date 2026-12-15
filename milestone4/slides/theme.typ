@@ -1,5 +1,5 @@
 // ───────────────────────────────────────────────────────────────
-//  "Riso paper" theme, copied from milestone2/slides_presentation/theme.typ (only talk-short changed)
+//  "Riso paper" theme — cream stock, serif type, misregistered ink
 // ───────────────────────────────────────────────────────────────
 #import "@preview/cetz:0.4.2"
 
@@ -28,16 +28,16 @@
 #let tint(c, p: 72%) = c.lighten(p)
 
 // ── type ───────────────────────────────────────────────────────
-#let f-display = ("Fraunces", "GenRyuMin2 TC R")
-#let f-body    = ("Newsreader 16pt", "GenRyuMin2 TC R")
-#let f-mono    = ("IBM Plex Mono", "JuliaMono")
+#let f-display = "Fraunces"
+#let f-body    = "Newsreader 16pt"
+#let f-mono    = "IBM Plex Mono"
 
 // Type hierarchy shared by every content page.
 #let slide-title-size = 25pt
 #let key-statement-size = 24pt
 #let takeaway-size = 22pt
 
-#let talk-short = [Waymark / HAICO 2026 / Group 4]
+#let talk-short = [Waymark  /  HAICO 2026  /  Group 4]
 
 // the five questions are presenter-only scaffolding; flip to true while rehearsing
 #let show-tracker = false
