@@ -212,3 +212,22 @@
   put(5.7cm, 0.3cm, 6cm, stamp(c: plum, angle: -3deg, size: 10pt)[definitions · tables · tests])
 })
 
+
+// ── tiny cross-links between main slides and the appendix ──
+// anchor("key") marks a slide; see(..) lists appendix slides at the bottom right with their page numbers;
+// back("key") on an appendix slide links to the main slide that leads to it. Page numbers follow the build.
+#let anchor(key) = [#metadata(("slide-anchor", key))]
+#let anchor-of(key) = query(metadata).find(m => m.value == ("slide-anchor", key))
+#let xlink(key, name) = context {
+  let m = anchor-of(key)
+  if m == none { return text(fill: tomato)[?#key] }
+  let n = counter(page).at(m.location()).first()
+  link(m.location(), [#name #n])
+}
+#let xlinks(lead, items) = place(bottom + right, dx: -0.8cm, dy: 0.66cm,
+  text(font: f-display, style: "italic", size: 10pt, fill: muted, {
+    lead
+    items.map(((key, name)) => text(fill: cobalt.darken(10%), xlink(key, name))).join([ · ])
+  }))
+#let see(..items) = xlinks([Appendix: ], items.pos())
+#let back(key, name: [back to p.]) = xlinks([], ((key, [↩ #name]),))

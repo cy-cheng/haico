@@ -14,6 +14,8 @@
 // list, and if it still fails nothing is published. Code, not the model, calls Places and Routes.
 // Layer 4: a proposal card; members apply it or keep the original. Haiku 5.5 reads shared links.
 #slide(title: [One request passes four layers], kicker-text: [Backup · AI Harnessing · Four layers], accent: tomato)[
+  #anchor("four-layers")
+  #back("arch")
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[The model only #hl(c: tomato)[proposes]. Code checks; members decide.])
     let (y, nh, gap) = (3.9cm, 4.8cm, 0.8cm)
@@ -56,6 +58,8 @@
 // deterministic checks and one repair. Members: nothing changes until someone presses Apply, and only if the trip
 // has not changed since. The technical evaluation tests layers 1-3; the user study tests layer 4.
 #slide(title: [Each layer answers one risk], kicker-text: [Backup · AI Harnessing · Risks], accent: tomato)[
+  #anchor("risks")
+  #back("arch")
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[Each layer blocks #hl(c: tomato)[one way the AI goes wrong].])
     let (x0, w, gap) = (3.1cm, 5.3cm, 0.85cm)
@@ -93,6 +97,8 @@
 // warnings. Because the answer is a list of edits, the card shows exactly what changes, with the chat messages
 // it used. A question or a decline gets its own card; nothing changes until a member applies it.
 #slide(title: [The answer is a short list of edits], kicker-text: [Backup · AI Harnessing · Example answer], accent: tomato)[
+  #anchor("example")
+  #back("trace")
   #frame({
     let ex = D.example_patch
     put(0cm, 0.05cm, 26.7cm, statement[So the card shows #hl(c: tomato)[exactly what changes].])
@@ -124,6 +130,8 @@
 
 // BACKUP — scorecard, about 45 seconds. The next six slides each expand one row.
 #slide(title: [Six experiments, one verdict each], kicker-text: [Backup · Overview], accent: teal)[
+  #anchor("overview")
+  #back("design")
   #frame({
     let verdict(kind) = {
       let (c, label) = (
@@ -163,6 +171,8 @@
 // Say: one column per case, three runs per condition. Only three cases differ, and each is fixed by a
 // different part of the harness. The other nine pass every run in every condition.
 #slide(title: [On Sonnet, every Waymark run passes], kicker-text: [Backup · 01 Edit reliability · Sonnet 5.5], accent: cobalt)[
+  #anchor("exp1")
+  #back("results")
   #frame({
     let m = son
     let g = D.grid.at(m)
@@ -217,6 +227,8 @@
 // BACKUP — Experiment 2, about 40 seconds.
 // Say: same cases, smaller model. W drops, the others rise. But W fails safe: it holds back.
 #slide(title: [On Haiku, the ranking flips], kicker-text: [Backup · 02 Transfer to Haiku 5.5], accent: marigold)[
+  #anchor("exp2")
+  #back("results")
   #frame({
     put(0cm, 0cm, 13.2cm, v-label([Runs that pass, of #E(son, "W").runs], size: 10pt))
     put(0cm, 0.6cm, 13.2cm, cetz.canvas(length: 1cm, {
@@ -267,6 +279,8 @@
 // Say: here the model chooses places, order and times. All three conditions make nearly the same plans.
 // Example P03: every Sonnet plan fits 5 of 7 must-go places; the solver fits all 7 with spare time.
 #slide(title: [Planning a whole day: the same plans, with little spare time], kicker-text: [Backup · 03 Open planning], accent: teal)[
+  #anchor("exp3")
+  #back("failure")
   #frame({
     let p = D.p03
     let short = (dihua: [Dihua Street], cafeMaple: [Maple Leaf Cafe], dintaifung: [Din Tai Fung], taipei101: [Taipei 101],
@@ -311,6 +325,8 @@
 // BACKUP — Experiment 4, about 35 seconds.
 // Say: one square per answer; red has a time or travel error. Mostly too little travel time.
 #slide(title: [Fewer time and travel errors with W, and W flags each one], kicker-text: [Backup · 04 Time & travel feasibility], accent: tomato)[
+  #anchor("exp4")
+  #back("other")
   #frame({
     let (sx, pitch, sq, sw) = (2.7cm, 0.39cm, 0.31cm, 0.25cm)
     let n-e = n-edit * n-runs
@@ -360,6 +376,8 @@
 // Say: the plan is right, the message is not. W and A1 reorder the stops, the server re-times them,
 // and lunch moves to 14:00, but the message still says 12:30.
 #slide(title: [The explanation can contradict the plan], kicker-text: [Backup · 05 Explanation matches the plan], accent: plum)[
+  #anchor("exp5")
+  #back("other")
   #frame({
     let ex = D.messages.example
     let parts = ex.quote.split(ex.claimed)
@@ -397,6 +415,8 @@
 // Say: one dot per answer. A patch is shorter to write than a whole itinerary, so W is usually faster;
 // the repair call makes its slowest answers slower.
 #slide(title: [W usually answers sooner, but its slowest answers are slower], kicker-text: [Backup · 06 Latency · edit requests], accent: cobalt)[
+  #anchor("exp6")
+  #back("other")
   #frame({
     let (ax, aw, smax) = (2.9cm, 19.6cm, 32)
     let xs(s) = ax + s / smax * aw
@@ -433,6 +453,8 @@
 
 // BACKUP — summary and next steps, about 40 seconds.
 #slide(title: [What the harness does, and what to fix next], kicker-text: [Backup · Summary], accent: plum)[
+  #anchor("summary")
+  #back("limits")
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[The harness keeps plans #hl(c: plum)[within the rules]. It does not make better plans.])
     let col(x, c, label, body) = put(x, 1.45cm, 8.5cm, v-sheet(8.5cm, 6.55cm, c, {
@@ -466,6 +488,8 @@
 ]
 
 #slide(title: [The three conditions in detail], kicker-text: [Backup · Setup · Conditions], accent: cobalt)[
+  #anchor("conditions")
+  #back("design")
   #spec-table((4.6cm, 1fr, 8.3cm), ([Part], [W · Waymark  (A1 = W without validator and repair)], [B0 · plain prompt]), (
     ([Model], [Sonnet 5.5 or Haiku 5.5 through the same adapter, at the provider's default temperature], [The same]),
     ([Trip facts], [Structured trip memory: candidate places with fixed IDs, votes, notes, chat sources, frozen opening hours], [The same facts as readable plain text]),
@@ -479,6 +503,8 @@
 ]
 
 #slide(title: [The #n-edit edit requests], kicker-text: [Backup · Setup · Test cases], accent: cobalt)[
+  #anchor("edit-cases")
+  #back("design")
   #let kind = (proposal: [edit], clarify: [ask], infeasible: [decline], no_change: [no change], decline: [decline])
   #spec-table((1.6cm, 1fr, 4.2cm), ([Case], [Request and what makes it hard], [Right answer]),
     edit-cases.map(k => (k.id, [#k.title#if k.seen [ #text(fill: muted)[(seen during development)]]], k.kinds.map(x => kind.at(x)).join[ or ])),
@@ -486,6 +512,8 @@
 ]
 
 #slide(title: [The #n-open open-planning requests], kicker-text: [Backup · Setup · Test cases], accent: teal)[
+  #anchor("open-cases")
+  #back("design")
   #spec-table((1.6cm, 1fr, 4.2cm), ([Case], [Request], [Feasible plans]),
     open-cases.map(k => (k.id, k.title, align(right, thousands(D.open_feasible_plans.at(k.id))))),
     teal, size: 14pt)
@@ -494,6 +522,8 @@
 ]
 
 #slide(title: [How an edit run is scored], kicker-text: [Backup · Experiments 1 and 2], accent: cobalt)[
+  #anchor("scoring")
+  #back("results")
   #box(width: 27cm, height: 11cm, {
     put(0cm, 0cm, 12.6cm, {
       set par(leading: 0.42em)
@@ -527,6 +557,8 @@
 ]
 
 #slide(title: [Why the differences are not significant], kicker-text: [Backup · Statistics], accent: cobalt)[
+  #anchor("stats")
+  #back("results")
   #let ok(m, k, c) = D.grid.at(m).at(k).at(c).filter(x => x == "ok").len()
   #let gap-of(m, k) = ok(m, k, "W") - ok(m, k, "B0")
   #let ids = edit-cases.map(k => k.id)
@@ -557,6 +589,8 @@
 ]
 
 #slide(title: [Experiment 2: what we expected before the run], kicker-text: [Backup · 02 Transfer to Haiku 5.5], accent: marigold)[
+  #anchor("exp2-pre")
+  #back("results")
   #let r(m, c) = E(m, c).successes / E(m, c).runs
   #let pp(m, a, b) = calc.round((E(m, a).successes - E(m, b).successes) / E(m, a).runs * 100, digits: 1)
   #spec-table((7.6cm, 3.2cm, 1fr), ([Expectation, written before the run], [Result], [What happened]), (
@@ -575,6 +609,8 @@
 ]
 
 #slide(title: [Experiment 3: criteria and full results], kicker-text: [Backup · 03 Open planning], accent: teal)[
+  #anchor("exp3-full")
+  #back("failure")
   #let cols = D.models.map(m => C.map(c => (m, c))).flatten().chunks(2)
   #let row(label, f) = (label, ..cols.map(((m, c)) => f(O(m, c))))
   #num-table((8.1cm, ..range(6).map(_ => 1fr)),
@@ -594,6 +630,8 @@
 ]
 
 #slide(title: [Experiment 4: what counts as a time or travel error], kicker-text: [Backup · 04 Time & travel feasibility], accent: tomato)[
+  #anchor("exp4-def")
+  #back("other")
   #box(width: 27cm, height: 11cm, {
     put(0cm, 0cm, 12.4cm, ppar(leading: 0.45em, text(size: 15pt)[
       A deterministic check against the frozen opening hours and travel times.
@@ -618,6 +656,8 @@
 ]
 
 #slide(title: [Experiment 5: the checker and the blind check], kicker-text: [Backup · 05 Explanation matches the plan], accent: plum)[
+  #anchor("exp5-check")
+  #back("other")
   #box(width: 27cm, height: 11cm, {
     put(0cm, 0cm, 12.2cm, ppar(leading: 0.45em, text(size: 14.5pt)[
       *The checker* (message-check.mjs, no LLM) reads the model-written part of every explanation (its warnings, reasons and questions), finds each clock time and the places around it, and checks it against the plan the answer would apply: stop times, the day's departure, opening hours and stated free time.
@@ -636,6 +676,8 @@
 ]
 
 #slide(title: [Experiment 6: latency in full], kicker-text: [Backup · 06 Latency], accent: cobalt)[
+  #anchor("exp6-full")
+  #back("other")
   #box(width: 27cm, height: 11cm, {
     put(0cm, 0cm, 15cm, num-table((3.4cm, 1.3cm, 1fr, 1fr, 1fr),
       ([Model], [], [Edit · median s], [Edit · slowest s], [Open · median s]),
@@ -654,6 +696,8 @@
 ]
 
 #slide(title: [Measured, but not used for verdicts], kicker-text: [Backup · Dropped measures], accent: muted)[
+  #anchor("dropped")
+  #back("limits")
   #spec-table((6.2cm, 1fr), ([Measure], [Why it is not a verdict]), (
     ([LLM judges' usefulness and communication scores],
       [Two blind judges (GPT-6.2 Sol, Gemini 4 Hydrogen) agree only moderately: weighted κ #D.judges.usefulness on usefulness, #D.judges.communication on communication, κ #D.judges.faithful on “faithful”. No person checked them. Objective plan scores replace them; the judges only pick the Experiment 5 sample.]),
@@ -665,6 +709,8 @@
 ]
 
 #slide(title: [Reproduce every number], kicker-text: [Backup · Data and scripts], accent: muted)[
+  #anchor("repro")
+  #back("limits")
   #box(width: 27cm, height: 11cm, {
     put(0cm, 0cm, 27cm, block(fill: paper2, inset: 12pt, radius: 4pt, width: 27cm, ```sh
 cd milestone4/technical

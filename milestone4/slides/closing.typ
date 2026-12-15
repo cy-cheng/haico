@@ -1,5 +1,6 @@
 #import "theme.typ": *
 #import "figures.typ": *
+#import "tech-common.typ": anchor, see
 
 #divider("5", [Waymark], [Limitations \ & #em(tomato)[Future Work]],
   [How can we help people spot a missing edit?], tomato, cetz.canvas(length: 1cm, {
@@ -11,6 +12,8 @@
   }))
 
 #slide(title: [A valid schedule can still miss a request], kicker-text: [Limitations & future work], accent: tomato)[
+  #anchor("limits")
+  #see(("summary", [Summary]), ("dropped", [Dropped measures]), ("repro", [Reproduce]))
   #scene({
     put(0cm, 0.05cm, 26.9cm, words([The change list shows what the AI edited. Members still have to spot what it left out.], size: 19pt))
     put(0cm, 1.9cm, 13.04cm, v-sheet(12.94cm, 5.86cm, tomato, {

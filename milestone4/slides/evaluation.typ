@@ -10,6 +10,8 @@
 // scored against every feasible plan. Three set-ups, two models, 3 runs each: 324 answers. Opening hours and travel
 // times are frozen; the case, not the run, is the unit of analysis.
 #slide(title: [Does the harness make the planner more reliable?], kicker-text: [Technical evaluation], accent: cobalt)[
+  #anchor("design")
+  #see(("overview", [Overview]), ("conditions", [Set-ups]), ("edit-cases", [Edit requests]), ("open-cases", [Whole-day requests]), ("scoring", [Scoring]))
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[Plain prompt gets the same facts, so #hl(c: cobalt)[any gap comes from the harness].])
     let col(x, c, label, body) = put(x, 1.7cm, 8.5cm, v-sheet(8.5cm, 6.9cm, c, {
@@ -48,6 +50,8 @@
 // Plain prompt hands over 8 wrong plans. On Haiku, Waymark passes fewer runs than Plain prompt, but 4 of its 5 misses
 // are held back and only 1 is a wrong plan. Only 3 of 12 cases differ, so no difference is significant.
 #slide(title: [On Sonnet, the harness stops wrong plans], kicker-text: [Technical evaluation], accent: cobalt)[
+  #anchor("results")
+  #see(("exp1", [Sonnet runs]), ("exp2", [Haiku runs]), ("exp2-pre", [Expectations]), ("scoring", [Scoring]), ("stats", [Statistics]))
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[Plain prompt hands over #E(son, "B0").wrong_plan wrong plans#[;] #hl(c: cobalt)[Waymark none].])
     let (pass-c, held-c, wrong-c) = (faint.lighten(35%), marigold, tomato)
@@ -86,6 +90,8 @@
 // Waymark and No checks reorder stops, the server re-times them, and the explanation keeps the old time (next slide).
 // Latency: Waymark's median answer is faster than Plain prompt's, but a repair call makes its slowest answers slower.
 #slide(title: [Fewer time errors, but not a more accurate explanation], kicker-text: [Technical evaluation], accent: cobalt)[
+  #anchor("other")
+  #see(("exp4", [Time and travel]), ("exp4-def", [Definitions]), ("exp5", [Explanations]), ("exp5-check", [Checker]), ("exp6", [Latency]), ("exp6-full", [Latency in full]))
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[Waymark makes #hl(c: cobalt)[the fewest time and travel errors]#[;] its explanations are no more accurate.])
     let (pw, gap) = (8.4cm, 0.9cm)
@@ -126,6 +132,8 @@
 // minutes spare. And the explanation can contradict the plan: after a reorder (T08), lunch moved to 14:00 but the
 // explanation says 12:30; 11 of 12 flagged answers are this case. Next: check the explanation inside the validator.
 #slide(title: [Where the harness does not help], kicker-text: [Technical evaluation], accent: plum)[
+  #anchor("failure")
+  #see(("exp3", [Whole-day plans]), ("exp3-full", [Criteria]), ("exp5", [Explanations]))
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[The checks guard the rules, #hl(c: plum)[not quality or the explanation].])
     let p = D.p03

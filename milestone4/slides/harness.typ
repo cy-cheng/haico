@@ -12,6 +12,8 @@
 // Sonnet 5.5 plans), check the answer and repair once, then post a proposal card. Google gives opening hours and travel
 // times. Only a member's Apply on a current proposal writes a new version to SQLite.
 #slide(title: [Architecture], kicker-text: [AI Harnessing], accent: teal)[
+  #anchor("arch")
+  #see(("four-layers", [Four layers]), ("risks", [Risks]))
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[Two ways in, #hl(c: teal)[one shared trip]. Members decide every change.])
     put(0cm, 1.2cm, 27cm, cetz.canvas(length: 1cm, {
@@ -80,6 +82,8 @@
 // and tap Generate plan. Sonnet drafts, code checks and repairs once, and members apply and confirm. Every AI step is
 // followed by a check in code or a decision by people.
 #slide(title: [The life of a Discord message], kicker-text: [AI Harnessing], accent: tomato)[
+  #anchor("life")
+  #see(("four-layers", [Four layers]), ("risks", [Risks]))
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[Every AI step is followed by #hl(c: cobalt)[a check or a vote].])
     put(0cm, 1.45cm, 27cm, cetz.canvas(length: 1cm, {
@@ -140,6 +144,8 @@
 // If asked: the same model without the check handed this plan to the group in all three runs. We use no
 // fine-tuning (no labelled data) and no vector search (one trip fits in the prompt).
 #slide(title: [One real request through the harness], kicker-text: [AI Harnessing], accent: tomato)[
+  #anchor("trace")
+  #see(("example", [Example answer]), ("conditions", [Set-ups]))
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[The first answer broke the 16:00 meetup#[;] #hl(c: tomato)[the check sent it back] and the group was asked.])
     let (cw, gap, y0) = (6.15cm, 0.8cm, 2.0cm)
@@ -231,6 +237,8 @@
 // The user message is a template: the trip rendered as JSON from SQLite on every call, headed by a line that says the
 // text inside is quoted from members, not instructions. The other six prompts follow the same pattern.
 #slide(title: [System prompt and prompt template], kicker-text: [AI Harnessing], accent: tomato)[
+  #anchor("prompts")
+  #see(("conditions", [Set-ups]), ("example", [Example answer]))
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[Rules stay fixed; #hl(c: tomato)[the trip goes in as data].])
     let card(x, w, c, label, sub, body) = put(x, 1.55cm, w, v-sheet(w, 7.6cm, c, {
@@ -274,6 +282,8 @@
 // retrieves only this trip and hands every item to the model with its ID, so the model can only refer to things that
 // exist. One trip fits in the prompt, so we need no vector search. Jobs and costs are logged in the same file.
 #slide(title: [Retrieval: the trip memory in SQLite], kicker-text: [AI Harnessing], accent: tomato)[
+  #anchor("retrieval")
+  #see(("four-layers", [Four layers]), ("conditions", [Set-ups]))
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[The model sees only #hl(c: cobalt)[what the group saved], each item by ID.])
     put(0cm, 1.45cm, 27cm, cetz.canvas(length: 1cm, {
