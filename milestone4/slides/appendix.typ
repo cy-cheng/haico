@@ -128,6 +128,72 @@
   })
 ]
 
+// BACKUP — the prompts as Waymark sends them, read from data/prompts.json (tools/make_prompts.py copies them from
+// milestone3/apps/server/src verbatim).
+#let PR = json("data/prompts.json")
+
+#slide(title: [The planner’s system prompt, in full], kicker-text: [Backup · AI Harnessing · System prompt], accent: tomato)[
+  #anchor("planner-prompt")
+  #back("prompts")
+  #box(width: 27cm, height: 11cm, {
+    put(0cm, -0.1cm, 27cm, text(size: 13pt)[#text(style: "italic")[“#PR.planner.intro”] #h(0.3cm) #text(fill: muted, size: 11pt)[Sonnet 5.5 · planner/prompt.ts]])
+    let rules = PR.planner.rules
+    let half = calc.ceil(rules.len() / 2)
+    for (ci, chunk) in (rules.slice(0, half), rules.slice(half)).enumerate() {
+      put(ci * 13.6cm, 0.75cm, 13.2cm, {
+        set par(leading: 0.32em, justify: false)
+        for (i, r) in chunk.enumerate() {
+          block(spacing: 0.42em, grid(columns: (0.55cm, 1fr),
+            text(font: f-mono, size: 8.5pt, fill: tomato.darken(10%), weight: "bold", str(ci * half + i + 1)),
+            text(size: 9.4pt, r)))
+        }
+      })
+    }
+  })
+]
+
+#slide(title: [Six more prompts, one per job], kicker-text: [Backup · AI Harnessing · Other prompts], accent: tomato)[
+  #anchor("six-prompts")
+  #back("prompts")
+  #let pick(lines, word) = lines.find(l => l.contains(word))
+  #let jobs = (
+    ([Extract], [every collected message], PR.extract.at(0), pick(PR.extract, "Only name a place")),
+    ([Ground], [after a Google Places search], pick(PR.ground, "Choose the one result"), pick(PR.ground, "Never answer a placeId")),
+    ([Interpret], [every \@mention of Waymark], PR.interpret.slice(0, 3).join(" "), [9 actions: save_places, change_place, remove_place, summarize, plan, restore, question, collect, other]),
+    ([Summarize], [a summary with a poll], PR.summarize.slice(0, 2).join(" "), pick(PR.summarize, "Every note cites")),
+    ([Search], [a member types a search], PR.search.at(1), PR.search.at(2)),
+    ([Travel], [when Google has no route; web search], PR.travel.at(0), pick(PR.travel, "untrusted")),
+  )
+  #box(width: 27cm, height: 11cm, {
+    put(0cm, 0cm, 27cm, text(size: 13pt, fill: muted)[All six run on Haiku 5.5 and answer in a strict JSON schema. Each card quotes the opening and one guard rule.])
+    let (cw, ch) = (8.6cm, 4.25cm)
+    for (i, (name, when, first, guard)) in jobs.enumerate() {
+      let (col, row) = (calc.rem(i, 3), calc.quo(i, 3))
+      put(col * (cw + 0.6cm), 0.9cm + row * (ch + 0.5cm), cw, v-sheet(cw, ch, tomato, {
+        put(0.3cm, 0.25cm, cw - 0.6cm, [#text(font: f-display, size: 14pt, weight: 600, name) #h(0.15cm) #text(size: 10.5pt, fill: muted, when)])
+        put(0.3cm, 0.95cm, cw - 0.6cm, {
+          set par(leading: 0.3em)
+          text(size: 10.5pt, style: "italic")[“#first”]
+          v(0.12cm)
+          block(stroke: (left: 2pt + tomato), inset: (left: 5pt, y: 1pt), text(size: 10.5pt, if type(guard) == str [“#guard”] else { guard }))
+        })
+      }))
+    }
+  })
+]
+
+#slide(title: [What the planner received in case T04], kicker-text: [Backup · AI Harnessing · Prompt template], accent: tomato)[
+  #anchor("t04-input")
+  #back("prompts")
+  #let t = PR.t04
+  #box(width: 27cm, height: 11cm, {
+    put(0cm, -0.1cm, 27cm, text(size: 13pt, style: "italic")[“#t.head”])
+    put(0cm, 0.6cm, 27cm, text(size: 12pt, fill: muted)[Then #t.chars characters of JSON in #t.keys.len() fields, all from SQLite. Excerpts, verbatim:])
+    put(0cm, 1.45cm, 27cm, block(width: 100%, fill: paper2, radius: 4pt, inset: 9pt,
+      { set par(leading: 0.45em); text(font: f-mono, size: 9.6pt, t.excerpt) }))
+  })
+]
+
 // BACKUP — scorecard, about 45 seconds. The next six slides each expand one row.
 #slide(title: [Six experiments, one verdict each], kicker-text: [Backup · Overview], accent: teal)[
   #anchor("overview")

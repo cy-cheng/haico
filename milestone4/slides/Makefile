@@ -11,6 +11,8 @@ all:
 watch:
 	$(TYPST) watch $(FLAGS) slides.typ $(PDF)
 
-# Rewrite data/technical.json from ../technical/analysis/out and ../technical/results.
+# Rewrite data/technical.json from ../technical/analysis/out and ../technical/results, and
+# data/prompts.json from the prompts in milestone3/apps/server/src and one logged run.
 data:
 	python3 tools/make_data.py
+	python3 tools/make_prompts.py
