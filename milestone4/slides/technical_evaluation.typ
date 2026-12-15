@@ -308,54 +308,92 @@
 // trip as JSON from SQLite (prompt template, retrieval). It must answer in the JSON schema: here a patch that drops the
 // split and moves the meetup to 16:45. Code checks it, rejects it with the error, and makes one repair call
 // (reflection). The second answer is a question with three options, and the members choose (human in the loop).
-// The same model without the check handed this plan to the group in all three runs.
-// We use no fine-tuning (no labelled data) and no vector search (one trip fits in the prompt).
+// If asked: the same model without the check handed this plan to the group in all three runs. We use no
+// fine-tuning (no labelled data) and no vector search (one trip fits in the prompt).
 #slide(title: [One real request through the harness], kicker-text: [AI Harnessing], accent: tomato)[
   #frame({
     put(0cm, 0.05cm, 26.7cm, statement[The first answer broke the 16:00 meetup#[;] #hl(c: tomato)[the check sent it back] and the group was asked.])
-    let (cw, gap, y0, ch) = (6.15cm, 0.8cm, 2.15cm, 5.3cm)
+    let (cw, gap, y0) = (6.15cm, 0.8cm, 2.0cm)
     let tech = ([Template · retrieval], [Structured output], [Check · one repair], [Human in the loop])
     let cols = (cobalt, plum, tomato, teal)
-    let step(i, ic, head, body) = {
+    // Discord's dark theme, for the synthesized screenshots
+    let (dc-bg, dc-fg, dc-mute, dc-embed) = (rgb("#313338"), rgb("#dbdee1"), rgb("#949ba4"), rgb("#2b2d31"))
+    let shot(body) = block(width: cw, fill: dc-bg, radius: 5pt, inset: (x: 9pt, y: 9pt), clip: true, { set par(spacing: 0.4em, leading: 0.4em); set block(spacing: 0.4em); body })
+    let post(who, c, time, body, app: false) = grid(columns: (0.75cm, 1fr), column-gutter: 7pt,
+      circle(radius: 0.33cm, fill: c, stroke: none, align(center + horizon, text(fill: white, size: 11pt, weight: 600, who.first()))),
+      {
+        text(fill: white, size: 12pt, weight: 600, who)
+        if app { h(4pt); box(fill: rgb("#5865f2"), radius: 2pt, inset: (x: 3pt, y: 1.5pt), text(fill: white, size: 7pt, weight: 600, font: f-mono)[APP]) }
+        h(5pt); text(fill: dc-mute, size: 9pt, time)
+        linebreak()
+        body
+      })
+    let dbutton(t) = block(width: 100%, above: 4pt, fill: rgb("#4e5058"), radius: 3pt, inset: (x: 7pt, y: 5pt), text(fill: white, size: 10.5pt, weight: 600, t))
+    let code(lines, hot: ()) = block(width: cw, fill: rgb("#1e1f22"), radius: 5pt, inset: (x: 9pt, y: 8pt), {
+      set par(leading: 0.42em)
+      for (i, l) in lines.enumerate() {
+        let t = text(font: f-mono, size: 10pt, fill: if i in hot { white } else { rgb("#b5bac1") }, l)
+        block(spacing: 0pt, width: 100%, fill: if i in hot { tomato.transparentize(45%) } else { none }, inset: (y: 1.5pt), t)
+      }
+    })
+    let caption(t) = block(above: 0.3cm, width: cw, par(leading: 0.4em, text(size: 13pt, fill: muted, t)))
+    let col(i, ic, head, body) = {
       let x = i * (cw + gap)
-      put(x, y0 - 0.75cm, cw, v-label(tech.at(i), c: cols.at(i).darken(15%), size: 10pt))
-      put(x, y0, cw, v-sheet(cw, ch, cols.at(i), {
-        put(0.35cm, 0.35cm, cw - 0.7cm, {
-          box(baseline: 0.12cm, v-icon(ic, size: 0.55cm)); h(0.2cm)
-          text(font: f-display, size: 15.5pt, weight: 600, head)
-        })
-        put(0.35cm, 1.2cm, cw - 0.7cm, { set par(leading: 0.45em); set block(spacing: 0.55em); text(size: 13.5pt, body) })
-      }))
-      if i < 3 { put(x + cw + 0.08cm, y0 + ch / 2 - 0.4cm, 0.7cm, text(size: 20pt, sym.arrow.r)) }
+      put(x, y0 - 0.05cm, cw, v-label(tech.at(i), c: cols.at(i).darken(15%), size: 10pt))
+      put(x, y0 + 0.5cm, cw, {
+        box(baseline: 0.12cm, v-icon(ic, size: 0.55cm)); h(0.2cm)
+        text(font: f-display, size: 15.5pt, weight: 600, head)
+      })
+      put(x, y0 + 1.35cm, cw, body)
+      if i < 3 { put(x + cw + 0.1cm, y0 + 3.0cm, 0.7cm, text(size: 20pt, sym.arrow.r)) }
     }
-    let line-ok(t) = grid(columns: (0.4cm, 1fr), text(fill: muted)[•], t)
-    let bad(t) = highlight(fill: tomato.transparentize(60%), t)
-    step(0, "messages-square", [Ben asks], [
-      #text(style: "italic")[“On Day 3 afternoon let us all go to Arashiyama together.”]
-
-      #text(fill: muted)[The model also gets:]
-      #line-ok[16 planner rules]
-      #line-ok[the trip as JSON: the split, the 16:00 meetup, votes]
-    ])
-    step(1, "braces", [First answer], [
-      #text(font: f-mono, size: 11.5pt)[kind: "patch"]
-      #line-ok[remove Umeda, Tsutenkaku]
-      #line-ok[add Bamboo Grove 14:15]
-      #line-ok[#bad[meetup 16:00 → 16:45]]
-    ])
-    step(2, "circle-check", [Rejected, sent back], [
-      #text(fill: tomato.darken(15%), weight: 600)[✗] #text(style: "italic")[“Keep the split groups and the meetup exactly as they are.”]
-
-      #text(fill: muted)[One repair call with this error. Still wrong? No proposal.]
-    ])
-    step(3, "users-round", [Group chooses], [
-      #text(style: "italic")[“Day 3 already has a split and a 16:00 meetup. How should we fit Arashiyama in?”]
-      #line-ok[Drop the split, all go]
-      #line-ok[Go after the meetup]
-      #line-ok[Keep Day 3 as it is]
-    ])
-    put(0cm, y0 + ch + 0.6cm, 27cm, text(size: 15pt)[Without the check, the same model handed this plan to the group in #text(weight: 600)[3 of 3 runs].])
-    put(0cm, y0 + ch + 1.35cm, 27cm, text(size: 13pt, fill: muted)[Not used: fine-tuning (no labelled data) and vector search (one trip fits in the prompt).])
+    col(0, "messages-square", [Ben asks], {
+      shot({
+        post("Ben", rgb("#3a62d6"), [Today at 14:02], par(leading: 0.4em, text(fill: dc-fg, size: 12pt)[On Day 3 afternoon let us all go to Arashiyama together.]))
+      })
+      caption[The model also gets the 16 planner rules and the trip as JSON, with the split and the 16:00 meetup.]
+    })
+    col(1, "braces", [First answer], {
+      code((
+        "{\"kind\": \"patch\",",
+        " \"changes\": [",
+        "  {\"kind\": \"remove_stop\",",
+        "   \"stopId\": \"sUmeda\"},",
+        "  {\"kind\": \"remove_stop\",",
+        "   \"stopId\": \"sTsuten\"},",
+        "  {\"kind\": \"add_stop\",",
+        "   \"candidateId\":",
+        "     \"bamboo\"},",
+        "  {\"kind\": \"retime\",",
+        "   \"stopId\": \"sMeet\",",
+        "   \"start\": \"16:45\"}]}",
+      ), hot: (9, 10, 11))
+    })
+    col(2, "circle-check", [Rejected, sent back], {
+      code((
+        "✗ Validation errors:",
+        "- 2026-11-22 has a split",
+        "  with a meetup at Namba",
+        "  Station 16:00. Keep the",
+        "  split groups and the",
+        "  meetup exactly as they",
+        "  are.",
+      ), hot: (0,))
+      caption[Sent back once with the error. Still wrong? No proposal.]
+    })
+    col(3, "users-round", [Group chooses], {
+      shot({
+        post("Waymark", rgb("#14988a"), [14:02], app: true, [])
+        block(width: 100%, fill: dc-embed, radius: 3pt, stroke: (left: 3pt + rgb("#efa12a")), inset: (x: 7pt, y: 7pt), {
+          text(fill: white, size: 11.5pt, weight: 600)[One question first]
+          linebreak()
+          text(fill: dc-fg, size: 10.5pt)[Day 3 afternoon already has a split, and everyone meets at Namba Station at 16:00. How should we fit Arashiyama in?]
+        })
+        dbutton[Drop the split, all go]
+        dbutton[Go after the meetup]
+        dbutton[Keep Day 3 as it is]
+      })
+    })
   })
 ]
 // 3d — the prompt, about 40 seconds.
@@ -374,14 +412,14 @@
       set par(leading: 0.42em, spacing: 0.62em)
       text(size: 14.5pt, style: "italic")[“You plan trips for a group. Answer with one JSON object that matches the schema.”]
       v(0.15cm)
-      let rule(key, body) = block(spacing: 0.5em, grid(columns: (0.5cm, 1fr),
-        text(fill: tomato, weight: 600)[•], text(size: 14.5pt)[#text(weight: 600, key) #body]))
-      rule([IDs only:], [never invent a place.])
-      rule([Time:], [no overlaps; respect opening hours.])
-      rule([Scope:], [never change a split or meetup unless asked.])
-      rule([Ask:], [clarify only when a choice is missing.])
-      rule([Votes:], [must-go first; skip what someone vetoed.])
-      rule([Language:], [answer in the members’ language.])
+      let rule(body) = block(spacing: 0.5em, grid(columns: (0.5cm, 1fr),
+        text(fill: tomato, weight: 600)[•], text(size: 14.5pt, body)))
+      rule[Only places from the pool built from shared Reels]
+      rule[Every stop within opening hours, no overlaps]
+      rule[Splits and meetups kept unless asked]
+      rule[A question only when a choice is missing]
+      rule[Must-go places first, nothing someone skipped]
+      rule[Replies in the members’ language]
       text(size: 13pt, fill: muted)[and 10 more rules]
     })
     card(13.9cm, 13.1cm, cobalt, [Prompt template], [user message · filled per call], {
