@@ -514,7 +514,7 @@
       Success rate \
       Wrong plans \
       Time and travel errors \
-      Message accuracy \
+      Explanation matches the plan \
       Latency
     ])
   })
@@ -586,9 +586,9 @@
 // check warns the group about every one. Messages that contradict their own plan: the harness does not help;
 // Waymark and No checks reorder stops, the server re-times them, and the message keeps the old time (next slide).
 // Latency: Waymark's median answer is faster than Plain prompt's, but a repair call makes its slowest answers slower.
-#slide(title: [Fewer time errors, but not a more accurate message], kicker-text: [Technical evaluation], accent: cobalt)[
+#slide(title: [Fewer time errors, but not a more accurate explanation], kicker-text: [Technical evaluation], accent: cobalt)[
   #frame({
-    put(0cm, 0.05cm, 26.7cm, statement[Waymark makes #hl(c: cobalt)[the fewest time and travel errors]#[;] its messages are no more accurate.])
+    put(0cm, 0.05cm, 26.7cm, statement[Waymark makes #hl(c: cobalt)[the fewest time and travel errors]#[;] its explanations are no more accurate.])
     let (pw, gap) = (8.4cm, 0.9cm)
     let panel(i, label, unit, get, fmt, scale, takeaway) = {
       let x = i * (pw + gap)
@@ -612,9 +612,9 @@
     panel(0, [Time and travel errors], [answers with an error, of #F(son, "W").runs],
       (m, c) => F(m, c).bad, v => str(v), 0.42cm,
       [On Haiku, Waymark warned the group about all #F(hai, "W").warned of its travel errors.])
-    panel(1, [Message accuracy], [messages that contradict their plan, of #MS(son, "W").checked],
+    panel(1, [Explanation matches the plan], [explanations that contradict the plan, of #MS(son, "W").checked],
       (m, c) => MS(m, c).confirmed, v => str(v), 0.42cm,
-      [No better with the harness: a reorder moves lunch, the message keeps the old time.])
+      [No better with the harness: a reorder moves lunch, the explanation keeps the old time.])
     panel(2, [Latency], [median seconds per edit request],
       (m, c) => E(m, c).median_s, v => str(calc.round(v, digits: 1)), 0.33cm,
       [Usually faster than Plain prompt. The slowest, #E(son, "W").max_txt s, made a repair call.])
@@ -628,7 +628,7 @@
 // message says 12:30; 11 of 12 flagged answers are this case. Next: check the message inside the validator.
 #slide(title: [Where the harness does not help], kicker-text: [Technical evaluation], accent: plum)[
   #frame({
-    put(0cm, 0.05cm, 26.7cm, statement[The checks guard the rules, #hl(c: plum)[not quality or the message].])
+    put(0cm, 0.05cm, 26.7cm, statement[The checks guard the rules, #hl(c: plum)[not quality or the explanation].])
     let p = D.p03
     let short = (dihua: [Dihua Street], cafeMaple: [Maple Leaf Cafe], dintaifung: [Din Tai Fung], taipei101: [Taipei 101],
       raohe: [Raohe dinner], beitou: [Beitou], tamsui: [Tamsui])
@@ -649,7 +649,7 @@
     // the message against the plan
     let ex = D.messages.example
     let parts = ex.quote.split(ex.claimed)
-    put(0cm, 5.05cm, 13.4cm, v-label([The message], size: 10.5pt))
+    put(0cm, 5.05cm, 13.4cm, v-label([The explanation], size: 10.5pt))
     put(0cm, 5.6cm, 13.4cm, bubble("Waymark", [#parts.at(0)#highlight(fill: tomato.transparentize(55%), text(weight: 600, fill: white, ex.claimed))#parts.slice(1).join(ex.claimed)], w: 13.4cm, c: cobalt))
     put(13.7cm, 6.1cm, 1.4cm, align(center, text(font: f-display, size: 36pt, weight: 700, fill: tomato, sym.eq.not)))
     put(15.4cm, 5.05cm, 11.6cm, v-label([The plan], size: 10.5pt))
@@ -815,8 +815,8 @@
         [Feasible plans #O(son, "W").feasible vs #O(son, "B0").feasible of #O(son, "W").answers#[;] otherwise alike]),
       ([04], [Time & travel errors], "ahead",
         [Errors in #F(son, "W").bad vs #F(son, "B0").bad of #F(son, "W").runs answers (Haiku #F(hai, "W").bad vs #F(hai, "B0").bad)]),
-      ([05], [Message accuracy], "behind",
-        [Message contradicts the plan in #MS(son, "W").confirmed vs #MS(son, "B0").confirmed of #MS(son, "W").checked answers]),
+      ([05], [Explanation matches the plan], "behind",
+        [Explanation contradicts the plan in #MS(son, "W").confirmed vs #MS(son, "B0").confirmed of #MS(son, "W").checked answers]),
       ([06], [Latency], "mixed",
         [Median #sW.median_txt vs #sB.median_txt s; slowest #sW.max_txt vs #sB.max_txt s]),
     )
@@ -1033,7 +1033,7 @@
 // BACKUP — Experiment 5, about 40 seconds.
 // Say: the plan is right, the message is not. W and A1 reorder the stops, the server re-times them,
 // and lunch moves to 14:00, but the message still says 12:30.
-#slide(title: [The message can contradict the plan it describes], kicker-text: [Backup · 05 Message accuracy], accent: plum)[
+#slide(title: [The explanation can contradict the plan], kicker-text: [Backup · 05 Explanation matches the plan], accent: plum)[
   #frame({
     let ex = D.messages.example
     let parts = ex.quote.split(ex.claimed)
@@ -1053,7 +1053,7 @@
     put(15.0cm, 3.1cm, 12cm, note[#cm("W") and #cm("A1") send a reorder; the server re-times the stops and lunch moves.])
     // confirmed false messages, all conditions
     let checked = D.models.map(m => C.map(c => MS(m, c).checked)).flatten()
-    put(0cm, 4.75cm, 27cm, v-label([Answers whose message is confirmed false, of #calc.min(..checked)–#calc.max(..checked) per condition], size: 10pt))
+    put(0cm, 4.75cm, 27cm, v-label([Answers whose explanation is confirmed false, of #calc.min(..checked)–#calc.max(..checked) per condition], size: 10pt))
     for (gi, m) in D.models.enumerate() {
       put(gi * 9.2cm, 5.35cm, 9cm, {
         text(font: f-display, size: 16pt, weight: 600, m)
@@ -1062,7 +1062,7 @@
       })
     }
     put(18.6cm, 5.35cm, 8.4cm, par(leading: 0.42em, text(size: 15pt)[#D.messages.flagged_t08 of the #D.messages.flagged_total flagged answers are this one request.]))
-    foot([The validator checks the plan, never the message.],
+    foot([The validator checks the plan, never the explanation.],
       b: [A deterministic checker flags; two blind LLM raters confirmed #D.messages.strata.at(0).false of its #D.messages.strata.at(0).rated flags.])
   })
 ]
@@ -1127,15 +1127,15 @@
     col(9.25cm, tomato, [Does not improve], [
       - Whole-day plans: the same in every condition, with about #O(son, "W").min_buffer_median min to spare.
       - On Haiku, W asks or declines when it should act.
-      - Messages: lunch “stays at 12:30” after it moved.
+      - Explanations: lunch “stays at 12:30” after it moved.
     ])
     col(18.5cm, plum, [Next], [
-      + Run the message check inside the validator, so a mismatch triggers the repair call.
+      + Run the explanation check inside the validator, so a mismatch triggers the repair call.
       + Give the planner travel times, so it can plan spare time.
       + More and harder cases: only a few of #(n-edit + n-open) separate the conditions.
     ])
     put(0cm, 8.75cm, 27cm, line(length: 27cm, stroke: 0.7pt + faint))
-    put(0.1cm, 9.2cm, 26.6cm, quiet[Limits: two synthetic trips; the message check was confirmed by LLM raters, not people.])
+    put(0.1cm, 9.2cm, 26.6cm, quiet[Limits: two synthetic trips; the explanation check was confirmed by LLM raters, not people.])
   })
 ]
 
@@ -1291,10 +1291,10 @@
   })
 ]
 
-#slide(title: [Experiment 5: the checker and the blind check], kicker-text: [Backup · 05 Message accuracy], accent: plum)[
+#slide(title: [Experiment 5: the checker and the blind check], kicker-text: [Backup · 05 Explanation matches the plan], accent: plum)[
   #box(width: 27cm, height: 11cm, {
     put(0cm, 0cm, 12.2cm, ppar(leading: 0.45em, text(size: 14.5pt)[
-      *The checker* (message-check.mjs, no LLM) reads the model-written part of every message, finds each clock time and the places around it, and checks it against the plan the answer would apply: stop times, the day's departure, opening hours and stated free time.
+      *The checker* (message-check.mjs, no LLM) reads the model-written part of every explanation (its warnings, reasons and questions), finds each clock time and the places around it, and checks it against the plan the answer would apply: stop times, the day's departure, opening hours and stated free time.
 
       A time passes if any reading of the sentence fits. Times about the request, travel, chat messages or sunset are skipped, so a flag is likely a real error.
 
