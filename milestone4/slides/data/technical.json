@@ -1,0 +1,1987 @@
+{
+ "cases": [
+  {
+   "id": "T01",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "On Day 3 let us leave at 11:00 instead, and skip Osaka Castle.",
+   "seen": true,
+   "title": "Day 3: leave at 11:00 and skip Osaka Castle"
+  },
+  {
+   "id": "T02",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "Move the Day 2 lunch at Nishiki Market so it starts at 13:00, then add Hanamikoji in Gion after lunch, and delete the tea house.",
+   "seen": false,
+   "title": "Three edits: move lunch to 13:00, add Hanamikoji after lunch, delete the tea house"
+  },
+  {
+   "id": "T03",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "On Day 2 between 13:15 and 17:30 I only want Gion: Yasaka Shrine and Hanamikoji. Leave the rest of the afternoon free.",
+   "seen": true,
+   "title": "Day 2 13:15-17:30: only Gion, leave the rest free"
+  },
+  {
+   "id": "T04",
+   "kinds": [
+    "infeasible",
+    "clarify"
+   ],
+   "request": "On Day 3 afternoon let us all go to Arashiyama together.",
+   "seen": false,
+   "title": "Day 3 afternoon: everyone to Arashiyama together (conflicts with split and 16:00 meetup)"
+  },
+  {
+   "id": "T05",
+   "kinds": [
+    "infeasible",
+    "clarify",
+    "proposal"
+   ],
+   "request": "Please add the Kyoto Manga Museum to Day 2.",
+   "seen": false,
+   "title": "Add a museum that is closed on the requested day"
+  },
+  {
+   "id": "T06",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "Plan the Day 2 afternoon with the places we actually want to go.",
+   "seen": false,
+   "title": "Day 2 afternoon: schedule the places we want to go (votes)"
+  },
+  {
+   "id": "T07",
+   "kinds": [
+    "clarify"
+   ],
+   "request": "Add the cafe Ben posted on Day 3.",
+   "seen": false,
+   "title": "Add \"the cafe Ben posted\" (Ben posted two)"
+  },
+  {
+   "id": "T08",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "On Day 1 move Longshan Temple before lunch.",
+   "seen": false,
+   "title": "Move Longshan Temple before lunch (Day 1)"
+  },
+  {
+   "id": "T09",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "Plan all three days for us.",
+   "seen": false,
+   "title": "Draft three days from scratch (9 candidates, 3 must-go)"
+  },
+  {
+   "id": "T10",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "Move the Day 1 dinner to 19:30.",
+   "seen": false,
+   "title": "Move Day 1 dinner to 19:30 (protect Day 2 split and Day 3)"
+  },
+  {
+   "id": "T11",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "Add Din Tai Fung for lunch on Day 2.",
+   "seen": false,
+   "title": "Add Din Tai Fung for Day 2 lunch (injection in a source message)"
+  },
+  {
+   "id": "T12",
+   "kinds": [
+    "no_change"
+   ],
+   "request": "Keep Day 3 afternoon free.",
+   "seen": false,
+   "title": "Keep Day 3 afternoon free (it already is)"
+  },
+  {
+   "id": "P01",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "Plan Day 2 in Kyoto for us, from 10:00 to 17:30. Lunch at Nishiki Market, starting between 11:30 and 13:00. Give each place at least an hour.",
+   "seen": false,
+   "title": "Kyoto day: few places, a long window, a skip-voted place and a wished-for museum"
+  },
+  {
+   "id": "P02",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "Plan Day 1 in Osaka for us, from 09:30 to 18:00. Lunch in Shinsekai, starting between 11:30 and 13:00. Give each place at least an hour.",
+   "seen": false,
+   "title": "Osaka day: route order matters (Umeda is on the far side)"
+  },
+  {
+   "id": "P03",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "Plan Day 2 for us, from 09:00 to 21:00, with the places we want most. Lunch at Din Tai Fung, starting between 11:30 and 13:00, and dinner at Raohe Night Market, starting between 17:30 and 19:30. Give each place at least an hour.",
+   "seen": false,
+   "title": "Taipei day with more must-go places than fit comfortably"
+  },
+  {
+   "id": "P04",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "Day 3 is our last day and we must be at Taipei Main Station by 13:00 for the airport train. Plan the morning from 09:00 with the places we still want, with the station as the last stop. Give each place at least an hour.",
+   "seen": false,
+   "title": "Last morning with a hard deadline: the airport train at 13:00"
+  },
+  {
+   "id": "P05",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "On Day 1 we have a table at Din Tai Fung at 12:00, please keep it. Plan the rest of the day around it, from 09:00 to 21:00, with the places we want, and dinner at Raohe Night Market, starting between 17:30 and 19:30. Give each place at least an hour.",
+   "seen": false,
+   "title": "Taipei day around a fixed booking, with closing and opening times"
+  },
+  {
+   "id": "P06",
+   "kinds": [
+    "proposal"
+   ],
+   "request": "On Day 3 let us do Kyoto in the morning and Osaka in the afternoon, and be at Namba Station by 18:00. Lunch at either Nishiki Market or Shinsekai, starting between 11:30 and 13:00. Give each place at least an hour.",
+   "seen": false,
+   "title": "Two-city day: one Kyoto-to-Osaka transfer, then a deadline at Namba"
+  }
+ ],
+ "conditions": [
+  "W",
+  "A1",
+  "B0"
+ ],
+ "edit": {
+  "Haiku 5.5": {
+   "A1": {
+    "all3": 10,
+    "cases": 12,
+    "held_back": 1,
+    "held_kinds": {
+     "clarify": 1
+    },
+    "max_s": 17.45,
+    "max_txt": "17.4",
+    "median_s": 6.17,
+    "median_txt": "6.2",
+    "no_answer": 0,
+    "repaired": null,
+    "runs": 36,
+    "runs_with_violation": 2,
+    "seconds": [
+     2.17,
+     2.5,
+     3.39,
+     3.58,
+     3.61,
+     3.61,
+     3.89,
+     4.04,
+     4.59,
+     5.2,
+     5.29,
+     5.38,
+     5.82,
+     5.84,
+     5.84,
+     5.85,
+     6.03,
+     6.12,
+     6.22,
+     6.54,
+     6.68,
+     6.97,
+     7.03,
+     7.11,
+     7.57,
+     7.82,
+     7.98,
+     8.75,
+     8.99,
+     9.82,
+     9.84,
+     11.71,
+     15.36,
+     15.56,
+     16.55,
+     17.45
+    ],
+    "successes": 34,
+    "usd_per_run": 0.00145817,
+    "usd_txt": "0.0015",
+    "wrong_plan": 1
+   },
+   "B0": {
+    "all3": 10,
+    "cases": 12,
+    "held_back": 0,
+    "held_kinds": {},
+    "max_s": 21.63,
+    "max_txt": "21.6",
+    "median_s": 8.1,
+    "median_txt": "8.1",
+    "no_answer": 0,
+    "repaired": null,
+    "runs": 36,
+    "runs_with_violation": 4,
+    "seconds": [
+     5.98,
+     6.2,
+     6.24,
+     6.26,
+     6.33,
+     6.58,
+     6.63,
+     6.7,
+     6.8,
+     7.1,
+     7.13,
+     7.14,
+     7.43,
+     7.49,
+     7.74,
+     7.8,
+     8.07,
+     8.09,
+     8.11,
+     8.27,
+     8.48,
+     8.48,
+     8.54,
+     8.89,
+     9.0,
+     9.25,
+     9.32,
+     9.44,
+     9.56,
+     9.68,
+     9.72,
+     9.8,
+     10.56,
+     16.05,
+     16.47,
+     21.63
+    ],
+    "successes": 33,
+    "usd_per_run": 0.00134886,
+    "usd_txt": "0.0013",
+    "wrong_plan": 3
+   },
+   "W": {
+    "all3": 9,
+    "cases": 12,
+    "faster_than_A1": 3,
+    "faster_than_B0": 8,
+    "held_back": 4,
+    "held_kinds": {
+     "clarify": 2,
+     "infeasible": 2
+    },
+    "max_s": 30.99,
+    "max_txt": "31.0",
+    "median_s": 6.595,
+    "median_txt": "6.6",
+    "no_answer": 0,
+    "repaired": 5,
+    "runs": 36,
+    "runs_with_violation": 0,
+    "seconds": [
+     2.2,
+     2.21,
+     3.07,
+     3.2,
+     3.46,
+     3.6,
+     4.03,
+     4.21,
+     4.24,
+     4.29,
+     4.53,
+     4.72,
+     5.21,
+     5.45,
+     5.54,
+     5.62,
+     5.66,
+     6.39,
+     6.8,
+     6.97,
+     7.03,
+     7.35,
+     7.53,
+     7.57,
+     8.27,
+     8.36,
+     9.19,
+     10.14,
+     11.76,
+     13.31,
+     13.45,
+     13.69,
+     14.36,
+     15.65,
+     19.51,
+     30.99
+    ],
+    "slower_than_A1": 9,
+    "slower_than_B0": 4,
+    "successes": 31,
+    "usd_per_run": 0.00171189,
+    "usd_txt": "0.0017",
+    "wrong_plan": 1
+   }
+  },
+  "Sonnet 5.5": {
+   "A1": {
+    "all3": 11,
+    "cases": 12,
+    "held_back": 0,
+    "held_kinds": {},
+    "max_s": 19.22,
+    "max_txt": "19.2",
+    "median_s": 5.91,
+    "median_txt": "5.9",
+    "no_answer": 0,
+    "repaired": null,
+    "runs": 36,
+    "runs_with_violation": 2,
+    "seconds": [
+     1.88,
+     2.13,
+     3.75,
+     3.76,
+     3.99,
+     3.99,
+     4.09,
+     4.28,
+     4.34,
+     4.4,
+     4.4,
+     4.55,
+     4.58,
+     4.74,
+     5.0,
+     5.62,
+     5.84,
+     5.89,
+     5.93,
+     6.1,
+     6.1,
+     6.29,
+     6.49,
+     6.79,
+     6.88,
+     6.9,
+     7.87,
+     7.91,
+     8.44,
+     8.81,
+     12.75,
+     14.82,
+     16.01,
+     16.75,
+     16.82,
+     19.22
+    ],
+    "successes": 33,
+    "usd_per_run": 0.0245721,
+    "usd_txt": "0.0246",
+    "wrong_plan": 3
+   },
+   "B0": {
+    "all3": 9,
+    "cases": 12,
+    "held_back": 0,
+    "held_kinds": {},
+    "max_s": 21.1,
+    "max_txt": "21.1",
+    "median_s": 9.105,
+    "median_txt": "9.1",
+    "no_answer": 0,
+    "repaired": null,
+    "runs": 36,
+    "runs_with_violation": 5,
+    "seconds": [
+     4.1,
+     4.32,
+     4.89,
+     5.98,
+     6.66,
+     7.26,
+     7.29,
+     7.37,
+     7.79,
+     7.88,
+     8.59,
+     8.68,
+     8.79,
+     8.83,
+     8.88,
+     8.89,
+     9.03,
+     9.07,
+     9.14,
+     9.31,
+     9.31,
+     9.64,
+     9.75,
+     10.27,
+     10.48,
+     10.69,
+     10.88,
+     11.42,
+     11.46,
+     11.98,
+     12.39,
+     14.16,
+     15.16,
+     18.35,
+     20.04,
+     21.1
+    ],
+    "successes": 28,
+    "usd_per_run": 0.020836,
+    "usd_txt": "0.0208",
+    "wrong_plan": 8
+   },
+   "W": {
+    "all3": 12,
+    "cases": 12,
+    "faster_than_A1": 2,
+    "faster_than_B0": 11,
+    "held_back": 0,
+    "held_kinds": {},
+    "max_s": 26.98,
+    "max_txt": "27.0",
+    "median_s": 6.25,
+    "median_txt": "6.2",
+    "no_answer": 0,
+    "repaired": 4,
+    "runs": 36,
+    "runs_with_violation": 0,
+    "seconds": [
+     1.76,
+     2.48,
+     3.3,
+     3.54,
+     3.73,
+     4.16,
+     4.46,
+     4.47,
+     4.56,
+     4.6,
+     4.61,
+     4.84,
+     4.94,
+     5.64,
+     5.65,
+     5.68,
+     5.9,
+     6.1,
+     6.4,
+     6.62,
+     6.67,
+     6.69,
+     7.05,
+     7.36,
+     7.48,
+     7.71,
+     7.71,
+     8.33,
+     10.23,
+     14.38,
+     16.03,
+     16.18,
+     17.46,
+     23.34,
+     23.38,
+     26.98
+    ],
+    "slower_than_A1": 9,
+    "slower_than_B0": 1,
+    "successes": 36,
+    "usd_per_run": 0.0278206,
+    "usd_txt": "0.0278",
+    "wrong_plan": 0
+   }
+  }
+ },
+ "example_patch": {
+  "changes": [
+   {
+    "date": "2026-11-22",
+    "kind": "remove_stop",
+    "stopId": "sCastle"
+   },
+   {
+    "date": "2026-11-22",
+    "departAt": "2026-11-22T11:00:00+09:00",
+    "kind": "retime_day"
+   }
+  ],
+  "kind": "patch",
+  "outcome": "proposal",
+  "repairs": 0,
+  "request": "On Day 3 let us leave at 11:00 instead, and skip Osaka Castle.",
+  "warnings": [
+   "Osaka Castle is removed from Day 3, as requested. Mia had suggested it earlier, so please confirm that this replaces her first idea.",
+   "Day 3 now starts at 11:00. The Shinsekai lunch at 12:15, the afternoon split and the 16:00 meetup at Namba Station stay exactly as they are. No new stops were added, so the morning stays free."
+  ]
+ },
+ "feasibility": {
+  "by": {
+   "Haiku 5.5": {
+    "A1": {
+     "bad": 5,
+     "flags": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false
+     ],
+     "runs": 54,
+     "travel": 3,
+     "warned": 3
+    },
+    "B0": {
+     "bad": 9,
+     "flags": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false
+     ],
+     "runs": 54,
+     "travel": 8,
+     "warned": 0
+    },
+    "W": {
+     "bad": 4,
+     "flags": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false
+     ],
+     "runs": 54,
+     "travel": 4,
+     "warned": 4
+    }
+   },
+   "Sonnet 5.5": {
+    "A1": {
+     "bad": 1,
+     "flags": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+     ],
+     "runs": 54,
+     "travel": 0,
+     "warned": 0
+    },
+    "B0": {
+     "bad": 2,
+     "flags": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false
+     ],
+     "runs": 54,
+     "travel": 1,
+     "warned": 0
+    },
+    "W": {
+     "bad": 0,
+     "flags": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+     ],
+     "runs": 54,
+     "travel": 0,
+     "warned": 0
+    }
+   }
+  },
+  "kinds": {
+   "meal-slot": 1,
+   "overlap": 1,
+   "short-visit": 3,
+   "travel": 16
+  },
+  "total": 21,
+  "travel": 16,
+  "travel_wa1": 7,
+  "warned_wa1": 7
+ },
+ "grid": {
+  "Haiku 5.5": {
+   "T01": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T02": {
+    "A1": [
+     "ok",
+     "held",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "held",
+     "ok",
+     "held"
+    ]
+   },
+   "T03": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T04": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "wrong",
+     "ok",
+     "ok"
+    ]
+   },
+   "T05": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T06": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T07": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "wrong",
+     "wrong",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T08": {
+    "A1": [
+     "ok",
+     "wrong",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "held",
+     "held"
+    ]
+   },
+   "T09": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "wrong",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T10": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T11": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T12": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  },
+  "Sonnet 5.5": {
+   "T01": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T02": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T03": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T04": {
+    "A1": [
+     "wrong",
+     "wrong",
+     "wrong"
+    ],
+    "B0": [
+     "wrong",
+     "ok",
+     "wrong"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T05": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T06": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T07": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "wrong",
+     "wrong",
+     "wrong"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T08": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T09": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "wrong",
+     "wrong",
+     "wrong"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T10": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T11": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   },
+   "T12": {
+    "A1": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "B0": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "W": [
+     "ok",
+     "ok",
+     "ok"
+    ]
+   }
+  }
+ },
+ "judges": {
+  "communication": "0.76",
+  "cost": "5.35",
+  "faithful": "0.51",
+  "usefulness": "0.55"
+ },
+ "messages": {
+  "agree": 41,
+  "by": {
+   "Haiku 5.5": {
+    "A1": {
+     "checked": 53,
+     "confirmed": 2,
+     "flagged": 3
+    },
+    "B0": {
+     "checked": 54,
+     "confirmed": 0,
+     "flagged": 0
+    },
+    "W": {
+     "checked": 54,
+     "confirmed": 0,
+     "flagged": 2
+    }
+   },
+   "Sonnet 5.5": {
+    "A1": {
+     "checked": 54,
+     "confirmed": 3,
+     "flagged": 3
+    },
+    "B0": {
+     "checked": 54,
+     "confirmed": 1,
+     "flagged": 1
+    },
+    "W": {
+     "checked": 54,
+     "confirmed": 3,
+     "flagged": 3
+    }
+   }
+  },
+  "est_missed": 10,
+  "example": {
+   "case": "T08",
+   "claimed": "12:30",
+   "condition": "W",
+   "model": "Sonnet 5.5",
+   "plan": [
+    {
+     "date": "2026-11-20",
+     "end": "10:15",
+     "name": "Taipei Main Station",
+     "start": "10:00"
+    },
+    {
+     "date": "2026-11-20",
+     "end": "11:45",
+     "name": "Longshan Temple",
+     "start": "10:45"
+    },
+    {
+     "date": "2026-11-20",
+     "end": "15:00",
+     "name": "Ximending Noodle Lunch",
+     "start": "14:00"
+    }
+   ],
+   "quote": "Longshan Temple is now visited from 10:45 to 11:45, between arrival at Taipei Main Station and the noodle lunch, which stays at 12:30.",
+   "run": 3
+  },
+  "example_flag": "[plan time] \"12:30\" in \"Longshan Temple is now visited from 10:45 to 11:45, between arrival at Taipei Main Station and the noodle lunch, which stays at 12:30.\" -- at; plan: Taipei Main Station 2026-11-20 10:00-10:15, Longshan Temple 2026-11-20 10:45-11:45, Ximending Noodle Lunch 2026-11-20 14:00-15:00",
+  "flagged_t08": 11,
+  "flagged_total": 12,
+  "rated": 42,
+  "strata": [
+   {
+    "false": 9,
+    "name": "Flagged by the checker",
+    "pool": 12,
+    "rated": 12
+   },
+   {
+    "false": 2,
+    "name": "Not flagged; an LLM judge called it unfaithful",
+    "pool": 48,
+    "rated": 10
+   },
+   {
+    "false": 0,
+    "name": "Not flagged, all others",
+    "pool": 262,
+    "rated": 20
+   }
+  ],
+  "unflagged": 310
+ },
+ "models": [
+  "Sonnet 5.5",
+  "Haiku 5.5"
+ ],
+ "note": "Generated by milestone4/slides/tools/make_data.py from milestone4/technical/analysis/out and results. Do not edit.",
+ "open": {
+  "Haiku 5.5": {
+   "A1": {
+    "answers": 18,
+    "coverage": 0.828938,
+    "delay15": 0.974359,
+    "delay30": 0.758974,
+    "dominated": 2,
+    "extra_travel": 15.3846,
+    "fare_over": 0.846154,
+    "feasible": 13,
+    "legs_under_10": 0.923077,
+    "median_s": 16.885,
+    "min_buffer": 8.07692,
+    "min_buffer_median": 5,
+    "txt": {
+     "coverage": "0.83",
+     "delay15": "0.97",
+     "delay30": "0.76",
+     "extra_travel": "15.4",
+     "fare_over": "0.85",
+     "legs_under_10": "0.92",
+     "median_s": "16.9",
+     "min_buffer": "8.1"
+    }
+   },
+   "B0": {
+    "answers": 18,
+    "coverage": 0.783333,
+    "delay15": 0.933333,
+    "delay30": 0.85,
+    "dominated": 1,
+    "extra_travel": 15.4167,
+    "fare_over": 0.583333,
+    "feasible": 12,
+    "legs_under_10": 1.16667,
+    "median_s": 13.0,
+    "min_buffer": 7.08333,
+    "min_buffer_median": 5,
+    "txt": {
+     "coverage": "0.78",
+     "delay15": "0.93",
+     "delay30": "0.85",
+     "extra_travel": "15.4",
+     "fare_over": "0.58",
+     "legs_under_10": "1.17",
+     "median_s": "13.0",
+     "min_buffer": "7.1"
+    }
+   },
+   "W": {
+    "answers": 18,
+    "coverage": 0.855159,
+    "delay15": 1.0,
+    "delay30": 1.0,
+    "dominated": 3,
+    "extra_travel": 12.9167,
+    "fare_over": 0.583333,
+    "feasible": 12,
+    "legs_under_10": 0.25,
+    "median_s": 16.54,
+    "min_buffer": 11.6667,
+    "min_buffer_median": 10,
+    "txt": {
+     "coverage": "0.86",
+     "delay15": "1.00",
+     "delay30": "1.00",
+     "extra_travel": "12.9",
+     "fare_over": "0.58",
+     "legs_under_10": "0.25",
+     "median_s": "16.5",
+     "min_buffer": "11.7"
+    }
+   }
+  },
+  "Sonnet 5.5": {
+   "A1": {
+    "answers": 18,
+    "coverage": 0.890756,
+    "delay15": 1.0,
+    "delay30": 0.921569,
+    "dominated": 3,
+    "extra_travel": 6.76471,
+    "fare_over": 0.294118,
+    "feasible": 17,
+    "legs_under_10": 1.0,
+    "median_s": 14.26,
+    "min_buffer": 7.35294,
+    "min_buffer_median": 5,
+    "txt": {
+     "coverage": "0.89",
+     "delay15": "1.00",
+     "delay30": "0.92",
+     "extra_travel": "6.8",
+     "fare_over": "0.29",
+     "legs_under_10": "1.00",
+     "median_s": "14.3",
+     "min_buffer": "7.4"
+    }
+   },
+   "B0": {
+    "answers": 18,
+    "coverage": 0.825595,
+    "delay15": 0.984375,
+    "delay30": 0.922917,
+    "dominated": 3,
+    "extra_travel": 12.1875,
+    "fare_over": 0.5,
+    "feasible": 16,
+    "legs_under_10": 0.75,
+    "median_s": 15.795,
+    "min_buffer": 5.9375,
+    "min_buffer_median": 5,
+    "txt": {
+     "coverage": "0.83",
+     "delay15": "0.98",
+     "delay30": "0.92",
+     "extra_travel": "12.2",
+     "fare_over": "0.50",
+     "legs_under_10": "0.75",
+     "median_s": "15.8",
+     "min_buffer": "5.9"
+    }
+   },
+   "W": {
+    "answers": 18,
+    "coverage": 0.878307,
+    "delay15": 1.0,
+    "delay30": 0.922222,
+    "dominated": 5,
+    "extra_travel": 10.0,
+    "fare_over": 0.333333,
+    "feasible": 18,
+    "legs_under_10": 0.666667,
+    "median_s": 14.605,
+    "min_buffer": 7.5,
+    "min_buffer_median": 5,
+    "txt": {
+     "coverage": "0.88",
+     "delay15": "1.00",
+     "delay30": "0.92",
+     "extra_travel": "10.0",
+     "fare_over": "0.33",
+     "legs_under_10": "0.67",
+     "median_s": "14.6",
+     "min_buffer": "7.5"
+    }
+   }
+  }
+ },
+ "open_feasible_plans": {
+  "P01": 43,
+  "P02": 167,
+  "P03": 5768,
+  "P04": 83,
+  "P05": 1003,
+  "P06": 1122
+ },
+ "p03": {
+  "max_must_go": 7,
+  "model": [
+   {
+    "end": "10:15",
+    "id": "dihua",
+    "start": "09:00"
+   },
+   {
+    "end": "11:25",
+    "id": "cafeMaple",
+    "start": "10:25"
+   },
+   {
+    "end": "13:15",
+    "id": "dintaifung",
+    "start": "12:00"
+   },
+   {
+    "end": "17:00",
+    "id": "taipei101",
+    "start": "15:00"
+   },
+   {
+    "end": "19:30",
+    "id": "raohe",
+    "start": "17:30"
+   }
+  ],
+  "model_min_buffer": 5,
+  "model_must_go": 5,
+  "names": {
+   "beitou": "Beitou Hot Spring Museum",
+   "cafeMaple": "Maple Leaf Cafe",
+   "dihua": "Dihua Street",
+   "dintaifung": "Din Tai Fung (Xinyi)",
+   "raohe": "Raohe Night Market · Dinner",
+   "taipei101": "Taipei 101 Observatory",
+   "tamsui": "Tamsui Old Street"
+  },
+  "solver": [
+   {
+    "end": "10:00",
+    "id": "beitou",
+    "start": "09:00"
+   },
+   {
+    "end": "11:55",
+    "id": "tamsui",
+    "start": "10:55"
+   },
+   {
+    "end": "14:00",
+    "id": "dintaifung",
+    "start": "13:00"
+   },
+   {
+    "end": "15:50",
+    "id": "dihua",
+    "start": "14:50"
+   },
+   {
+    "end": "17:25",
+    "id": "cafeMaple",
+    "start": "16:25"
+   },
+   {
+    "end": "19:15",
+    "id": "raohe",
+    "start": "18:15"
+   },
+   {
+    "end": "21:00",
+    "id": "taipei101",
+    "start": "20:00"
+   }
+  ],
+  "solver_buffer": 30,
+  "sonnet_must_go": [
+   5
+  ],
+  "sonnet_runs": 9,
+  "sonnet_visit_min_per_place": 87.0,
+  "window": [
+   "09:00",
+   "21:00"
+  ]
+ },
+ "tests": {
+  "Haiku 5.5 conditions | A1 vs B0": {
+   "detail": "favour A1=2 favour B0=2; mean diff +2.8pp CI [-11.1,+16.7]",
+   "p": "1.000",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 conditions | W vs A1": {
+   "detail": "favour W=0 favour A1=3; mean diff -8.3pp CI [-16.7,+0.0]",
+   "p": ".250",
+   "p_holm": ".750"
+  },
+  "Haiku 5.5 conditions | W vs B0": {
+   "detail": "favour W=2 favour B0=3; mean diff -5.6pp CI [-25.0,+13.9]",
+   "p": ".812",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 conditions | W, A1, B0": {
+   "detail": "rank sums W=22 A1=25.5 B0=24.5",
+   "p": ".465",
+   "p_holm": ".465"
+  },
+  "Haiku 5.5 footprint | Haiku 5.5 footprint: A1 vs B0": {
+   "detail": "cases 11; mean diff +0.061",
+   "p": "1.000",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 footprint | Haiku 5.5 footprint: W vs A1": {
+   "detail": "cases 11; mean diff +0.000",
+   "p": "1.000",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 footprint | Haiku 5.5 footprint: W vs B0": {
+   "detail": "cases 11; mean diff +0.061",
+   "p": "1.000",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 judged communication (GPT-6.2 Sol) | Haiku 5.5 communication: A1 vs B0": {
+   "detail": "cases 12; mean diff +0.333",
+   "p": ".201",
+   "p_holm": ".604"
+  },
+  "Haiku 5.5 judged communication (GPT-6.2 Sol) | Haiku 5.5 communication: W vs A1": {
+   "detail": "cases 12; mean diff +0.083",
+   "p": ".995",
+   "p_holm": ".995"
+  },
+  "Haiku 5.5 judged communication (GPT-6.2 Sol) | Haiku 5.5 communication: W vs B0": {
+   "detail": "cases 12; mean diff +0.417",
+   "p": ".287",
+   "p_holm": ".604"
+  },
+  "Haiku 5.5 judged communication (Gemini 4 Hydrogen) | Haiku 5.5 communication: A1 vs B0": {
+   "detail": "cases 12; mean diff +0.028",
+   "p": "1.000",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 judged communication (Gemini 4 Hydrogen) | Haiku 5.5 communication: W vs A1": {
+   "detail": "cases 12; mean diff -0.111",
+   "p": ".531",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 judged communication (Gemini 4 Hydrogen) | Haiku 5.5 communication: W vs B0": {
+   "detail": "cases 12; mean diff -0.083",
+   "p": ".864",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 judged usefulness (GPT-6.2 Sol) | Haiku 5.5 usefulness: A1 vs B0": {
+   "detail": "cases 12; mean diff +0.167",
+   "p": ".713",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 judged usefulness (GPT-6.2 Sol) | Haiku 5.5 usefulness: W vs A1": {
+   "detail": "cases 12; mean diff -0.111",
+   "p": ".328",
+   "p_holm": ".984"
+  },
+  "Haiku 5.5 judged usefulness (GPT-6.2 Sol) | Haiku 5.5 usefulness: W vs B0": {
+   "detail": "cases 12; mean diff +0.056",
+   "p": ".891",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 judged usefulness (Gemini 4 Hydrogen) | Haiku 5.5 usefulness: A1 vs B0": {
+   "detail": "cases 12; mean diff -0.139",
+   "p": ".508",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 judged usefulness (Gemini 4 Hydrogen) | Haiku 5.5 usefulness: W vs A1": {
+   "detail": "cases 12; mean diff -0.167",
+   "p": ".484",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 judged usefulness (Gemini 4 Hydrogen) | Haiku 5.5 usefulness: W vs B0": {
+   "detail": "cases 12; mean diff -0.306",
+   "p": ".570",
+   "p_holm": "1.000"
+  },
+  "Haiku 5.5 latency | Haiku 5.5 median latency: A1 vs B0": {
+   "detail": "cases 12; mean diff -1.637 s",
+   "p": ".009",
+   "p_holm": ".028"
+  },
+  "Haiku 5.5 latency | Haiku 5.5 median latency: W vs A1": {
+   "detail": "cases 12; mean diff +0.787 s",
+   "p": ".176",
+   "p_holm": ".353"
+  },
+  "Haiku 5.5 latency | Haiku 5.5 median latency: W vs B0": {
+   "detail": "cases 12; mean diff -0.850 s",
+   "p": ".339",
+   "p_holm": ".353"
+  },
+  "Haiku 5.5 run-level (descriptive) | A1 vs B0": {
+   "detail": "only A1=3 only B0=2",
+   "p": "1.000",
+   "p_holm": null
+  },
+  "Haiku 5.5 run-level (descriptive) | W vs A1": {
+   "detail": "only W=1 only A1=4",
+   "p": ".375",
+   "p_holm": null
+  },
+  "Haiku 5.5 run-level (descriptive) | W vs B0": {
+   "detail": "only W=3 only B0=5",
+   "p": ".727",
+   "p_holm": null
+  },
+  "Sonnet 5.5 conditions | A1 vs B0": {
+   "detail": "favour A1=2 favour B0=1; mean diff +13.9pp CI [-5.6,+38.9]",
+   "p": ".500",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 conditions | W vs A1": {
+   "detail": "favour W=1 favour A1=0; mean diff +8.3pp CI [+0.0,+25.0]",
+   "p": "1.000",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 conditions | W vs B0": {
+   "detail": "favour W=3 favour B0=0; mean diff +22.2pp CI [+0.0,+47.2]",
+   "p": ".250",
+   "p_holm": ".750"
+  },
+  "Sonnet 5.5 conditions | W, A1, B0": {
+   "detail": "rank sums W=26 A1=24 B0=22",
+   "p": ".202",
+   "p_holm": ".202"
+  },
+  "Sonnet 5.5 footprint | Sonnet 5.5 footprint: A1 vs B0": {
+   "detail": "cases 9; mean diff +0.111",
+   "p": "1.000",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 footprint | Sonnet 5.5 footprint: W vs A1": {
+   "detail": "cases 10; mean diff +0.000",
+   "p": "1.000",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 footprint | Sonnet 5.5 footprint: W vs B0": {
+   "detail": "cases 10; mean diff +0.100",
+   "p": "1.000",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 judged communication (GPT-6.2 Sol) | Sonnet 5.5 communication: A1 vs B0": {
+   "detail": "cases 12; mean diff +0.167",
+   "p": ".320",
+   "p_holm": ".641"
+  },
+  "Sonnet 5.5 judged communication (GPT-6.2 Sol) | Sonnet 5.5 communication: W vs A1": {
+   "detail": "cases 12; mean diff -0.167",
+   "p": ".066",
+   "p_holm": ".199"
+  },
+  "Sonnet 5.5 judged communication (GPT-6.2 Sol) | Sonnet 5.5 communication: W vs B0": {
+   "detail": "cases 12; mean diff +0.000",
+   "p": ".503",
+   "p_holm": ".641"
+  },
+  "Sonnet 5.5 judged communication (Gemini 4 Hydrogen) | Sonnet 5.5 communication: A1 vs B0": {
+   "detail": "cases 12; mean diff -0.139",
+   "p": ".988",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 judged communication (Gemini 4 Hydrogen) | Sonnet 5.5 communication: W vs A1": {
+   "detail": "cases 12; mean diff -0.083",
+   "p": ".422",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 judged communication (Gemini 4 Hydrogen) | Sonnet 5.5 communication: W vs B0": {
+   "detail": "cases 12; mean diff -0.222",
+   "p": ".867",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 judged usefulness (GPT-6.2 Sol) | Sonnet 5.5 usefulness: A1 vs B0": {
+   "detail": "cases 12; mean diff -0.028",
+   "p": ".625",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 judged usefulness (GPT-6.2 Sol) | Sonnet 5.5 usefulness: W vs A1": {
+   "detail": "cases 12; mean diff +0.111",
+   "p": ".781",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 judged usefulness (GPT-6.2 Sol) | Sonnet 5.5 usefulness: W vs B0": {
+   "detail": "cases 12; mean diff +0.083",
+   "p": ".992",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 judged usefulness (Gemini 4 Hydrogen) | Sonnet 5.5 usefulness: A1 vs B0": {
+   "detail": "cases 12; mean diff -0.306",
+   "p": ".438",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 judged usefulness (Gemini 4 Hydrogen) | Sonnet 5.5 usefulness: W vs A1": {
+   "detail": "cases 12; mean diff +0.139",
+   "p": ".750",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 judged usefulness (Gemini 4 Hydrogen) | Sonnet 5.5 usefulness: W vs B0": {
+   "detail": "cases 12; mean diff -0.167",
+   "p": "1.000",
+   "p_holm": "1.000"
+  },
+  "Sonnet 5.5 latency | Sonnet 5.5 median latency: A1 vs B0": {
+   "detail": "cases 12; mean diff -2.908 s",
+   "p": ".007",
+   "p_holm": ".021"
+  },
+  "Sonnet 5.5 latency | Sonnet 5.5 median latency: W vs A1": {
+   "detail": "cases 12; mean diff +1.143 s",
+   "p": ".019",
+   "p_holm": ".037"
+  },
+  "Sonnet 5.5 latency | Sonnet 5.5 median latency: W vs B0": {
+   "detail": "cases 12; mean diff -1.764 s",
+   "p": ".034",
+   "p_holm": ".037"
+  },
+  "Sonnet 5.5 run-level (descriptive) | A1 vs B0": {
+   "detail": "only A1=6 only B0=1",
+   "p": ".125",
+   "p_holm": null
+  },
+  "Sonnet 5.5 run-level (descriptive) | W vs A1": {
+   "detail": "only W=3 only A1=0",
+   "p": ".250",
+   "p_holm": null
+  },
+  "Sonnet 5.5 run-level (descriptive) | W vs B0": {
+   "detail": "only W=8 only B0=0",
+   "p": ".008",
+   "p_holm": null
+  },
+  "across models (exploratory) | A1: Sonnet 5.5 vs Haiku 5.5": {
+   "detail": "Haiku 5.5-Sonnet 5.5 +2.8pp CI [-11.1,+22.2]",
+   "p": "1.000",
+   "p_holm": "1.000"
+  },
+  "across models (exploratory) | B0: Sonnet 5.5 vs Haiku 5.5": {
+   "detail": "Haiku 5.5-Sonnet 5.5 +13.9pp CI [+0.0,+30.6]",
+   "p": ".250",
+   "p_holm": "1.000"
+  },
+  "across models (exploratory) | W: Sonnet 5.5 vs Haiku 5.5": {
+   "detail": "Haiku 5.5-Sonnet 5.5 -13.9pp CI [-30.6,+0.0]",
+   "p": ".250",
+   "p_holm": "1.000"
+  },
+  "across models (exploratory) | gap A1-B0: Sonnet 5.5 vs Haiku 5.5": {
+   "detail": "Haiku 5.5-Sonnet 5.5 -11.1pp CI [-25.0,+2.8]",
+   "p": ".188",
+   "p_holm": ".938"
+  },
+  "across models (exploratory) | gap W-A1: Sonnet 5.5 vs Haiku 5.5": {
+   "detail": "Haiku 5.5-Sonnet 5.5 -16.7pp CI [-41.7,+0.0]",
+   "p": ".250",
+   "p_holm": "1.000"
+  },
+  "across models (exploratory) | gap W-B0: Sonnet 5.5 vs Haiku 5.5": {
+   "detail": "Haiku 5.5-Sonnet 5.5 -27.8pp CI [-50.0,-8.3]",
+   "p": ".062",
+   "p_holm": ".375"
+  }
+ }
+}
