@@ -192,7 +192,8 @@
         text(font: f-display, size: 15.5pt, weight: 600, head)
       })
       put(x, y0 + 1.35cm, cw, body)
-      if i < 3 { put(x + cw + 0.1cm, y0 + 3.0cm, 0.7cm, text(size: 20pt, sym.arrow.r)) }
+      // a drawn arrow across the gap, level with the upper part of the cards
+      if i < 3 { put(x + cw + 0.08cm, y0 + 2.55cm, gap - 0.16cm, cetz.canvas(length: 1cm, v-arrow((0, 0), ((gap - 0.16cm) / 1cm, 0)))) }
     }
     col(0, "messages-square", [Ben asks], {
       shot({
