@@ -79,7 +79,7 @@
 // Say: follow one message. Once, at the start, members choose which messages Waymark may read; after that, every message
 // someone shares in that range goes through the top row. Code reads links, previews and voice notes; Haiku names the places, code searches Google Places, and Haiku picks the right one from at most five results. A place card goes
 // to the channel and members react: must go, want to, no opinion or skip. When someone asks Waymark for a summary, Haiku sums up the discussion with a poll; members vote
-// and tap Generate plan. Code fetches opening hours and travel times, Sonnet drafts, code checks and repairs once, and members apply. Every AI step is
+// and tap Generate plan. Code fetches opening hours and travel times, Sonnet drafts, code checks and repairs once, and members apply. An edit request takes the same steps from the applied plan. Every AI step is
 // followed by a check in code or a decision by people.
 #slide(title: [The life of a Discord message], kicker-text: [AI Harnessing], accent: tomato)[
   #anchor("life")
@@ -134,12 +134,12 @@
         ("ai", [Haiku picks a match]),
         ("people", [React on place card]),
       ))
-      panel(3.95, ((0, 2, [Sum up]), (3, 6, [Plan])), (
+      panel(3.95, ((0, 2, [Sum up]), (3, 6, [Plan drafting / revising])), (
         ("people", [Ask for a summary]),
         ("ai", [Haiku sums up, polls]),
         ("people", [Vote, Generate plan]),
         ("code", [Fetch hours, travel]),
-        ("ai", [Sonnet drafts plan]),
+        ("ai", [Sonnet drafts, revises]),
         ("code", [Check, repair once]),
         ("people", [Apply]),
       ), w: 3.45, size: 11pt)
