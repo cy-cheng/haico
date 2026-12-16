@@ -137,7 +137,7 @@
       panel(3.95, ((0, 2, [Sum up]), (3, 6, [Draft / revise the plan])), (
         ("people", [Ask for a summary]),
         ("ai", [Haiku sums up, polls]),
-        ("people", [Vote, Generate plan]),
+        ("people", [Vote, ask for a plan]),
         ("code", [Fetch hours, travel]),
         ("ai", [Sonnet drafts, revises]),
         ("code", [Check, repair once]),
