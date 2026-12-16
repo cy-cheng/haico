@@ -126,7 +126,7 @@
           }
         }
       }
-      panel(8.75, ((0, 5, [Collect places, from the messages the group allowed]),), (
+      panel(8.75, ((0, 5, [Collect places from the messages the group allowed]),), (
         ("people", [Share a link, note]),
         ("code", [Read links, voice]),
         ("ai", [Haiku names places]),
@@ -134,7 +134,7 @@
         ("ai", [Haiku picks a match]),
         ("people", [React on place card]),
       ))
-      panel(3.95, ((0, 2, [Sum up]), (3, 6, [Plan drafting / revising])), (
+      panel(3.95, ((0, 2, [Sum up]), (3, 6, [Draft / revise the plan])), (
         ("people", [Ask for a summary]),
         ("ai", [Haiku sums up, polls]),
         ("people", [Vote, Generate plan]),
