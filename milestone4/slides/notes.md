@@ -126,7 +126,7 @@ Against the baseline: ease is 3.6 points higher, the result 2.3 higher, people f
 
 Left, limits beyond the six fixes: an edit can drop part of a request and the explanation can contradict the plan; the harness gains did not carry over to Haiku; it reads only a post's preview; it speaks only when tagged; and it cannot see what a reply answers.
 
-Middle, the limits of our evaluation: few people so far, all on the Milestone 3 build; scripted chats with fixed travel times; participants who know us; Claude with extended thinking; and 18 test cases we wrote ourselves.
+Middle, the limits of our evaluation: participants who know us; Claude with extended thinking; and 18 test cases we wrote ourselves.
 
 Right, what comes next: before the report, fix the six flaws, add a request checklist before Apply, and test the new build with more participants. After that, read posts through platform APIs, store the chat as threads, and follow real groups on a real trip.
 

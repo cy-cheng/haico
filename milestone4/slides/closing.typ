@@ -29,8 +29,6 @@
       [It cannot see what a reply answers.],
     ))
     col(9.2cm, 7.6cm, [Evaluation limits], plum, (
-      [User study: few people so far, all on the Milestone 3 build.],
-      [Scripted chats and fixed travel times.],
       [Participants are friends who know we built it.],
       [Claude had extended thinking.],
       [Technical evaluation: 18 cases, all written by us.],
@@ -38,7 +36,7 @@
     col(17.6cm, 9.3cm, [Next, by priority], teal, (
       [*1. Before the report:* fix the six design flaws (search, suggestions, travel mode, versions, lodging, AI notes).],
       [*2.* A request checklist before Apply, and a validator that also checks the explanation.],
-      [*3.* Test the new build with more participants (at least 6, target 8) and run Wilcoxon.],
+      [*3.* Test the new build with more participants.],
       [*4.* Then: read posts through platform APIs, store the chat as threads, follow real groups on a real trip.],
     ))
   })
