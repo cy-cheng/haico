@@ -76,10 +76,10 @@
 ]
 
 // 3b — the life of a Discord message, about 45 seconds.
-// Say: follow one message. Members first choose which messages Waymark may read. Code reads links, previews and voice
-// notes; only then Haiku names the places, and picks the right one from at most five Google results. A place card goes
-// to the channel and members vote. When someone @mentions Waymark, Haiku sums up the discussion with a poll; members vote
-// and tap Generate plan. Sonnet drafts, code checks and repairs once, and members apply and confirm. Every AI step is
+// Say: follow one message. Once, at the start, members choose which messages Waymark may read; after that, every message
+// someone shares in that range goes through the top row. Code reads links, previews and voice notes; Haiku names the places, code searches Google Places, and Haiku picks the right one from at most five results. A place card goes
+// to the channel and members react: must go, want to, no opinion or skip. When someone asks Waymark for a summary, Haiku sums up the discussion with a poll; members vote
+// and tap Generate plan. Code fetches opening hours and travel times, Sonnet drafts, code checks and repairs once, and members apply. Every AI step is
 // followed by a check in code or a decision by people.
 #slide(title: [The life of a Discord message], kicker-text: [AI Harnessing], accent: tomato)[
   #anchor("life")
@@ -89,48 +89,60 @@
     put(0cm, 1.45cm, 27cm, cetz.canvas(length: 1cm, {
       import cetz.draw: *
       rect((0, 0), (27, 9.4), stroke: none, fill: none)
-      let lanes = (people: (cobalt, [People], 7.15), code: (teal, [Code], 4.35), ai: (plum, [AI], 1.55))
-      let lh = 2.7
-      for (k, (c, name, ly)) in lanes {
-        rect((0, ly - lh / 2), (27, ly + lh / 2), fill: c.lighten(86%), stroke: none, radius: 0.1)
-        content((0.55, ly), angle: 90deg, text(font: f-mono, size: 10.5pt, weight: "bold", fill: c.darken(25%), tracking: 1pt, upper(name)))
-      }
-      let steps = (
-        ("people", [Choose what \ it reads]),
-        ("code", [Read links, \ voice]),
-        ("ai", [Haiku names \ places]),
-        ("ai", [Haiku picks \ the match]),
-        ("people", [Vote on the \ place card]),
-        ("ai", [Haiku: \ summary, poll]),
-        ("people", [Vote, then \ Generate plan]),
-        ("ai", [Sonnet \ drafts plan]),
-        ("code", [Check, \ repair once]),
-        ("people", [Apply, \ Confirm]),
-      )
-      let (x0, dx, w, h) = (2.4, 2.63, 2.4, 1.85)
-      for (i, (k, body)) in steps.enumerate() {
-        let (c, _, ly) = lanes.at(k)
-        let x = x0 + i * dx
-        rect((x - w / 2 + 0.07, ly - h / 2 - 0.08), (x + w / 2 + 0.07, ly + h / 2 - 0.08), fill: c.transparentize(30%), stroke: none, radius: 0.08)
-        rect((x - w / 2, ly - h / 2), (x + w / 2, ly + h / 2), fill: paper, stroke: 1pt + ink, radius: 0.08)
-        content((x, ly), box(width: (w - 0.1) * 1cm, align(center, par(leading: 0.3em, text(size: 12.5pt, body)))))
-        if i < steps.len() - 1 {
-          let (_, _, ny) = lanes.at(steps.at(i + 1).at(0))
-          let (xa, xb, xm) = (x + w / 2, x + dx - w / 2, x + dx / 2)
-          if ny == ly { v-arrow((xa, ly), (xb, ny)) } else {
-            let xe = x + w / 2 - 0.45
-            let ye = if ny < ly { ly - h / 2 } else { ly + h / 2 }
-            line((xe, ye), (xe, ny), stroke: 1.2pt + ink)
-            v-arrow((xe, ny), (xb, ny))
+      let lane-c = (people: cobalt, code: teal, ai: plum)
+      let lane-n = (people: [People], code: [Code], ai: [AI])
+      let lh = 1.22
+      let h = 0.9
+      // one row of the lifecycle: three lanes, steps left to right, phase titles above
+      let panel(top, phases, steps, w: 3.75, size: 11.5pt) = {
+        let (x0, x1) = (0, 27)
+        let ly = (people: top - lh / 2, code: top - 1.5 * lh, ai: top - 2.5 * lh)
+        for k in ("people", "code", "ai") {
+          rect((x0, ly.at(k) - lh / 2 + 0.04), (x1, ly.at(k) + lh / 2 - 0.04), fill: lane-c.at(k).lighten(86%), stroke: none, radius: 0.1)
+          content((x0 + 0.12, ly.at(k)), anchor: "west", text(font: f-mono, size: 9pt, weight: "bold", fill: lane-c.at(k).darken(25%), tracking: 0.6pt, upper(lane-n.at(k))))
+        }
+        let first = x0 + 1.75 + w / 2
+        let dx = (x1 - 0.3 - w / 2 - first) / (steps.len() - 1)
+        for (a, b, t) in phases {
+          let (xa, xb) = (first + a * dx - w / 2, first + b * dx + w / 2)
+          line((xa, top + 0.15), (xb, top + 0.15), stroke: 1pt + muted)
+          content(((xa + xb) / 2, top + 0.45), text(font: f-display, style: "italic", size: 13pt, fill: muted, t))
+        }
+        for (i, (k, body)) in steps.enumerate() {
+          let (c, y) = (lane-c.at(k), ly.at(k))
+          let x = first + i * dx
+          rect((x - w / 2 + 0.07, y - h / 2 - 0.08), (x + w / 2 + 0.07, y + h / 2 - 0.08), fill: c.transparentize(30%), stroke: none, radius: 0.08)
+          rect((x - w / 2, y - h / 2), (x + w / 2, y + h / 2), fill: paper, stroke: 1pt + ink, radius: 0.08)
+          content((x, y), box(width: (w - 0.12) * 1cm, align(center, par(leading: 0.25em, text(size: size, body)))))
+          if i < steps.len() - 1 {
+            let ny = ly.at(steps.at(i + 1).at(0))
+            let xb = x + dx - w / 2
+            if ny == y { v-arrow((x + w / 2, y), (xb, ny)) } else {
+              let xe = x + w / 2 - 0.45
+              let ye = if ny < y { y - h / 2 } else { y + h / 2 }
+              line((xe, ye), (xe, ny), stroke: 1.2pt + ink)
+              v-arrow((xe, ny), (xb, ny))
+            }
           }
         }
       }
-      // phases
-      for (a, b, t) in ((0, 4, [Collect places]), (5, 6, [Sum up]), (7, 9, [Plan])) {
-        let (xa, xb) = (x0 + a * dx - w / 2, x0 + b * dx + w / 2)
-        line((xa, 8.8), (xb, 8.8), stroke: 1pt + muted)
-        content(((xa + xb) / 2, 9.15), text(font: f-display, style: "italic", size: 14pt, fill: muted, t))
-      }
+      panel(8.75, ((0, 5, [Collect places, from the messages the group allowed]),), (
+        ("people", [Share a link, note]),
+        ("code", [Read links, voice]),
+        ("ai", [Haiku names places]),
+        ("code", [Google search, top 5]),
+        ("ai", [Haiku picks a match]),
+        ("people", [React on place card]),
+      ))
+      panel(3.95, ((0, 2, [Sum up]), (3, 6, [Plan])), (
+        ("people", [Ask for a summary]),
+        ("ai", [Haiku sums up, polls]),
+        ("people", [Vote, Generate plan]),
+        ("code", [Fetch hours, travel]),
+        ("ai", [Sonnet drafts plan]),
+        ("code", [Check, repair once]),
+        ("people", [Apply]),
+      ), w: 3.45, size: 11pt)
     }))
   })
 ]
