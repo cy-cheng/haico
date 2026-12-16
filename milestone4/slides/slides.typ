@@ -11,7 +11,9 @@
 
 #divider("4", [Waymark], [Evaluation \ #em(plum)[Results]], [], plum, review-art())
 #include "evaluation.typ"
+#include "user-study.typ"
 
 #include "closing.typ"
 
 #include "appendix.typ"
+#include "user-study-appendix.typ"

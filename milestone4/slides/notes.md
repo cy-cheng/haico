@@ -1,6 +1,6 @@
 # Waymark speaker notes
 
-Allow 15 minutes for the talk, then 5 minutes for questions. Times below are targets from the start of the talk. Sections 3 and 4 run long, so the user study has little time before 14:00; cut a section 3 slide if rehearsal runs over. Pages after 26 are the appendix for questions.
+Allow 15 minutes for the talk, then 5 minutes for questions. Times below are targets from the start of the talk. With the user study on pages 24–29 the talk runs about 18 minutes, three over the limit. To fit 15 minutes, shorten section 3 (pages 16–18) and drop page 22 or 23. Pages after 32 are the appendix for questions.
 
 ## Motivation · 0:00–2:00
 
@@ -74,7 +74,7 @@ The planner's system prompt is fixed: 16 rules. The important ones: use only IDs
 
 Our RAG is retrieval from the trip memory, not from embeddings. Messages are stored with who said what and when; places carry their Google ID and opening hours; votes, summaries and every version are kept. For each call, code retrieves only this trip and hands every item to the model with its ID, so the model can only refer to things that exist. One trip fits in the prompt, so we need no vector search. Jobs and costs are logged in the same file.
 
-## Evaluation Results · 9:45–14:00
+## Evaluation Results · 9:45–17:10
 
 ### 9:45 · Page 19 · Divider
 
@@ -96,17 +96,41 @@ Time and travel errors: Waymark has the fewest on both models, none on Sonnet, a
 
 Two things the harness does not fix. Asked to plan a whole day (P03), every condition makes the same kind of plan: 5 of 7 must-go places with long visits and a 5-minute tightest leg, where a solver fits all 7 with 30 minutes spare. And the explanation can contradict the plan: after a reorder (T08), lunch moved to 14:00 but the explanation says 12:30; 11 of 12 flagged answers are this case. Next: check the explanation inside the validator.
 
-The user study follows from 13:00.
+### 13:00 · Page 24 · How we ran the study
 
-## Limitations & Future Work · 14:00–15:00
+Our research question: does Waymark make group planning easier and keep the group in charge, compared with today's habit of chatting in Discord and asking Claude? We expected higher ratings for Waymark. Participants are university students with trip-planning experience. Each used both tools on the same four tasks, with tool order and trip day balanced. Each session starts with consent, a short background survey and a trip card. After each task they rate ease and whether the result matched what they expected, on a 1 to 7 scale, and after each tool they answer six questions. They think aloud throughout.
 
-### 14:00 · Section 5 and the proposed review screen
+### 13:35 · Page 25 · Ratings
 
-Think back to Mia’s two requests. Suppose the assistant removes the memorial but leaves the departure at eight thirty. The resulting day might be perfectly feasible. A list of changes shows the removal, so the reviewer has to remember to look for what’s missing.
+Waymark was rated easier on every task: 6.13 against 2.50 on average. The result matched expectations better too, 5.75 against 3.50, with the summary the closest. On the right, the questionnaire after each tool: the largest gaps are "the plan reflects everyone's views" and "I could hand off or step in at will". At the bottom, the four tasks took 5:41 with Waymark and 15:29 with Discord plus Claude.
 
-The checklist on the left is our proposed next step. We’d show each request alongside its status before anyone accepts the change. We also want to move beyond fixed travel times and scripted conversations. Following friends on a real trip would let us see how they renegotiate the plan when a train runs late.
+### 14:15 · Page 26 · Four tasks
 
-### 14:53 · Questions
+In each task the harness gave one clear strength, and each task had one main problem. Adding places: a shared link becomes a card that keeps its source, but Waymark never suggests a place. Summarizing: every line links to its message, but it calls one person's idea a decision. Building the day: code keeps every request and opening hour, but it puts the group on buses even when they drive. Editing: the card shows exactly what changed, but a half-done edit was applied, and every Apply resets everyone's confirmation. The full page for each task is in the backup.
+
+### 15:05 · Page 27 · Six design flaws
+
+Between Milestone 3 and today, the study and our own use showed six design choices that limit what the AI can produce. It has no web access. It never recommends places. Travel is manual and defaults to transit and walking. Versions are too heavy. Lodging is only text, so it cannot start or end a day. And the reasons for a plan get lost in the chat. We fix these before the final report and then test the new build with more participants.
+
+### 15:50 · Page 28 · Overall
+
+Waymark already has the chat context users share, links places and summary lines to their sources, previews changes before applying them, and gets hours and travel times from Google. A chat AI can still find new places and explain more, and an assistant built into a social platform reads its posts better. The model is the same; the workflow differs.
+
+### 16:30 · Page 29 · What the user study tells us
+
+Against the baseline: ease is 3.6 points higher, the result 2.3 higher, people felt more in charge, and the four tasks took about a third of the time. The gain is the workflow, not the model. Its weak spots are design choices, the ones on page 27. And everyone preferred Waymark, one of them once it recommends places. These come from the Milestone 3 build and a small sample; we have not run a significance test yet.
+
+## Limitations & Future Work · 17:10–18:10
+
+### 17:10 · Pages 30–31 · Limitations and next steps
+
+Left, limits beyond the six fixes: an edit can drop part of a request and the explanation can contradict the plan; the harness gains did not carry over to Haiku; it reads only a post's preview; it speaks only when tagged; and it cannot see what a reply answers.
+
+Middle, the limits of our evaluation: few people so far, all on the Milestone 3 build; scripted chats with fixed travel times; participants who know us; Claude with extended thinking; and 18 test cases we wrote ourselves.
+
+Right, what comes next: before the report, fix the six flaws, add a request checklist before Apply, and test the new build with more participants. After that, read posts through platform APIs, store the chat as threads, and follow real groups on a real trip.
+
+### 18:10 · Questions
 
 Thank you. The QR code opens Waymark. Choose “Try the offline demo” to explore the same Day 3 example.
 

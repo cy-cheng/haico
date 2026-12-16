@@ -39,14 +39,18 @@ async function settle(page) {
   await sleep(500)
 }
 
-async function open(member, device = 'phone') {
+// `member` names the page. Without `url` it is the Waymark app signed in as that member (`as` gives the member when the page name is
+// not one); with `url` it is a plain page at that address (the study's Claude chat and shared notes).
+async function open(member, device = 'phone', url, as) {
   if (pages.has(member)) await pages.get(member).context.close()
-  const s = await simJson('/session?as=' + encodeURIComponent(member))
-  if (!s.ok) throw new Error(s.error ?? 'Unknown member ' + member)
-  const stored = JSON.stringify({ accessToken: s.session.accessToken, expiresAt: s.session.expiresAt, origin: s.origin })
   const context = await browser.newContext({ viewport: sizes[device] ?? sizes.phone, locale: 'en-US', acceptDownloads: true,
     isMobile: device !== 'desktop', hasTouch: device !== 'desktop' })
-  await context.addInitScript(([key, value]) => { try { if (!localStorage.getItem(key)) localStorage.setItem(key, value) } catch {} }, ['waymark.session', stored])
+  if (!url) {
+    const s = await simJson('/session?as=' + encodeURIComponent(as ?? member))
+    if (!s.ok) { await context.close(); throw new Error(s.error ?? 'Unknown member ' + member) }
+    const stored = JSON.stringify({ accessToken: s.session.accessToken, expiresAt: s.session.expiresAt, origin: s.origin })
+    await context.addInitScript(([key, value]) => { try { if (!localStorage.getItem(key)) localStorage.setItem(key, value) } catch {} }, ['waymark.session', stored])
+  }
   const page = await context.newPage()
   const entry = { context, page, problems: [], downloads: [] }
   page.on('pageerror', error => entry.problems.push('PAGE ERROR: ' + error.message.split('\n')[0]))
@@ -65,7 +69,7 @@ async function open(member, device = 'phone') {
     entry.downloads.push(path)
   })
   pages.set(member, entry)
-  await page.goto(flags.app)
+  await page.goto(url ?? flags.app)
   await settle(page)
   return entry
 }
@@ -135,7 +139,22 @@ async function textbox(page, field, nth) {
 }
 
 const handlers = {
-  async open({ as, device }) { await open(as, device); return look(as) },
+  async open({ as, device, url, member }) { await open(as, device, url, member); return look(as) },
+  // Wait up to `seconds` (max 300); with `until` stop as soon as that text is on screen, with `gone` as soon as it is not.
+  async wait({ as, seconds, until, gone }) {
+    const { page } = entryFor(as)
+    const deadline = Date.now() + Math.min(Number(seconds) || 10, 300) * 1000
+    let met = !until && !gone ? null : false
+    while (Date.now() < deadline) {
+      if (until || gone) {
+        const text = await page.locator('body').innerText().catch(() => '')
+        if ((until && text.includes(until)) || (gone && !text.includes(gone))) { met = true; break }
+      }
+      await sleep(1000)
+    }
+    const head = met === null ? '' : met ? 'Condition met.\n' : 'Still waiting: the condition was not met in time.\n'
+    return head + await look(as)
+  },
   async look({ as, mode }) { return look(as, mode) },
   async click({ as, target, nth }) {
     const { page } = entryFor(as)

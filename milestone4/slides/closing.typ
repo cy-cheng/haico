@@ -3,7 +3,7 @@
 #import "tech-common.typ": anchor, see
 
 #divider("5", [Waymark], [Limitations \ & #em(tomato)[Future Work]],
-  [How can we help people spot a missing edit?], tomato, cetz.canvas(length: 1cm, {
+  [What it cannot do yet, and what we would build next], tomato, cetz.canvas(length: 1cm, {
     import cetz.draw: *
     for (x, name, col) in ((0, "file-text", tomato), (2.8, "search", marigold), (5.6, "circle-check", teal)) {
       v-node((x, 0), v-icon(name, size: 0.85cm), col, w: 1.45, h: 1.3)
@@ -11,28 +11,36 @@
     }
   }))
 
-#slide(title: [A valid schedule can still miss a request], kicker-text: [Limitations & future work], accent: tomato)[
+#slide(title: [What Waymark cannot do yet, and what comes next], kicker-text: [Limitations & future work], accent: tomato)[
   #anchor("limits")
-  #see(("summary", [Summary]), ("dropped", [Dropped measures]), ("repro", [Reproduce]))
+  #see(("summary", [Summary]), ("us-flaws", [Six fixes]), ("us-validity", [Study limits]), ("dropped", [Dropped measures]), ("repro", [Reproduce]))
   #scene({
-    put(0cm, 0.05cm, 26.9cm, words([The change list shows what the AI edited. Members still have to spot what it left out.], size: 19pt))
-    put(0cm, 1.9cm, 13.04cm, v-sheet(12.94cm, 5.86cm, tomato, {
-      put(0.5cm, 0.45cm, 11.8cm, label([Proposed review screen / Example], color: tomato.darken(18%)))
-      put(0.5cm, 1.42cm, 11.8cm, display([Did both requests make it in?], size: 19pt))
-      for (i, icon, task, state, col) in (
-        (0, "circle-check", [Skip the memorial], [Done], teal),
-        (1, "x", [Leave at 11:00], [Still 08:30], tomato),
-      ) {
-        let y = 3.08cm + i * 1.32cm
-        put(0.5cm, y - 0.31cm, 11.9cm, line(length: 11.85cm, stroke: 0.6pt + faint))
-        put(0.53cm, y, 0.81cm, v-icon(icon, size: 0.7cm, c: col.darken(17%).to-hex()))
-        put(1.62cm, y + 0.1cm, 7.15cm, text(size: 17.5pt, task))
-        put(8.4cm, y + 0.1cm, 3.92cm, align(right, text(size: 17pt, weight: 600, fill: col.darken(23%), state)))
-      }
-    }))
-    note(14.15cm, 1.85cm, 12.63cm, [Next design step], [Show each request beside its status before anyone presses *Apply*.], c: tomato, size: 18.5pt)
-    note(14.15cm, 5.0cm, 12.63cm, [What the studies leave open], [Fixed travel times and scripted chats leave out real delays and the negotiations that follow.], c: plum, size: 18.5pt)
-    footline([Next, follow groups of friends as they revise a real trip together.], color: teal, y: 8.88cm)
+    let col(x, w, head, c, items) = put(x, 0.1cm, w, {
+      label(head, color: c.darken(18%))
+      v(0.25cm)
+      set par(leading: 0.4em, spacing: 0.62em)
+      for it in items { block(below: 0.42cm, text(size: 14pt, it)) }
+    })
+    col(0cm, 8.4cm, [Limits beyond the six fixes], tomato, (
+      [An edit can drop part of a request; the explanation can contradict the plan.],
+      [The harness gains did not carry over to Haiku.],
+      [It reads only a post's public preview.],
+      [It speaks only when tagged, so it feels like a tool.],
+      [It cannot see what a reply answers.],
+    ))
+    col(9.2cm, 7.6cm, [Evaluation limits], plum, (
+      [User study: few people so far, all on the Milestone 3 build.],
+      [Scripted chats and fixed travel times.],
+      [Participants are friends who know we built it.],
+      [Claude had extended thinking.],
+      [Technical evaluation: 18 cases, all written by us.],
+    ))
+    col(17.6cm, 9.3cm, [Next, by priority], teal, (
+      [*1. Before the report:* fix the six design flaws (search, suggestions, travel mode, versions, lodging, AI notes).],
+      [*2.* A request checklist before Apply, and a validator that also checks the explanation.],
+      [*3.* Test the new build with more participants (at least 6, target 8) and run Wilcoxon.],
+      [*4.* Then: read posts through platform APIs, store the chat as threads, follow real groups on a real trip.],
+    ))
   })
 ]
 

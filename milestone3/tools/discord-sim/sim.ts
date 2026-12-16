@@ -45,6 +45,8 @@ const { values: flags } = parseArgs({
     'api-port': { type: 'string' }, // listen the real Waymark HTTP API (and the web app, with --web-dir) on 127.0.0.1
     'web-dir': { type: 'string' }, // the Expo web export to serve from the API origin
     'join-via-api': { type: 'boolean', default: true },
+    // No Waymark bot: members' messages are not passed to it and nothing it posts is shown (a plain channel, for a baseline).
+    'no-bot': { type: 'boolean', default: false },
   },
 })
 const outDir = resolve(flags.out!)
@@ -126,6 +128,7 @@ const log = (message: string, error?: unknown) => {
 const channel = {
   id: channelId, guildId, isTextBased: () => true, isSendable: () => true,
   async send(body: Body) {
+    if (flags['no-bot']) return { id: fresh(), channelId }
     const id = fresh()
     const at = Date.now()
     channelMessages.set(id, { id, authorId: botId, bot: true, content: body.content ?? '', replyTo: null, attachments: [], body: clone(body), at })
@@ -508,7 +511,7 @@ async function say(body: Body) {
   channelMessages.set(id, { id, authorId: member.id, bot: false, content: text, replyTo, attachments, body: null, at })
   channelOrder.push(id)
   record({ type: 'message', id, authorId: member.id, content: text, replyTo, attachments })
-  emitter.emit('messageCreate', raw)
+  if (!flags['no-bot']) emitter.emit('messageCreate', raw)
   return id
 }
 

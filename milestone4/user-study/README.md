@@ -17,6 +17,7 @@
 | [protocol.md](protocol.md) | 測試者 | 當天照著念的稿子、Setup、提示規則、遇到問題怎麼辦、每個人之間要整理的 |
 | [record-sheet.md](record-sheet.md)、[record-sheet.csv](record-sheet.csv) | 記錄的人 | 每個人、每種方式要記的東西 |
 | [pilot.md](pilot.md) | 我們 | 試跑一次要看什麼、看完要改什麼 |
+| [results/](results/README.md) | 我們 | 每個人的訪談整理（HCI、HAI、可以量化的），和合起來的分數、常見問題 |
 
 ## 照什麼順序用
 

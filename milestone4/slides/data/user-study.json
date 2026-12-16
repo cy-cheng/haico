@@ -1,0 +1,134 @@
+{
+  "source": "Transcribed from milestone4/user-study/results/ (R01 and R02: human; S01–S04: simulated).",
+  "steps": ["Add places", "Summarize", "Build the day", "Edit the plan"],
+  "questions": [
+    {
+      "item": "How tired afterwards (lower is better)",
+      "short": "Tired afterwards (lower is better)"
+    },
+    {
+      "item": "This way is easy to use",
+      "short": "Easy to use"
+    },
+    {
+      "item": "I decided the final plan, not the AI",
+      "short": "I decided the plan, not the AI"
+    },
+    {
+      "item": "I could tell whether the AI did what we asked",
+      "short": "I could tell if the AI did as asked"
+    },
+    {
+      "item": "The plan reflects everyone's views",
+      "short": "The plan reflects everyone's views"
+    },
+    {
+      "item": "I could hand off, and step in, when I wanted",
+      "short": "I could hand off or step in at will"
+    },
+    {
+      "item": "Satisfied with the final plan",
+      "short": "Satisfied with the final plan"
+    }
+  ],
+  "sessions": {
+    "R01": {
+      "prefers": "Waymark",
+      "W": {
+        "ease": [6, 7, 6, 5],
+        "match": [7, 6, 6, 7],
+        "time": ["0:23", "1:20", "1:48", "2:10"],
+        "survey": [1, 6, 6, 6, 7, 7, 6]
+      },
+      "C": {
+        "ease": [3, 3, 3, 1],
+        "match": [5, 3, 3, 3],
+        "time": ["1:20", "0:52", "5:10", "8:07"],
+        "survey": [7, 2, 3, 3, 1, 2, 2]
+      }
+    },
+    "R02": {
+      "prefers": "conditional",
+      "W": {
+        "ease": [6, 6, 6, 7],
+        "satisfaction": [6, 3, 6, 5]
+      }
+    },
+    "S01": {
+      "prefers": "Waymark",
+      "W": {
+        "ease": [6, 6, 5, 5],
+        "match": [6, 5, 5, 5],
+        "time": ["0:30", "0:48", "1:36", "1:48"],
+        "survey": [3, 5, 4, 6, 5, 5],
+        "requirements_met": 8,
+        "summary_errors": 2
+      },
+      "C": {
+        "ease": [5, 5, 5, 5],
+        "match": [4, 6, 5, 6],
+        "time": ["0:24", "0:54", "2:54", "1:12"],
+        "survey": [4, 5, 4, 4, 5, 5],
+        "requirements_met": 8,
+        "summary_errors": 0
+      }
+    },
+    "S02": {
+      "prefers": "conditional",
+      "W": {
+        "ease": [6, 6, 4, 5],
+        "match": [6, 5, 4, 5],
+        "time": ["0:56", "0:54", "1:49", "1:43"],
+        "survey": [4, 5, 6, 6, 5, 5],
+        "requirements_met": 8,
+        "summary_errors": 1
+      },
+      "C": {
+        "ease": [5, 5, 5, 6],
+        "match": [6, 6, 5, 6],
+        "time": ["0:31", "1:00", "5:34", "2:39"],
+        "survey": [5, 5, 6, 7, 5, 6],
+        "requirements_met": 8,
+        "summary_errors": 1
+      }
+    },
+    "S03": {
+      "prefers": "Waymark",
+      "W": {
+        "ease": [4, 6, 5, 4],
+        "match": [4, 6, 5, 4],
+        "time": ["2:18", "0:36", "1:42", "3:00"],
+        "survey": [3, 5, 5, 6, 5, 5],
+        "requirements_met": 8,
+        "summary_errors": 1
+      },
+      "C": {
+        "ease": [6, 6, 5, 4],
+        "match": [6, 6, 5, 4],
+        "time": ["0:30", "0:42", "1:54", "2:12"],
+        "survey": [4, 4, 4, 5, 4, 4],
+        "requirements_met": 7,
+        "summary_errors": 0
+      }
+    },
+    "S04": {
+      "prefers": "Waymark",
+      "W": {
+        "ease": [4, 5, 5, 6],
+        "match": [4, 5, 5, 6],
+        "time": ["0:42", "0:42", "4:00", "2:42"],
+        "survey": [3, 6, 4, 6, 6, 6],
+        "requirements_met": 8,
+        "summary_errors": 1
+      },
+      "C": {
+        "ease": [5, 4, 5, 4],
+        "match": [6, 5, 5, 4],
+        "time": ["0:24", "0:48", "1:18", "0:48"],
+        "survey": [4, 4, 3, 5, 5, 4],
+        "requirements_met": 8,
+        "summary_errors": 0
+      }
+    }
+  }
+}
