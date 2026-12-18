@@ -34,18 +34,26 @@ export function dayContext(view: TripView, date: string, withWindow = false): Pl
   return { date, ...(window && { window }) }
 }
 
-export type QuickPrompt = { label: string; text: string; context?: PlanContext }
+/** `suggest`: the button starts a Suggest places request (the `suggest` command) instead of sending `text` to the planner. */
+export type QuickPrompt = { label: string; text: string; context?: PlanContext; suggest?: true }
 
 /**
  * The buttons under the first AI message. Without an itinerary: draft the whole trip. With one: fill a real free window (on the selected
  * day, else the first day that has one) and ask for ideas for the selected day. Nothing here assumes which day or hour.
  */
-export function quickPrompts(view: TripView, selectedDate: string): QuickPrompt[] {
+export function quickPrompts(view: TripView, selectedDate: string, withSuggest = false): QuickPrompt[] {
   const dates = dayDates(view)
   if (!dates.length) return []
+  // Find places: Waymark searches the web and adds what it finds as suggestions. For the selected day when a multi-day trip has one.
+  const find = (): QuickPrompt[] => {
+    if (!withSuggest) return []
+    const day = dates.length > 1 && dates.includes(selectedDate) ? selectedDate : undefined
+    const label = day ? `Find places for ${dayLabel(view, day)}` : 'Find places to visit'
+    return [{ label, text: label, suggest: true, ...(day && { context: { date: day } }) }]
+  }
   if (!view.accepted) {
     const text = dates.length === 1 ? 'Plan our day' : `Plan our ${dates.length} days`
-    return [{ label: text, text }]
+    return [{ label: text, text }, ...find()]
   }
   const date = dates.includes(selectedDate) ? selectedDate : dates[0]
   const prompts: QuickPrompt[] = []
@@ -57,7 +65,7 @@ export function quickPrompts(view: TripView, selectedDate: string): QuickPrompt[
   }
   const suggest = `Suggest for ${dayLabel(view, date)}`
   prompts.push({ label: suggest, text: `${suggest}: what else could we add?`, context: { date } })
-  return prompts
+  return [...prompts, ...find()]
 }
 
 const ordinals = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']

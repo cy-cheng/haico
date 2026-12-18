@@ -268,6 +268,17 @@ export function readCommand(value: unknown, features: CommandFeatures = {}): Com
     case 'summarize':
       only(cmd, ['kind', 'range'])
       return { kind: cmd.kind, range: range(cmd.range) }
+    case 'set_travel':
+      only(cmd, ['kind', 'travel'])
+      if (!['transit', 'drive', 'walk', 'bike'].includes(cmd.travel as string)) invalid('travel must be transit, drive, walk or bike.')
+      return { kind: 'set_travel', travel: cmd.travel as 'transit' | 'drive' | 'walk' | 'bike' }
+    case 'suggest': {
+      only(cmd, ['kind', 'text', 'date'])
+      const text = cmd.text === undefined ? undefined : string(cmd.text, 'text', 500)
+      const date = cmd.date === undefined ? undefined : string(cmd.date, 'date', 10)
+      if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) invalid('date must be YYYY-MM-DD.')
+      return { kind: 'suggest', ...(text !== undefined && { text }), ...(date !== undefined && { date }) }
+    }
     case 'retry_import':
       only(cmd, ['kind', 'sourceId'])
       return { kind: cmd.kind, sourceId: string(cmd.sourceId, 'sourceId') }

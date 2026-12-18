@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { TestContext } from 'node:test'
 import type { Day, Proposal, TripInfo, TripView } from '@waymark/contracts'
-import { openDatabase, seedDemo } from '../db/index.js'
+import { openDatabase, readTrip, saveTrip, seedDemo } from '../db/index.js'
 import { bearer, fakeChannels, signIn, testServer, type Readable } from '../http/test-support.js'
 import { seedReviewDemo } from '../review/seed-proposal.js'
+import { storeProposal } from '../review/service.js'
 import { datesBetween, emptyDay, shiftInstant } from './shift.js'
 
 const alex = { authorization: 'Bearer demo-alex' }
@@ -107,12 +108,14 @@ test('a longer trip is always allowed, and the accepted plan gets an empty day f
   assert.deepEqual(view.pending.map(proposal => proposal.id), ['p7'], 'a longer trip does not close the pending change')
   assert.deepEqual(days(view).slice(1, 4).map(day => day.date), ['2026-11-20', '2026-11-21', '2026-11-22'])
 
-  // The new day can be planned: a manual change adds a stop on it.
+  // The new day can be planned: a manual change adds a stop on it, and is applied at once as version 2.
   const request = await api.command(alex, { kind: 'plan', base: { planVersion: 1, memoryRevision: view.memory.revision }, request: { kind: 'manual', changes: [
     { kind: 'add_stop', date: '2026-11-24', candidateId: 'dihua', start: '2026-11-24T10:00:00+08:00', end: '2026-11-24T11:00:00+08:00' }] } })
   assert.equal(request.statusCode, 202, request.body)
-  const proposal = (await api.view()).pending.find(item => item.id !== 'p7')!
-  assert.equal(proposal.preview.days.find(day => day.date === '2026-11-24')!.stops.length, 1)
+  const planned = await api.view()
+  assert.equal(planned.accepted!.version, 2)
+  assert.equal(days(planned).find(day => day.date === '2026-11-24')!.stops.length, 1)
+  assert.deepEqual(planned.pending, [])
 })
 
 test('a shorter trip is refused while a removed day has stops in the plan, naming the dates', async t => {
@@ -134,10 +137,15 @@ test('a shorter trip is refused while a removed day has stops in the plan, namin
 test('a shorter trip is refused for a day only a pending proposal uses, and allowed once the proposal is closed', async t => {
   const api = demo(t)
   await api.update({ lastDate: '2026-11-24' })
-  const ask = await api.command(alex, { kind: 'plan', base: { planVersion: 1, memoryRevision: 4 }, request: { kind: 'manual', changes: [
-    { kind: 'add_stop', date: '2026-11-24', candidateId: 'dihua', start: '2026-11-24T10:00:00+08:00', end: '2026-11-24T11:00:00+08:00' }] } })
-  assert.equal(ask.statusCode, 202, ask.body)
-  const proposalId = (await api.view()).pending.find(item => item.id !== 'p7')!.id
+  // A pending proposal (a planner draft: a member's own change is applied at once) that puts a stop on the new last day.
+  const trip = readTrip(api.db, 'taipei')!
+  const itinerary = trip.accepted!.itinerary
+  const proposal: Proposal = { ...trip.pending[0]!, id: 'p8', base: { planVersion: 1, memoryRevision: trip.memory.revision }, preview: { days: itinerary.days.map(day => day.date === '2026-11-24'
+    ? { ...day, stops: [{ id: 'sNew', candidateId: 'dihua', start: '2026-11-24T10:00:00+08:00', end: '2026-11-24T11:00:00+08:00', sourceIds: [] }] } : day) } }
+  trip.pending = [proposal]
+  storeProposal(api.db, 'taipei', proposal)
+  saveTrip(api.db, trip)
+  const proposalId = proposal.id
   // 11-23 is empty and may go on its own only from the end, so shortening past 11-24 is refused because of the proposal.
   const refused = await api.update({ lastDate: '2026-11-22' })
   assert.equal(refused.statusCode, 409)

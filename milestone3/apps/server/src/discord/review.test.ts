@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import { randomInt, randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type { Actor, AsyncCommand, Command, JobRef, ManualChange, Source, SyncCommand, TripView } from '@waymark/contracts'
-import { readTrip, seedDemo, testDatabase } from '../db/index.js'
+import { readTrip, saveTrip, seedDemo, testDatabase } from '../db/index.js'
 import { buildLocalServer } from '../http/server.js'
 import { getJob, runManualJob } from '../review/manual-jobs.js'
+import { manualPreview } from '../review/manual.js'
 import { seedReviewDemo } from '../review/seed-proposal.js'
-import { getAccepted, getProposal, memberTrip, runCommand, TripError } from '../review/service.js'
+import { getAccepted, getProposal, memberTrip, runCommand, storeProposal, TripError } from '../review/service.js'
 import { createReviewAdapter, type AuthenticatedReviewInteraction, type ReviewAdapterOptions, type ReviewMessageAddress } from './review-adapter.js'
 import { createDiscordStore } from './store.js'
 import { buildCalendarLinkNote, buildChangeProposalCard, buildVersionCard, parseReviewComponent, type ReviewMessage } from './review-cards.js'
@@ -49,7 +50,8 @@ function setup(t: TestContext, options: { registerProposal?: boolean; adapter?: 
   async function run(actor: Actor, tripId: string, command: AsyncCommand, key: string, source?: Source): Promise<JobRef>
   async function run(actor: Actor, tripId: string, command: Command, key: string): Promise<TripView | JobRef> {
     runCalls.push({ actor, key, kind: command.kind })
-    assert.ok(['decide', 'confirm', 'unconfirm', 'pause'].includes(command.kind))
+    // The group acts as one: Discord never asks for a confirmation, only for decisions and for saving.
+    assert.ok(['decide', 'pause'].includes(command.kind))
     return runCommand(db, tripId, actor.memberId, key, command as SyncCommand)
   }
 
@@ -132,12 +134,13 @@ function setup(t: TestContext, options: { registerProposal?: boolean; adapter?: 
     waitForEdit = () => { started(); return blocked }
     return { inFlight, release }
   }
-  // Applies p7 over HTTP and lets `member` press Confirm version on the refreshed #20.
+  // Applies p7 over HTTP, redraws the #20, and registers a #21 below it as the bot posted it for an app-applied version.
   async function postVersionCard(member: Actor = mia) {
     await postHttp({ kind: 'decide', proposalId, action: 'apply' })
     const applied = await adapter.refresh(member, address)
-    await adapter.handle(event(member, clickId(applied, 'Confirm version')))
-    return { applied, version: posts.at(-1)! }
+    const versionAddress = { channelId: address.channelId, messageId: snowflake() }
+    adapter.register({ ...versionAddress, tripId, proposalId, card: 'version', appliedBy: member.memberId })
+    return { applied, version: { address: versionAddress, message: await adapter.refresh(member, versionAddress) } }
   }
   return { adapter, make, initial, address, db, edits, posts, replies, updates, allowed, runCalls, channelChecks, event, readHttp,
     postHttp, alexToken, holdEdit, postVersionCard, failEdit: () => { failNextEdit = true }, failPost: () => { failNextPost = true } }
@@ -161,14 +164,21 @@ function description(message: ReviewMessage): string {
   return message.embeds[0].description ?? ''
 }
 
-function manualProposal(db: ReturnType<typeof setup>['db'], changes: ManualChange[]) {
-  const { jobId } = runManualJob(db, tripId, mia.memberId, randomUUID(), {
-    kind: 'plan', base: { planVersion: 1, memoryRevision: 4 }, request: { kind: 'manual', changes },
-  })
-  const view = memberTrip(db, tripId, mia.memberId)
-  const job = getJob(db, view, jobId)
-  assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal')
-  return getProposal(db, view, job.result.proposalId)
+// A pending proposal on top of version 1, as a planner draft is (a member's own change is applied at once, so it never waits). `replaces` closes
+// another pending proposal, as a revision does.
+function pendingProposal(db: ReturnType<typeof setup>['db'], changes: ManualChange[], replaces?: string) {
+  const view = readTrip(db, tripId)!
+  const old = replaces ? view.pending.find(item => item.id === replaces) : undefined
+  const proposal = { id: randomUUID(), base: { planVersion: 1, memoryRevision: 4 }, status: 'pending' as const,
+    ...manualPreview(view, view.accepted!.itinerary, changes), warnings: [], sourceIds: [] }
+  if (old) {
+    storeProposal(db, tripId, { ...old, status: 'stale' })
+    view.pending = view.pending.filter(item => item.id !== old.id)
+  }
+  view.pending.push(proposal)
+  storeProposal(db, tripId, proposal)
+  saveTrip(db, view)
+  return proposal
 }
 
 test('the Day 3 proposal card compares v1 with the preview in trip time and links the exact proposal', async t => {
@@ -225,7 +235,7 @@ test('cards stay within Discord embed limits, escape member text and keep quoted
 
 test('a proposal over two days names both and goes out of date when another version is applied', async t => {
   const { adapter, db, address, postHttp } = setup(t)
-  const proposal = manualProposal(db, [
+  const proposal = pendingProposal(db, [
     { kind: 'retime', stopId: 's1', start: '2026-11-20T10:30:00+08:00', end: '2026-11-20T10:45:00+08:00' },
     { kind: 'add_stop', date: '2026-11-21', candidateId: 'bopiliao', start: '2026-11-21T14:00:00+08:00', end: '2026-11-21T15:00:00+08:00' },
   ])
@@ -237,16 +247,15 @@ test('a proposal over two days names both and goes out of date when another vers
   assert.equal(description(pending), `${rows}\n\nDay 3 unchanged`)
 
   await postHttp({ kind: 'decide', proposalId, action: 'apply' })
+  // A closed card shrinks to one line: no embed, no buttons.
   const stale = await adapter.refresh(alex, second)
-  assert.equal(stale.embeds[0].title, 'Change proposal · Day 1 and Day 2')
-  assert.equal(stale.embeds[0].color, grey)
-  assert.equal(description(stale),
-    `**Out of date:** the trip changed after this proposal (for example a place was removed). Mention Waymark to ask again.\n\nIt proposed:\n${rows}`)
-  assert.deepEqual(buttons(stale), [{ type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/taipei/proposals/${proposal.id}` }])
+  assert.deepEqual(stale.embeds, [])
+  assert.deepEqual(stale.components, [])
+  assert.equal(stale.content, '**Out of date:** the trip changed after this proposal. Mention Waymark to ask again.')
 })
 
-test('Apply turns #20 into the applied summary and Confirm version posts a single #21 for v2', async t => {
-  const { adapter, address, edits, posts, readHttp, event, runCalls, initial } = setup(t)
+test('Apply turns #20 into the applied card with Save & finish, and posts nothing else: there is no Confirm', async t => {
+  const { adapter, address, edits, posts, replies, readHttp, event, runCalls, initial } = setup(t)
   const pending = await adapter.refresh(alex, address)
   const apply = event(alex, clickId(pending, 'Apply'))
   assert.equal(await adapter.handle(apply), true)
@@ -254,10 +263,11 @@ test('Apply turns #20 into the applied summary and Confirm version posts a singl
   assert.deepEqual(applied.address, address)
   assert.deepEqual(applied.message.embeds, [{
     title: '✓ Applied · Itinerary v2', color: green, ...source,
-    description: '`~` Day 3 **11:00**\n`−` Chiang Kai-shek Memorial Hall · On shortlist',
+    description: '**Applied by Alex**\n`~` Day 3 **11:00**\n`−` Chiang Kai-shek Memorial Hall · On shortlist',
   }])
-  assert.deepEqual(labels(applied.message), [['Confirm version', 1], ['Open in app', 5]])
+  assert.deepEqual(labels(applied.message), [['Save & finish', 2], ['Open in app', 5]])
   assert.deepEqual(buttons(applied.message).at(-1), { type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/taipei` })
+  assert.doesNotMatch(JSON.stringify(applied.message), /onfirm/)
   assert.equal(posts.length, 0)
 
   const view = await readHttp()
@@ -270,74 +280,66 @@ test('Apply turns #20 into the applied summary and Confirm version posts a singl
   assert.ok(!days[2].stops.some(stop => stop.id === 'sMemorial'))
   assert.ok(view.memory.candidates.some(candidate => candidate.id === 'memorial'))
 
-  const confirmVersion = event(mia, clickId(applied.message, 'Confirm version'))
-  assert.equal(await adapter.handle(confirmVersion), true)
-  assert.equal(posts.length, 1)
-  const version = posts[0]
-  assert.equal(version.address.channelId, address.channelId)
-  assert.deepEqual(version.message.embeds, [{
-    title: 'Itinerary v2', color: blurple,
-    description: 'Day 3 starts 11:00 · Chiang Kai-shek Memorial Hall on shortlist\n\n✓ Mia ○ Alex ○ Ben ○ Yuki\n`1 / 4`',
-  }])
-  assert.deepEqual(labels(version.message), [['Confirm', 3], ['Unconfirm', 2], ['Save & finish', 2], ['Open in app', 5]])
-  assert.deepEqual((await readHttp()).accepted?.confirmedBy, ['mia'])
-
-  // Replays return stored results. Confirm version redraws the existing #21 instead of posting again.
+  // A replay returns the stored result and draws the same card.
   assert.equal(await adapter.handle(apply), true)
   assert.equal(edits.at(-1)!.message.embeds[0].title, '✓ Applied · Itinerary v2')
-  await adapter.handle(confirmVersion)
-  await adapter.handle(event(alex, clickId(applied.message, 'Confirm version')))
-  assert.equal(posts.length, 1)
-  assert.deepEqual(edits.at(-1)!.address, version.address)
-  assert.match(description(edits.at(-1)!.message), /\n✓ Mia ✓ Alex ○ Ben ○ Yuki\n`2 \/ 4`$/)
-  assert.deepEqual(runCalls.map(call => [call.actor.memberId, call.kind, call.key]), [
-    ['alex', 'decide', apply.id], ['mia', 'confirm', confirmVersion.id], ['alex', 'decide', apply.id],
-    ['mia', 'confirm', confirmVersion.id], ['alex', 'confirm', runCalls.at(-1)!.key],
-  ])
-  assert.deepEqual((await readHttp()).accepted?.confirmedBy, ['mia', 'alex'])
+  assert.equal(posts.length, 0)
+
+  // Save & finish is on the #20 itself, for any member, and opens its dialog.
+  assert.equal(await adapter.handle(event(mia, clickId(applied.message, 'Save & finish'))), true)
+  assert.equal(replies.at(-1)!.message.embeds[0].title, 'Save & finish?')
+
+  // The Confirm version button of a card posted before the group counted as one records nothing: a private note, and the card is drawn again.
+  const before = edits.length
+  assert.equal(await adapter.handle(event(mia, 'wm:review:version:taipei:2')), true)
+  assert.equal(replies.at(-1)!.message.embeds[0].title, 'Confirming is no longer needed')
+  assert.match(replies.at(-1)!.message.embeds[0].description!, /Any member's change counts for the group/)
+  assert.equal(replies.at(-1)!.message.flags, 64)
+  assert.equal(edits.length, before + 1)
+  assert.deepEqual(labels(edits.at(-1)!.message), [['Save & finish', 2], ['Open in app', 5]])
+  assert.deepEqual((await readHttp()).accepted?.confirmedBy, [])
+  assert.deepEqual(runCalls.map(call => [call.actor.memberId, call.kind, call.key]), [['alex', 'decide', apply.id], ['alex', 'decide', apply.id]])
 })
 
-test('an HTTP Apply refreshes #20 and the #21 buttons record the actual clicker', async t => {
-  const { adapter, address, event, postHttp, readHttp, edits, alexToken, postVersionCard } = setup(t)
+test('an HTTP Apply refreshes #20; the #21 below it has Save & finish only, and old Confirm and Unconfirm buttons answer without counting', async t => {
+  const { adapter, address, event, postHttp, readHttp, edits, replies, postVersionCard } = setup(t)
   await adapter.refresh(mia, address)
   const { applied, version } = await postVersionCard(alex)
   assert.equal(applied.embeds[0].title, '✓ Applied · Itinerary v2')
-  assert.deepEqual((await readHttp(alexToken)).accepted?.confirmedBy, ['alex'])
-  const confirm = event(mia, clickId(version.message, 'Confirm'), version.address)
-  await adapter.handle(confirm)
-  await adapter.handle(confirm)
-  assert.match(description(edits.at(-1)!.message), /✓ Mia ✓ Alex ○ Ben ○ Yuki\n`2 \/ 4`$/)
-  await adapter.handle(event(mia, clickId(version.message, 'Unconfirm'), version.address))
-  assert.deepEqual((await readHttp()).accepted?.confirmedBy, ['alex'])
-  await adapter.handle(event(alex, clickId(version.message, 'Unconfirm'), version.address))
-  assert.match(description(edits.at(-1)!.message), /○ Mia ○ Alex ○ Ben ○ Yuki\n`0 \/ 4`$/)
+  assert.deepEqual(labels(version.message), [['Save & finish', 2], ['Open in app', 5]])
+  assert.deepEqual((await readHttp()).accepted?.confirmedBy, [])
+  // Buttons of cards posted before: nothing is recorded and the clicker hears why, in private.
+  for (const action of ['confirm', 'unconfirm']) {
+    await adapter.handle(event(mia, `wm:review:${action}:taipei:2`, version.address))
+    assert.equal(replies.at(-1)!.message.embeds[0].title, 'Confirming is no longer needed')
+    assert.deepEqual(edits.at(-1)!.address, version.address)
+  }
+  assert.equal(replies.length, 2)
   assert.deepEqual((await readHttp()).accepted?.confirmedBy, [])
 
   // #20 and #21 accept only their own buttons.
-  await assert.rejects(adapter.handle({ ...confirm, ...address, id: snowflake() }), forbidden)
-  await assert.rejects(adapter.handle(event(alex, clickId(applied, 'Confirm version'), version.address)), forbidden)
+  await assert.rejects(adapter.handle(event(alex, 'wm:review:apply:taipei:p7', version.address)), forbidden)
+  await assert.rejects(adapter.handle(event(alex, 'wm:review:confirm:taipei:2', address)), forbidden)
   assert.throws(() => adapter.register({ ...address, tripId, proposalId, card: 'version' }), /cannot be rebound/)
 
-  // Refreshing #20 after an app confirmation redraws the #21 below it too.
+  // The app's confirm command still works but shows nothing: refreshing #20 redraws the #21 below it, without a count.
   await postHttp({ kind: 'confirm', planVersion: 2 })
   const before = edits.length
   await adapter.refresh(mia, address)
   assert.deepEqual(edits.slice(before).map(edit => edit.address), [address, version.address])
-  assert.match(description(edits.at(-1)!.message), /`1 \/ 4`$/)
+  assert.doesNotMatch(description(edits.at(-1)!.message), /confirm/i)
 })
 
-test('Confirm version repaints the existing #21 when it was registered before #20', async t => {
-  const { adapter, address, posts, edits, event, postHttp } = setup(t, { registerProposal: false })
+test('a #21 registered before its #20 is redrawn with it, whichever came back first after a restart', async t => {
+  const { adapter, address, posts, edits, postHttp } = setup(t, { registerProposal: false })
   await postHttp({ kind: 'decide', proposalId, action: 'apply' })
-  // A restarted bot may re-register the #21 card first; the link must not depend on the order.
   const version = { channelId: address.channelId, messageId: snowflake() }
   adapter.register({ ...version, tripId, proposalId, card: 'version' })
   adapter.register({ ...address, tripId, proposalId })
-  const applied = await adapter.refresh(mia, address)
   const before = edits.length
-  assert.equal(await adapter.handle(event(mia, clickId(applied, 'Confirm version'))), true)
+  await adapter.refresh(mia, address)
   assert.equal(posts.length, 0)
-  assert.deepEqual(edits.slice(before).map(edit => edit.address).at(-1), version)
+  assert.deepEqual(edits.slice(before).map(edit => edit.address), [address, version])
 })
 
 test('Keep original closes the card without writing a new version', async t => {
@@ -345,13 +347,12 @@ test('Keep original closes the card without writing a new version', async t => {
   const card = await adapter.refresh(alex, address)
   await adapter.handle(event(alex, clickId(card, 'Keep original')))
   const closed = edits.at(-1)!.message
-  assert.deepEqual(closed.embeds, [{ title: '✕ Kept original · still v1', color: grey, ...source }])
-  assert.deepEqual(buttons(closed), [{
-    type: 2, style: 5, label: 'View proposal again', url: `${appOrigin}/trips/taipei/proposals/p7`,
-  }])
+  assert.deepEqual(closed.embeds, [])
+  assert.deepEqual(closed.components, [])
+  assert.equal(closed.content, '✕ Kept original · still version 1.')
   assert.deepEqual((await readHttp()).accepted, initial.accepted)
   await assert.rejects(adapter.handle(event(mia, clickId(card, 'Apply'))), { code: 'ALREADY_DECIDED' })
-  assert.equal(edits.at(-1)!.message.embeds[0].title, '✕ Kept original · still v1')
+  assert.equal(edits.at(-1)!.message.content, '✕ Kept original · still version 1.')
 })
 
 test('Save & finish previews what is saved, can be cancelled, then pauses collection once', async t => {
@@ -367,7 +368,7 @@ test('Save & finish previews what is saved, can be cancelled, then pauses collec
   assert.deepEqual(dialog.message.embeds, [{
     title: 'Save & finish?',
     description: 'Version v2 is kept. New messages are no longer collected.\n\n'
-      + '• Itinerary v2 · 3 days · 6 stops\n• Confirmed `1 / 4` · Mia\n• Trip memory · 9 places · 6 sources',
+      + '• Itinerary v2 · 3 days · 6 stops\n• Trip memory · 9 places · 6 sources',
   }])
   assert.deepEqual(labels(dialog.message), [['Cancel', 2], ['Save & finish', 4]])
   assert.equal(edits.length, editCount)
@@ -393,15 +394,14 @@ test('Save & finish previews what is saved, can be cancelled, then pauses collec
   const saved = edits.at(-1)!
   assert.deepEqual(saved.address, version.address)
   assert.deepEqual(saved.message.embeds, [{
-    title: 'Saved · collection paused', color: grey,
-    description: 'Itinerary v2 · `1 / 4` confirmed\n\n✓ Mia ○ Alex ○ Ben ○ Yuki',
+    title: 'Saved · collection paused', color: grey, description: 'Itinerary v2',
   }])
   // Download .ics is a button that answers privately with a fresh signed link, not a link to a route that needs a login.
   assert.deepEqual(labels(saved.message), [['Open in app', 5], ['Download .ics', 2]])
   assert.deepEqual(buttons(saved.message).slice(0, 2).map(button => 'url' in button ? button.url : button.custom_id),
     [`${appOrigin}/trips/taipei`, 'wm:review:download:taipei:2'])
   assert.deepEqual(updates.at(-1)!.message.embeds, [{
-    title: 'Saved · collection paused', color: grey, description: 'Itinerary v2 · `1 / 4` confirmed',
+    title: 'Saved · collection paused', color: grey, description: 'Itinerary v2',
   }])
 
   // A replay reuses the stored pause, and an older Save & finish button only redraws the saved card.
@@ -415,9 +415,8 @@ test('Save & finish previews what is saved, can be cancelled, then pauses collec
   assert.deepEqual(replies[2].message.components, [])
   assert.deepEqual(runCalls.filter(call => call.kind === 'pause').map(call => call.key), [save.id, save.id])
 
-  // Saved is final on the card: the confirmations stay as a record, with no Confirm or Unconfirm left to press.
+  // Saved is final on the card: only the app link and the calendar file are left.
   assert.deepEqual(buttons(edits.at(-1)!.message).map(button => button.label), ['Open in app', 'Download .ics'])
-  assert.deepEqual((await readHttp()).accepted?.confirmedBy, ['mia'])
 })
 
 test('copied buttons, revoked access, foreign plans and malformed commands cannot write', async t => {
@@ -429,7 +428,7 @@ test('copied buttons, revoked access, foreign plans and malformed commands canno
   await assert.rejects(adapter.handle({ ...apply, customId: 'wm:review:apply:other:p7' }), forbidden)
   await assert.rejects(adapter.handle({ ...apply, customId: 'wm:review:apply:taipei:p8' }), forbidden)
   // Version, #21 and dialog buttons cannot act on a pending #20.
-  for (const action of ['version', 'confirm', 'unconfirm', 'finish', 'save', 'cancel']) {
+  for (const action of ['confirm', 'unconfirm', 'finish', 'save', 'cancel']) {
     await assert.rejects(adapter.handle({ ...apply, id: snowflake(), customId: `wm:review:${action}:taipei:2` }), forbidden)
   }
   assert.throws(() => adapter.register({ ...address, tripId, proposalId: 'p8' }), /cannot be rebound/)
@@ -450,85 +449,82 @@ test('copied buttons, revoked access, foreign plans and malformed commands canno
   assert.deepEqual(await readHttp(), presentView(db, initial))
 })
 
-test('failed Discord edits and posts can replay the committed action without resetting a later HTTP confirmation', async t => {
-  const { adapter, address, event, postHttp, readHttp, edits, posts, failEdit, failPost } = setup(t)
+test('a failed Discord edit replays the committed Apply, and a failed post of the version card is given back and posted once when Discord works again', async t => {
+  const { adapter, address, event, readHttp, edits, failEdit } = setup(t)
   const card = await adapter.refresh(alex, address)
   const apply = event(alex, clickId(card, 'Apply'))
   failEdit()
   await assert.rejects(adapter.handle(apply), /Simulated Discord edit failure/)
   assert.equal((await readHttp()).accepted?.version, 2)
   assert.equal(edits.length, 1)
-  await postHttp({ kind: 'confirm', planVersion: 2 })
   await adapter.handle(apply)
-  const applied = edits.at(-1)!.message
-  assert.equal(applied.embeds[0].title, '✓ Applied · Itinerary v2')
-  assert.deepEqual((await readHttp()).accepted?.confirmedBy, ['mia'])
+  assert.equal(edits.at(-1)!.message.embeds[0].title, '✓ Applied · Itinerary v2')
+  assert.equal((await readHttp()).accepted?.version, 2)
 
-  const confirmVersion = event(alex, clickId(applied, 'Confirm version'))
-  failPost()
-  await assert.rejects(adapter.handle(confirmVersion), /Simulated Discord post failure/)
-  assert.equal(posts.length, 0)
-  assert.deepEqual((await readHttp()).accepted?.confirmedBy, ['mia', 'alex'])
-  await adapter.handle(confirmVersion)
-  assert.equal(posts.length, 1)
-  assert.match(description(posts[0].message), /\n✓ Mia ✓ Alex ○ Ben ○ Yuki\n`2 \/ 4`$/)
+  // A version made in the app that has no #20: its card is claimed first, and a failed post gives the claim back.
+  const app = setup(t, { registerProposal: false })
+  await app.postHttp({ kind: 'decide', proposalId, action: 'apply' })
+  const taken: string[] = []
+  const claim = { take: () => { taken.push('take'); return true }, done: () => { taken.push('done') }, release: () => { taken.push('release') } }
+  app.failPost()
+  await assert.rejects(app.adapter.versionApplied(mia, tripId, proposalId, 'mia', () => claim), /Simulated Discord post failure/)
+  assert.deepEqual(taken, ['take', 'release'])
+  assert.equal(app.posts.length, 0)
+  await app.adapter.versionApplied(mia, tripId, proposalId, 'mia', () => claim)
+  assert.deepEqual(taken, ['take', 'release', 'take', 'done'])
+  assert.equal(app.posts.length, 1)
+  assert.match(description(app.posts[0].message), /^\*\*Mia applied version 2\*\*\n/)
+  assert.deepEqual(labels(app.posts[0].message), [['Save & finish', 2], ['Open in app', 5]])
 })
 
-test('an in-flight edit cannot overtake the current confirmation count', async t => {
-  const { adapter, event, postHttp, edits, holdEdit, postVersionCard } = setup(t)
-  const { version } = await postVersionCard(alex)
+test('an in-flight edit cannot overtake the current version: a card drawn for v2 is followed by the redraw that says v3 replaced it', async t => {
+  const ctx = setup(t)
+  const { adapter, edits, holdEdit } = ctx
+  const { version } = await ctx.postVersionCard(alex)
   const { inFlight, release } = holdEdit()
-  const unconfirmed = adapter.handle(event(alex, clickId(version.message, 'Unconfirm'), version.address))
+  const first = adapter.refresh(alex, version.address)
   try {
     await inFlight
-    await postHttp({ kind: 'confirm', planVersion: 2 })
-    const refreshed = adapter.refresh(mia, version.address)
+    await applyAnotherVersion(ctx, 2, '2026-11-22T10:30:00+08:00')
+    const second = adapter.refresh(mia, version.address)
     release()
-    await Promise.all([unconfirmed, refreshed])
+    await Promise.all([first, second])
   } finally {
     release()
   }
-  assert.match(description(edits.at(-2)!.message), /`0 \/ 4`$/)
-  assert.match(description(edits.at(-1)!.message), /`1 \/ 4`$/)
+  assert.equal(edits.at(-2)!.message.embeds[0].title, 'Itinerary v2')
+  assert.equal(edits.at(-1)!.message.content, 'Itinerary v2 was replaced by version 3.')
 })
 
-test('replaying a v2 confirmation cannot add consent or buttons for a later v3', async t => {
-  const { adapter, address, db, event, postHttp, readHttp, edits, posts, replies, postVersionCard } = setup(t)
+test('an old Confirm press after a newer version only redraws the closed cards and answers privately; Save & finish on the old card is refused', async t => {
+  const ctx = setup(t)
+  const { adapter, address, event, readHttp, edits, posts, replies, postVersionCard } = ctx
   const { applied, version } = await postVersionCard(alex)
-  const confirm = event(alex, clickId(version.message, 'Confirm'), version.address)
+  const confirm = event(alex, 'wm:review:confirm:taipei:2', version.address)
   await adapter.handle(confirm)
+  assert.deepEqual((await readHttp()).accepted?.confirmedBy, [])
 
-  const { jobId } = runManualJob(db, tripId, mia.memberId, randomUUID(), {
-    kind: 'plan', base: { planVersion: 2, memoryRevision: 4 },
-    request: { kind: 'manual', changes: [{ kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T10:30:00+08:00' }] },
-  })
-  const job = getJob(db, memberTrip(db, tripId, mia.memberId), jobId)
-  assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal')
-  await postHttp({ kind: 'decide', proposalId: job.result.proposalId, action: 'apply' })
-  await postHttp({ kind: 'confirm', planVersion: 3 })
-  await adapter.handle(confirm)
-  assert.deepEqual((await readHttp()).accepted?.confirmedBy, ['mia'])
+  await applyAnotherVersion(ctx, 2, '2026-11-22T10:30:00+08:00')
+  await adapter.handle(event(alex, confirm.customId, version.address))
+  assert.deepEqual((await readHttp()).accepted?.confirmedBy, [])
   const refreshed = edits.at(-1)!
   assert.deepEqual(refreshed.address, version.address)
-  assert.deepEqual(refreshed.message.embeds, [{
-    title: 'Itinerary v2', color: grey,
-    description: '**Replaced by version 3.** Open the app to review it.\n\nDay 3 starts 11:00 · Chiang Kai-shek Memorial Hall on shortlist',
-  }])
-  assert.deepEqual(labels(refreshed.message), [['Open in app', 5]])
-  await assert.rejects(adapter.handle(event(alex, confirm.customId, version.address)), { code: 'STALE_BASE' })
-  await assert.rejects(adapter.handle({ ...confirm, id: snowflake(), customId: 'wm:review:confirm:taipei:3' }), forbidden)
-  await assert.rejects(adapter.handle(event(alex, clickId(version.message, 'Save & finish'), version.address)),
-    { code: 'STALE_BASE' })
-  assert.equal(replies.length, 0)
+  assert.deepEqual(refreshed.message.embeds, [])
+  assert.equal(refreshed.message.content, 'Itinerary v2 was replaced by version 3.')
+  assert.deepEqual(refreshed.message.components, [])
+  assert.equal(replies.at(-1)!.message.embeds[0].title, 'Confirming is no longer needed')
+  await assert.rejects(adapter.handle(event(alex, clickId(version.message, 'Save & finish'), version.address)), { code: 'STALE_BASE' })
   assert.equal((await readHttp()).collection, 'active')
 
-  // #20 keeps its v1 → v2 summary and drops Confirm version.
-  await assert.rejects(adapter.handle(event(mia, clickId(applied, 'Confirm version'))), { code: 'STALE_BASE' })
+  // #20 keeps its v1 → v2 summary line and drops its buttons.
+  await adapter.handle(event(mia, 'wm:review:version:taipei:2'))
   const old = edits.at(-1)!
   assert.deepEqual(old.address, address)
-  assert.equal(description(old.message), '**Replaced by version 3.**\n\n`~` Day 3 **11:00**\n`−` Chiang Kai-shek Memorial Hall · On shortlist')
-  assert.deepEqual(labels(old.message), [['Open in app', 5]])
-  assert.equal(posts.length, 1)
+  assert.equal(old.message.content, '✓ Applied as version 2, then replaced by version 3.')
+  assert.deepEqual(old.message.embeds, [])
+  assert.deepEqual(old.message.components, [])
+  assert.equal(posts.length, 0)
+  assert.equal(applied.embeds[0].title, '✓ Applied · Itinerary v2')
 })
 
 test('Download .ics answers only the clicker, with a fresh link for the version on the card, and refuses when links are off', async t => {
@@ -573,10 +569,12 @@ test('registered cards and open Save & finish dialogs come back from the store a
 
   // A new adapter over the same trips and store, as after a restart. It has seen none of the clicks above.
   const restarted = ctx.make(options)
-  await assert.rejects(restarted.handle(ctx.event(alex, clickId(version.message, 'Confirm'), version.address)), forbidden)
+  await assert.rejects(restarted.handle(ctx.event(alex, clickId(version.message, 'Save & finish'), version.address)), forbidden)
   assert.equal(restarted.restore(), 2)
-  assert.equal(await restarted.handle(ctx.event(alex, clickId(version.message, 'Confirm'), version.address)), true)
-  assert.deepEqual((await ctx.readHttp()).accepted?.confirmedBy, ['mia', 'alex'])
+  const dialogs = ctx.replies.length
+  assert.equal(await restarted.handle(ctx.event(alex, clickId(version.message, 'Save & finish'), version.address)), true)
+  assert.equal(ctx.replies.length, dialogs + 1)
+  assert.equal(ctx.replies.at(-1)!.message.embeds[0].title, 'Save & finish?')
   // The dialog from before the restart still answers within its time.
   clock += 30_000
   assert.equal(await restarted.handle(ctx.event(alex, clickId(dialog.message, 'Cancel'), dialog.address)), true)
@@ -611,7 +609,7 @@ test('#21 says a place moved to another day once, not as a move plus an addition
   const proposal = { id: 'p', base: { planVersion: 1, memoryRevision: 4 }, status: 'accepted' as const, preview, differences: [], warnings: [], sourceIds: [] }
   const card = buildVersionCard(view, proposal, appOrigin, base)
   assert.equal(card.embeds[0].title, 'Itinerary v2')
-  const summary = card.embeds[0].description!.split('\n')[0]
+  const summary = card.embeds[0].description!.split('\n')[1]
   assert.equal(summary, 'Din Tai Fung now 13:00–14:00 · Elephant Mountain moved to Day 2')
   assert.doesNotMatch(summary, /added/)
 })
@@ -622,49 +620,52 @@ test('the Download .ics reply tells the member to press again when the link runs
   assert.doesNotMatch(note.embeds[0].description!, /again for a new one/)
 })
 
-test('#21 for a version applied in the app opens with who applied it, how many confirmed and who is still missing', () => {
+test('#21 for a version made in the app opens with who made it, in the words of what they did, and has nothing to confirm', () => {
   const preview = { days: [{ date: '2026-11-20', departAt: '2026-11-20T09:00:00+08:00', stops: [], legs: [], split: null }] }
   const members = ['Mia', 'Alex', 'Ben', 'Yuki', 'Ann', 'Bo', 'Cy', 'Di'].map(name => ({ id: name.toLowerCase(), name }))
-  const view = (confirmedBy: string[]) => ({
+  const sources = [{ id: 'edit', origin: 'app', authorId: 'mia', at: '2026-11-19T08:00:00.000Z', url: null, text: 'Manual edit: Day 1 departure 09:00 → 10:00' }]
+  const view = {
     trip: { id: tripId, name: 'T', channelId: 'c', timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-20' },
     members, collection: 'active', epoch: 1, scope: null,
-    memory: { revision: 4, preferences: [], sources: [], summaries: [], candidates: [] },
-    accepted: { version: 2, itinerary: preview, confirmedBy }, pending: [],
-  }) as unknown as TripView
+    memory: { revision: 4, preferences: [], sources, summaries: [], candidates: [] },
+    accepted: { version: 2, itinerary: preview, confirmedBy: [] }, pending: [],
+  } as unknown as TripView
   const proposal = { id: 'p', base: { planVersion: 1, memoryRevision: 4 }, status: 'accepted' as const, preview, differences: [], warnings: [], sourceIds: [] }
-  const lead = (confirmedBy: string[], by = 'Mia') => buildVersionCard(view(confirmedBy), proposal, appOrigin, { days: [] }, by).embeds[0].description!.split('\n')[0]
-  assert.equal(lead(['mia']), '**Mia applied version 2** · 1 of 8 confirmed — waiting for Alex, Ben, Yuki, Ann, Bo, Cy, 1 more')
-  assert.equal(lead(['mia', 'alex', 'ben', 'yuki', 'ann', 'bo']), '**Mia applied version 2** · 6 of 8 confirmed — waiting for Cy, Di')
-  assert.equal(lead(members.map(member => member.id)), '**Mia applied version 2** · everyone has confirmed ✓ (8 of 8)')
-  // A name cannot break out of the bold text, and the button row is the usual one.
-  assert.equal(lead([], '*x*'), '**\\*x\\* applied version 2** · 0 of 8 confirmed — waiting for Mia, Alex, Ben, Yuki, Ann, Bo, 2 more')
-  const card = buildVersionCard(view([]), proposal, appOrigin, { days: [] }, 'Mia')
-  assert.deepEqual(card.components[0].components.map(item => 'label' in item ? item.label : ''), ['Confirm', 'Unconfirm', 'Save & finish', 'Open in app'])
-  // Without the name the card is the one Confirm version posts.
-  assert.match(buildVersionCard(view([]), proposal, appOrigin, { days: [] }).embeds[0].description!, /`0 \/ 8`$/)
+  const lead = (by: string | undefined, changes: object = {}) => buildVersionCard(view, { ...proposal, ...changes }, appOrigin, { days: [] }, by).embeds[0].description!.split('\n')[0]
+  assert.equal(lead('Mia'), '**Mia applied version 2**')
+  // A member's own change, and a restore, say what they did.
+  assert.equal(lead('Mia', { sourceIds: ['edit'] }), '**Mia changed the plan · version 2**')
+  assert.equal(lead('Mia', { sourceIds: ['edit'], differences: ['Restore version 1'] }), '**Mia restored version 1 · now version 2**')
+  // A name cannot break out of the bold text, and the version has no name when nobody is known.
+  assert.equal(lead('*x*'), '**\\*x\\* applied version 2**')
+  assert.equal(lead(undefined), '**Version 2**')
+  // The button row: nothing to confirm, only Save & finish and the app.
+  const card = buildVersionCard(view, proposal, appOrigin, { days: [] }, 'Mia')
+  assert.deepEqual(card.components[0].components.map(item => 'label' in item ? item.label : ''), ['Save & finish', 'Open in app'])
+  assert.doesNotMatch(JSON.stringify(card), /onfirm|waiting for|of 8/)
 })
 
-// A manual proposal on top of the current version (v2 after postVersionCard), applied over HTTP: the app's way to make v3.
+// A member's own change on top of the current version (v2 after postVersionCard): the app's way to make v3. It is applied at once.
 async function applyAnotherVersion(ctx: ReturnType<typeof setup>, base: number, departAt: string) {
   const { jobId } = runManualJob(ctx.db, tripId, mia.memberId, randomUUID(), {
     kind: 'plan', base: { planVersion: base, memoryRevision: 4 },
     request: { kind: 'manual', changes: [{ kind: 'retime_day', date: '2026-11-22', departAt }] },
   })
   const job = getJob(ctx.db, memberTrip(ctx.db, tripId, mia.memberId), jobId)
-  assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal')
-  await ctx.postHttp({ kind: 'decide', proposalId: job.result.proposalId, action: 'apply' })
+  assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal' && job.result.applied)
   return job.result.proposalId
 }
 
-test('when a newer version is accepted, the earlier #20 and #21 are closed once with "Replaced by version N" and keep only Open in app', async t => {
+test('when a newer version is accepted, the earlier #20 and #21 are closed once, each to one line with no buttons', async t => {
   const storeDb = testDatabase()
   t.after(() => storeDb.close())
   const store = createDiscordStore(storeDb).reviews
   const ctx = setup(t, { adapter: { store } })
   const { applied, version } = await ctx.postVersionCard(mia)
-  assert.ok(labels(applied).some(([label]) => label === 'Confirm version'))
+  assert.deepEqual(labels(applied), [['Save & finish', 2], ['Open in app', 5]])
+  const drawn = ctx.edits.length
   await ctx.adapter.settle(alex, tripId)
-  assert.equal(ctx.edits.filter(edit => edit.address.messageId === version.address.messageId).length, 0, 'the current version stays as it is')
+  assert.equal(ctx.edits.length, drawn, 'the current version stays as it is')
 
   await applyAnotherVersion(ctx, 2, '2026-11-22T10:30:00+08:00')
   const before = ctx.edits.length
@@ -673,11 +674,13 @@ test('when a newer version is accepted, the earlier #20 and #21 are closed once 
   assert.equal(closed.length, 2)
   const old21 = closed.find(edit => edit.address.messageId === version.address.messageId)!.message
   const old20 = closed.find(edit => edit.address.messageId === ctx.address.messageId)!.message
-  assert.match(description(old21), /^\*\*Replaced by version 3\.\*\* Open the app to review it\./)
-  assert.deepEqual(labels(old21), [['Open in app', 5]])
-  assert.match(description(old20), /^\*\*Replaced by version 3\.\*\*\n\n/)
-  assert.deepEqual(labels(old20), [['Open in app', 5]])
-  assert.equal(old20.embeds[0].color, grey)
+  // Each closes to one line of text: no embed, no buttons.
+  assert.equal(old21.content, 'Itinerary v2 was replaced by version 3.')
+  assert.equal(old20.content, '✓ Applied as version 2, then replaced by version 3.')
+  for (const old of [old20, old21]) {
+    assert.deepEqual(old.embeds, [])
+    assert.deepEqual(old.components, [])
+  }
 
   // Idempotent, also across a restart: nothing is drawn again.
   await ctx.adapter.settle(alex, tripId)
@@ -712,8 +715,9 @@ test('a pending #20 whose proposal went stale is redrawn at once without Apply, 
   await adapter.settle(alex, tripId)
   const stale = edits.at(-1)!
   assert.deepEqual(stale.address, address)
-  assert.match(description(stale.message), /^\*\*Out of date:\*\* the trip changed after this proposal \(for example a place was removed\)\. Mention Waymark to ask again\./)
-  assert.deepEqual(labels(stale.message), [['Open in app', 5]])
+  assert.equal(stale.message.content, '**Out of date:** the trip changed after this proposal. Mention Waymark to ask again.')
+  assert.deepEqual(stale.message.embeds, [])
+  assert.deepEqual(stale.message.components, [])
   assert.equal((await readHttp()).accepted?.version, 1, 'no new version exists')
   // The old Apply button is refused, and the card was already redrawn.
   await assert.rejects(adapter.handle(event(alex, applyId)), { code: 'STALE_BASE' })
@@ -726,8 +730,9 @@ test('a proposal kept in the app closes its #20 at once, and #19 is told through
   await adapter.refresh(alex, address)
   await postHttp({ kind: 'decide', proposalId, action: 'reject' })
   await adapter.settle(alex, tripId)
-  assert.equal(edits.at(-1)!.message.embeds[0].title, '✕ Kept original · still v1')
-  assert.deepEqual(labels(edits.at(-1)!.message), [['View proposal again', 5]])
+  assert.equal(edits.at(-1)!.message.content, '✕ Kept original · still version 1.')
+  assert.deepEqual(edits.at(-1)!.message.embeds, [])
+  assert.deepEqual(edits.at(-1)!.message.components, [])
   assert.deepEqual(changed, [proposalId])
   await adapter.settle(alex, tripId)
   assert.deepEqual(changed, [proposalId])
@@ -736,24 +741,18 @@ test('a proposal kept in the app closes its #20 at once, and #19 is told through
 test('a proposal replaced by a newer one says so and links to the newer card when it has one', async t => {
   const { adapter, address, edits, db } = setup(t, { adapter: { guildOf: async () => '800000000000000001' } })
   await adapter.refresh(alex, address)
-  // Replace p7 with a manual proposal on the same base (what Edit, or a change asked by mention, does).
-  const { jobId } = runManualJob(db, tripId, mia.memberId, randomUUID(), {
-    kind: 'plan', base: { planVersion: 1, memoryRevision: 4 }, replacesProposalId: proposalId,
-    request: { kind: 'manual', changes: [{ kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T10:30:00+08:00' }] },
-  })
-  const job = getJob(db, memberTrip(db, tripId, mia.memberId), jobId)
-  assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal')
+  // Replace p7 with another pending proposal on the same base (what Edit, or a change asked by mention, does to a draft).
+  const newerProposal = pendingProposal(db, [{ kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T08:45:00+08:00' }], proposalId)
   await adapter.settle(alex, tripId)
   const withoutCard = edits.at(-1)!.message
-  assert.match(description(withoutCard), /^\*\*Replaced by a newer proposal\.\*\*/)
-  assert.deepEqual(labels(withoutCard), [['Open newer proposal', 5]])
-  assert.equal((buttons(withoutCard)[0] as { url: string }).url, `${appOrigin}/trips/taipei/proposals/${job.result.proposalId}`)
+  assert.equal(withoutCard.content, '**Replaced by a newer proposal.** Apply or keep the newer one instead.')
+  assert.deepEqual(withoutCard.components, [])
   // Once the newer proposal has its own card, a redraw links to it.
   const newer = { channelId: address.channelId, messageId: snowflake() }
-  adapter.register({ ...newer, tripId, proposalId: job.result.proposalId })
+  adapter.register({ ...newer, tripId, proposalId: newerProposal.id })
   await adapter.refresh(alex, address)
-  assert.deepEqual(labels(edits.at(-1)!.message), [['Jump to the newer proposal', 5], ['Open newer proposal', 5]])
-  assert.equal((buttons(edits.at(-1)!.message)[0] as { url: string }).url, `https://discord.com/channels/800000000000000001/${newer.channelId}/${newer.messageId}`)
+  assert.equal(edits.at(-1)!.message.content,
+    `**Replaced by a newer proposal.** <https://discord.com/channels/800000000000000001/${newer.channelId}/${newer.messageId}>`)
 })
 
 test('#20 shows the first three planner warnings, the ones about votes and left-out places before the routine ones, and says how many more are in the app', async t => {
@@ -809,7 +808,7 @@ test('a card that hides change lines says how many of the hidden ones are remova
   // The version card's one-line summary counts them too: three lines shown, seven hidden, two of them removals.
   const applied = { ...proposal, status: 'accepted' as const }
   const card = buildVersionCard({ ...view, accepted: { version: 2, itinerary: preview, confirmedBy: [] } }, applied, appOrigin, base)
-  assert.match(card.embeds[0].description!.split('\n')[0], /\+7 more, incl\. 2 removals$/)
+  assert.match(card.embeds[0].description!.split('\n')[1], /\+7 more, incl\. 2 removals$/)
 })
 
 test('#21 shows the planner notes of the version, up to two, with the left-out places first', () => {
@@ -829,4 +828,29 @@ test('#21 shows the planner notes of the version, up to two, with the left-out p
   const card = buildVersionCard(view, proposal, appOrigin, { days: [] }, 'Mia')
   assert.match(description(card), /\n\n\*\*Notes\*\*\n• Alex's must-go Taipei 101 was left out because of a tie\.\n• Lunch is late\.\n\+2 more notes in the app$/)
   assert.equal(buildVersionCard(view, { ...proposal, warnings: [] }, appOrigin, { days: [] }).embeds[0].description!.includes('Note'), false)
+})
+
+test('the applied #20 and the version card say who made the version and ask for no confirmation', () => {
+  const preview = { days: [{ date: '2026-11-20', departAt: '2026-11-20T09:00:00+08:00', stops: [], legs: [], split: null }] }
+  const members = ['Mia', 'Alex', 'Ben'].map(name => ({ id: name.toLowerCase(), name }))
+  const view = (version: number) => ({
+    trip: { id: tripId, name: 'T', channelId: 'c', timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-20' },
+    members, collection: 'active', epoch: 1, scope: null,
+    memory: { revision: 4, preferences: [], sources: [], summaries: [], candidates: [] },
+    accepted: { version, itinerary: preview, confirmedBy: [] }, pending: [],
+  }) as unknown as TripView
+  const proposal = (version: number) => ({ id: 'p', base: { planVersion: version - 1, memoryRevision: 4 }, status: 'accepted' as const, preview,
+    differences: [], warnings: [], sourceIds: [] })
+  const version = buildVersionCard(view(3), proposal(3), appOrigin, { days: [] }, 'Mia')
+  assert.match(description(version), /^\*\*Mia applied version 3\*\*\n/)
+  assert.doesNotMatch(description(version), /onfirm|waiting for|no longer count/)
+  const applied = buildChangeProposalCard(view(3), proposal(3), appOrigin, { days: [] }, { appliedBy: 'Mia' })
+  assert.match(description(applied), /^\*\*Applied by Mia\*\*\n/)
+  assert.doesNotMatch(description(applied), /onfirm|no longer count/)
+  assert.deepEqual(buttons(applied).map(button => button.label), ['Save & finish', 'Open in app'])
+  // The first version has nobody to name.
+  assert.match(description(buildVersionCard(view(1), proposal(1), appOrigin, { days: [] })), /^\*\*Version 1\*\*/)
+  // A replaced version is one line of text, with nothing to press.
+  const old = buildVersionCard(view(4), proposal(3), appOrigin, { days: [] })
+  assert.deepEqual([old.content, old.embeds, old.components], ['Itinerary v3 was replaced by version 4.', [], []])
 })

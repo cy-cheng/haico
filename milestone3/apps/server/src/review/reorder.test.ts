@@ -90,29 +90,33 @@ function server(t: TestContext) {
   }
 }
 
-test('reorder through the command boundary: previewed, replaceable, and invalid input is a 422', async t => {
+test('reorder through the command boundary: applied at once on top of the previous edit, and invalid input is a 422', async t => {
   const api = server(t)
   const add = await api.manual([
     { kind: 'add_stop', date: '2026-11-21', candidateId: 'bopiliao', start: day('2026-11-21', '14:00'), end: day('2026-11-21', '14:40') },
     { kind: 'add_stop', date: '2026-11-21', candidateId: 'dihua', start: day('2026-11-21', '15:00'), end: day('2026-11-21', '15:45') },
   ], 'add')
-  assert.ok(add.status === 'succeeded' && add.result.kind === 'proposal')
+  assert.ok(add.status === 'succeeded' && add.result.kind === 'proposal' && add.result.applied)
   const first = (await api.get('/proposals/' + add.result.proposalId)).json<Proposal>()
+  assert.equal(first.status, 'accepted')
   const ids = first.preview.days[1].stops.map(stop => stop.id)
-  const job = await api.manual([{ kind: 'reorder', date: '2026-11-21', stopIds: [ids[0], ids[2], ids[1]] }], 'swap', first.id)
-  assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal')
+  const job = await api.manual([{ kind: 'reorder', date: '2026-11-21', stopIds: [ids[0], ids[2], ids[1]] }], 'swap', undefined, 2)
+  assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal' && job.result.applied)
   const edited = (await api.get('/proposals/' + job.result.proposalId)).json<Proposal>()
   assert.deepEqual(edited.preview.days[1].stops.map(stop => stop.candidateId), ['tamsui', 'dihua', 'bopiliao'])
-  assert.equal((await api.get('/proposals/' + first.id)).json<Proposal>().status, 'stale')
+  assert.equal(edited.base.planVersion, 2)
+  assert.equal((await api.get('/proposals/' + first.id)).json<Proposal>().status, 'accepted')
   const view = (await api.get('')).json<TripView>()
-  assert.equal(view.accepted?.version, 1)
-  assert.equal(view.accepted?.itinerary.days[1].stops.length, 1)
+  assert.equal(view.accepted?.version, 3)
+  assert.deepEqual(view.accepted?.itinerary, edited.preview)
+  assert.equal(view.accepted?.itinerary.days[1].stops.length, 3)
+  assert.deepEqual(view.pending, [])
   for (const stopIds of [[], 'x', [1]]) {
-    const response = await api.post({ kind: 'plan', base: { planVersion: 1, memoryRevision: 4 }, request: { kind: 'manual', changes: [{ kind: 'reorder', date: '2026-11-21', stopIds }] } }, 'bad-' + JSON.stringify(stopIds))
+    const response = await api.post({ kind: 'plan', base: { planVersion: 3, memoryRevision: 4 }, request: { kind: 'manual', changes: [{ kind: 'reorder', date: '2026-11-21', stopIds }] } }, 'bad-' + JSON.stringify(stopIds))
     assert.equal(response.statusCode, 422)
     assert.equal(response.json().error.code, 'INVALID_INPUT')
   }
-  const failed = await api.manual([{ kind: 'reorder', date: '2026-11-21', stopIds: ['nope'] }], 'unknown')
+  const failed = await api.manual([{ kind: 'reorder', date: '2026-11-21', stopIds: ['nope'] }], 'unknown', undefined, 3)
   assert.ok(failed.status === 'failed')
   assert.equal(failed.error.code, 'INFEASIBLE')
 })

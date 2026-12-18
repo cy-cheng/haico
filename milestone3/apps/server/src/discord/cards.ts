@@ -3,6 +3,7 @@ import {
   appButton, appHttpsOrigin, clip, clock, colors, lines, newTripButton, plain, plural, reviewId, withLinks,
   type ActionRow, type CommandButton, type LinkButton, type ReviewButton, type ReviewEmbed, type ReviewMessage, type Style,
 } from './review-cards.js'
+import { resemblesQuery } from '../links/maps.js'
 import { readableMentions } from '../memory/mentions.js'
 
 // The #18, #11, #22, #12 and #19 cards. Like #20 and #21 they are pure: a trip snapshot (and a little card state) in, a message out.
@@ -322,8 +323,19 @@ export function buildReplyCard(title: string, text: string | undefined, appOrigi
     rows([appButton(appOrigin, 'Open in app', tripId)]))
 }
 
+// What Waymark found when it was asked to suggest places: the note, then each place with its reason. The place cards follow, one per place,
+// so members can vote on them like on any shared place.
+export function buildSuggestionsCard(view: TripView, candidates: readonly Candidate[], note: string, appOrigin: string): ReviewMessage {
+  const list = candidates.map(candidate =>
+    `✨ **${plain(candidate.place?.name ?? candidate.label, 80)}**${candidate.suggested ? ` — ${plain(candidate.suggested.reason, 140)}` : ''}`)
+  return card({
+    title: candidates.length ? `Waymark suggests ${candidates.length} place${candidates.length === 1 ? '' : 's'}` : 'No new places to suggest', color: colors.version,
+    description: lines([note ? plain(note, 400) : null, ...list, candidates.length ? 'Suggested by Waymark. Vote on the cards below to keep the ones you like.' : null]),
+  }, rows([appButton(appOrigin, 'Open in app', view.trip.id)]))
+}
+
 // The reply to "go back to the previous version". It lists the earlier accepted versions (newest first, the current one left out) with one
-// button per version; a press asks for a proposal that restores it, which then goes through Apply / Keep original like any change.
+// button per version; a press restores it at once, as the next version (the group acts as one), and the channel gets the applied card.
 // Whole versions only, so the card says so. `lead` is the model's one sentence in the members' language, when it wrote one.
 export const restoreChoices = 4
 export function earlierVersions(versions: readonly VersionSummary[]): VersionSummary[] {
@@ -347,10 +359,10 @@ export function buildRestoreCard(view: TripView, versions: readonly VersionSumma
   })
   const current = versions.find(item => item.current)
   return card({ title: 'Go back to an earlier version', color: colors.version, description: lines([
-    lead ? plain(lead, 300) : `Pick a version to bring back${current ? ` in place of v${current.version}` : ''}. It becomes a proposal the group can apply or keep.`,
+    lead ? plain(lead, 300) : `Pick a version to bring back${current ? ` in place of v${current.version}` : ''}. It is applied right away as a new version, and the version history can undo it.`,
     '', ...described, '',
     'Restores every day of the version you pick; ask Waymark for a change to one day instead.',
-  ]) }, rows([...earlier.map(item => button('restore', 'propose', tripId, item.version, `Propose restoring v${item.version}`, 2)), history]))
+  ]) }, rows([...earlier.map(item => button('restore', 'propose', tripId, item.version, `Restore v${item.version}`, 2)), history]))
 }
 
 // ---------------------------------------------------------------- #11 Place card and #22 Clarify
@@ -396,6 +408,22 @@ function sourceQuote(view: TripView, source: Source | undefined): string | null 
   return text ? withLinks(text, 300) : null
 }
 
+// A place Waymark suggested has no original post: its reason, and the pages the search read (https only, at most three), stand in for it.
+const suggestedLine = (candidate: Candidate) => candidate.suggested
+  ? `✨ **Suggested by Waymark** — ${plain(candidate.suggested.reason, 240)}` : null
+function suggestionSources(candidate: Candidate): string | null {
+  const shown = (candidate.suggested?.links ?? []).flatMap(item => {
+    try {
+      const url = new URL(item.url)
+      if (url.protocol !== 'https:') return []
+      return [`[${plain(item.title || url.hostname, 60)}](${url.href.replace(/\(/g, '%28').replace(/\)/g, '%29')})`]
+    } catch {
+      return []
+    }
+  }).slice(0, 3)
+  return shown.length ? shown.join(' · ') : null
+}
+
 // #11. A resolved candidate with its original post, sharer, map link and the four reactions (Must go, Want to, No opinion, Skip). The
 // buttons carry the emoji, the word and the count ("Must go 2"); the field names who reacted. Counts come from the trip, so the card can be redrawn from any surface.
 export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: string): ReviewMessage {
@@ -416,14 +444,15 @@ export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: 
   return card({
     title, color: placeRed,
     description: lines([
-      platformLine(view, source),
+      candidate.suggested ? suggestedLine(candidate) : platformLine(view, source),
       [...(candidate.tags ?? []).slice(0, 4).map(tag => '`' + plain(tag, 20).replace(/`/g, '') + '`'),
         candidate.place?.city && '`' + plain(candidate.place.city, 40).replace(/`/g, '') + '`'].filter(Boolean).join(' '),
-      candidate.description && plain(candidate.description, 240),
+      !candidate.suggested && candidate.description ? plain(candidate.description, 240) : null,
       candidate.place?.address && `**Address** ${plain(candidate.place.address, 160)}`,
     ]),
     fields: [
-      ...(sourceQuote(view, source) ? [{ name: 'Original post', value: sourceQuote(view, source)! }] : []),
+      ...(candidate.suggested ? (suggestionSources(candidate) ? [{ name: 'Sources', value: suggestionSources(candidate)! }] : [])
+        : sourceQuote(view, source) ? [{ name: 'Original post', value: sourceQuote(view, source)! }] : []),
       ...(correctionLine(view, candidate) ? [{ name: 'Changed', value: correctionLine(view, candidate)! }] : []),
       { name: 'Reactions', value: fit(
         voters.map(reaction => `${reaction.emoji} ${reaction.label} · ${reaction.ids.length ? names(view, reaction.ids) : '0'}`).join('\n'),
@@ -432,7 +461,7 @@ export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: 
     ...(thumbnail && /^https:\/\//.test(thumbnail) && thumbnail.length <= 1000 ? { thumbnail: { url: thumbnail } } : {}),
     ...(thumbnail && thumbnail === candidate.photoUrl ? { footer: { text: 'Photo: Google Maps' } } : {}),
   }, rows(
-    [...link('Google Maps', mapUrl(candidate)), ...link('Original post', source?.url)],
+    [...link('Google Maps', mapUrl(candidate)), ...link('Original post', candidate.suggested ? null : source?.url)],
     voters.map(reaction => button('place', reaction.value, tripId, candidate.id, `${reaction.label} ${reaction.ids.length}`, 2, { emoji: reaction.emoji })),
     // Only a place that has other branches of its chain can be switched.
     candidate.alternatives?.length ? [button('place', 'branches', tripId, candidate.id, `Other branches · ${candidate.alternatives.length}`, 2)] : [],
@@ -530,7 +559,8 @@ export const instructionField = 'instruction'
 
 // Opened by Add place. The submit comes back as `wm:clarify:find:{tripId}:{candidateId}` with the text in the `query` field.
 export function buildVenueModal(tripId: Id, candidate: Candidate): CardModal {
-  const guess = candidate.choices[0]?.name ?? ''
+  // A choice is offered as the text to search again only when it is the place the share names; Google's first guess may be anything.
+  const guess = candidate.choices.find(place => resemblesQuery(place.name, candidate.label))?.name ?? ''
   return {
     custom_id: id('clarify', 'find', tripId, candidate.id), title: 'Add place',
     components: [{ type: 1, components: [{

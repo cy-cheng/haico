@@ -37,7 +37,9 @@ export type ChatEntry =
   /** A request another member (or this one, on another device) started that is still running, from the shared chat. */
   | { kind: 'running'; id: string; working: ChatWorking }
   /** The AI looked at a request and nothing has to change: its note, with no proposal behind it (the server's `answer` result). */
-  | { kind: 'nothing'; id: string; notes: string[] }
+  | { kind: 'nothing'; id: string; notes: string[]; title?: string }
+  /** A suggest job finished: the places Waymark added (named from the trip) and its note. `title` says how many. */
+  | { kind: 'suggested'; id: string; title: string; names: string[]; note: string }
 /** A planning job in progress: the step list shown in the AI turn (inside `entryId` when it answers a choice). */
 export type ChatWorking = { steps: string[]; entryId?: string; startedAt: number }
 
@@ -63,11 +65,11 @@ export function ChatHeader({ channel, note, live = true, onMemory }: { channel: 
 }
 
 export function ChatScreen({
-  view, context, busy, conversation, clarify, working, statuses = {}, draft = '', onDraftTaken, planning = true, offline = false, readOnly, readOnlyPlaceholder = 'Offline', decideNote, history,
+  view, context, busy, conversation, clarify, working, statuses = {}, draft = '', onDraftTaken, planning = true, suggestions = false, offline = false, readOnly, readOnlyPlaceholder = 'Offline', decideNote, history,
   date, refreshing = false, onRefresh, onQuick, onDayPick, onSend, onPick, onPoll, onDecide, onReview, onResetContext, onMemory,
 }: {
   view: TripView; context: ChatContext | null; busy: boolean; conversation: ChatEntry[]; clarify: Clarification | null
-  working: ChatWorking | null; planning?: boolean; offline?: boolean
+  working: ChatWorking | null; planning?: boolean; /** Suggest places is on: the quick buttons offer Find places. */ suggestions?: boolean; offline?: boolean
   /** Why nothing can be sent right now (the trip is a saved copy): the composer is disabled and says so. */
   readOnly?: string
   /** The composer's placeholder while `readOnly` is set. */
@@ -109,7 +111,7 @@ export function ChatScreen({
   const summary = view.memory.summaries.findLast((entry) => !!entry.poll)
   const poll = summary?.poll
   const days = dateRange(view.trip.firstDate, view.trip.lastDate)
-  const quick = quickPrompts(view, date)
+  const quick = quickPrompts(view, date, suggestions)
   const inThread = new Set(conversation.flatMap((entry) => entry.kind === 'proposal' ? [entry.card.proposal.id]
     : entry.kind === 'choice' && entry.card ? [entry.card.proposal.id] : []))
   const waiting = view.pending.filter((proposal) => !inThread.has(proposal.id))
@@ -183,7 +185,8 @@ export function ChatScreen({
 
       {conversation.map((entry, index) => {
         if (entry.kind === 'running') return arrive(entry.id, <AiTurn><WorkingCard working={entry.working} /></AiTurn>)
-        if (entry.kind === 'nothing') return arrive(entry.id, <AiTurn><View style={cardFrame}><NothingNote notes={entry.notes} /></View></AiTurn>)
+        if (entry.kind === 'nothing') return arrive(entry.id, <AiTurn><View style={cardFrame}><NothingNote notes={entry.notes} title={entry.title} /></View></AiTurn>)
+        if (entry.kind === 'suggested') return arrive(entry.id, <AiTurn><View style={cardFrame}><SuggestedNote title={entry.title} names={entry.names} note={entry.note} /></View></AiTurn>)
         if (entry.kind === 'proposal') return arrive(entry.id, <AiTurn>
           {working?.entryId === entry.id ? <WorkingCard working={working} /> : <ProposalView {...cardProps} card={entry.card} />}
         </AiTurn>)
@@ -399,12 +402,25 @@ function Band({ label, onReview }: { label: string; onReview?(): void }) {
 }
 
 /** "Nothing to change" and the model's note on why: the band, the line and the note(s). The same for a proposal that changes nothing and for the server's `answer` result. */
-function NothingNote({ notes, onReview }: { notes: string[]; onReview?(): void }) {
+function NothingNote({ notes, title, onReview }: { notes: string[]; title?: string; onReview?(): void }) {
   return <>
-    <Band label="NOTHING TO CHANGE" onReview={onReview} />
+    <Band label={title ? 'UPDATED' : 'NOTHING TO CHANGE'} onReview={onReview} />
     <View style={{ paddingVertical: 10, paddingHorizontal: 12, gap: 6 }}>
-      <Text style={[font('body', 700), { fontSize: 14, lineHeight: 20, color: p.ink }]}>Nothing to change</Text>
+      <Text style={[font('body', 700), { fontSize: 14, lineHeight: 20, color: p.ink }]}>{title ?? 'Nothing to change'}</Text>
       {notes.map((text) => <Text key={text} style={[font('body', 400), { fontSize: 14, lineHeight: 20, color: p.ink }]}>{text}</Text>)}
+    </View>
+  </>
+}
+
+/** The result of Suggest places: how many were added, their names, and the AI's note. The places themselves are in the Suggested by AI group. */
+function SuggestedNote({ title, names, note }: { title: string; names: string[]; note: string }) {
+  return <>
+    <Band label="SUGGESTED PLACES" />
+    <View style={{ paddingVertical: 10, paddingHorizontal: 12, gap: 6 }}>
+      <Text style={[font('body', 700), { fontSize: 14, lineHeight: 20, color: p.ink }]}>{title}</Text>
+      {names.map((name) => <Text key={name} style={[font('body', 500), { fontSize: 14, lineHeight: 20, color: p.ink }]}>{`• ${name}`}</Text>)}
+      {!!note && <Text style={[font('body', 400), { fontSize: 14, lineHeight: 20, color: p.ink }]}>{note}</Text>}
+      {names.length > 0 && <Text style={[font('body', 400), { fontSize: 12.5, lineHeight: 18, color: p.soft }]}>They are under Suggested by AI on the Trip and Map tabs. Keep the ones you like.</Text>}
     </View>
   </>
 }

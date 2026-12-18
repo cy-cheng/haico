@@ -1,4 +1,4 @@
-import type { Itinerary, PlanningOption, Stop, TripView, Warning } from '@waymark/contracts'
+import type { Itinerary, PlanningOption, PlanRequest, Stop, TravelMode, TripView, Warning } from '@waymark/contracts'
 import type { Validator } from '../model/index.js'
 import { manualPreview, relinkLegs } from '../review/manual.js'
 import { TripError } from '../review/service.js'
@@ -9,7 +9,8 @@ import { joinDates, planMessages } from './messages.js'
 import { readOutput } from './schema.js'
 
 export type Planned =
-  | { kind: 'proposal'; preview: Itinerary; sourceIds: string[]; warnings: Warning[] }
+  // `travel` is set only when the answer changes the trip's travel mode.
+  | { kind: 'proposal'; preview: Itinerary; sourceIds: string[]; warnings: Warning[]; travel?: TravelMode }
   | { kind: 'clarify'; question: string; options: PlanningOption[] }
   | { kind: 'infeasible'; reason: string }
 
@@ -43,6 +44,7 @@ export function createPlanValidator(options: ValidatorOptions): Validator<Planne
   const language = membersLanguage(options.request, view.memory.sources, view.trip.timezone)
   // A duplicate is asked about once; if the repair still has it, the members get a warning instead.
   let duplicateAsked = false
+  let removalAsked = false
   // The language is asked about once too: text in the wrong language is worse than right, but a plan is better than a failed job.
   let languageAsked = false
   let languageAsking = false
@@ -81,6 +83,7 @@ export function createPlanValidator(options: ValidatorOptions): Validator<Planne
     }
 
     unknown(output.sourceIds, 'The plan')
+    const travel = output.travel && output.travel !== (view.trip.details?.transport ?? 'transit') ? output.travel : undefined
     issues.push(...wrongLanguage(output.warnings.map(warning => ({ text: warning.message })), 'warnings'))
     let preview: Itinerary
     if (output.kind === 'patch') {
@@ -113,10 +116,20 @@ export function createPlanValidator(options: ValidatorOptions): Validator<Planne
       if (built.errors.length) return fail(built.errors.map(message => ({ message, conflict: false })))
       preview = built.itinerary
     }
-    const checked = checkPreview({ ...options, language, allowNoChange: output.warnings.length > 0 }, preview)
-    issues.push(...checked.issues)
     const duplicates: Warning[] = []
     let asking = false
+    let askingRemoval = false
+    // A place the request asks to remove that is still in the plan: asked about once, then the members are warned.
+    for (const name of stillThere(options.request, view, base, preview, output.warnings)) {
+      if (!removalAsked) {
+        askingRemoval = true
+        issues.push({ message: `The request asks to remove ${name}, but it is still in the plan. Remove its stop, or say in a warning why it stays.`, conflict: false })
+      } else {
+        duplicates.push({ code: 'REMOVAL_MISSING', message: planMessages(language).stillThere({ name }) })
+      }
+    }
+    const checked = checkPreview({ ...options, language, allowNoChange: output.warnings.length > 0 || travel !== undefined }, preview)
+    issues.push(...checked.issues)
     const before = base ? placements(base) : new Map<string, string[]>()
     for (const [candidateId, dates] of placements(preview)) {
       if (dates.length < 2 || dates.length <= (before.get(candidateId)?.length ?? 0)) continue
@@ -130,11 +143,37 @@ export function createPlanValidator(options: ValidatorOptions): Validator<Planne
     }
     if (issues.length) {
       if (asking) duplicateAsked = true
+      if (askingRemoval) removalAsked = true
       return fail(issues)
     }
     last = []
-    return { ok: true as const, value: { kind: 'proposal' as const, preview, sourceIds: [...new Set(output.sourceIds)], warnings: [...output.warnings, ...checked.warnings, ...duplicates] } }
+    return { ok: true as const, value: { kind: 'proposal' as const, preview, sourceIds: [...new Set(output.sourceIds)], warnings: [...output.warnings, ...checked.warnings, ...duplicates], ...(travel && { travel }) } }
   }) as Validator<Planned> & { lastIssues(): Issue[] }
   validate.lastIssues = () => last
   return validate
+}
+
+// Words that ask for a place to leave the plan, in the languages members write in.
+const removalWords = /remove|drop|skip|delete|cancel|take (?:out|off)|no longer|拿掉|移除|刪掉|刪除|不去|不要去|取消|去掉|砍掉|削除|やめ/i
+
+// Places the request names next to a removal word that the preview still schedules, unless a warning explains it. Matching is by the
+// place's label or Google name inside the same sentence, so it catches the common case ("拿掉八坂神社") and misses a nickname.
+function stillThere(request: PlanRequest, view: TripView, base: Itinerary | null, preview: Itinerary, warnings: Warning[]): string[] {
+  const text = request.kind === 'draft' || request.kind === 'revise' ? request.instruction ?? '' : ''
+  if (!base || !text) return []
+  const sentences = text.split(/[.!?。！？\n；;，,]/).filter(part => removalWords.test(part))
+  if (!sentences.length) return []
+  const scheduled = (itinerary: Itinerary) => new Set(stopsOf(itinerary).map(stop => stop.candidateId))
+  const before = scheduled(base)
+  const after = scheduled(preview)
+  const found: string[] = []
+  for (const candidate of view.memory.candidates) {
+    if (!before.has(candidate.id) || !after.has(candidate.id)) continue
+    const names = [candidate.label, candidate.place?.name].filter((name): name is string => !!name && name.trim().length >= 2)
+    const lower = (value: string) => value.toLowerCase()
+    if (!names.some(name => sentences.some(part => lower(part).includes(lower(name))))) continue
+    if (warnings.some(warning => names.some(name => lower(warning.message).includes(lower(name))))) continue
+    found.push(candidate.place?.name ?? candidate.label)
+  }
+  return found
 }

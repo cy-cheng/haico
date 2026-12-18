@@ -4,12 +4,13 @@ import { explainGone } from './gone.js'
 import type { BotRun } from './ports.js'
 import {
   appHttpsOrigin, buildAlreadySavedNote, buildCalendarLinkNote, buildCancelledNote, buildChangeProposalCard, buildExpiredDialogNote, buildFinishDialog,
-  buildSavedNote, buildVersionCard, isClosedReview, knownBase,
+  buildNoConfirmNote, buildSavedNote, buildVersionCard, isClosedReview, knownBase,
   parseReviewComponent, type ClosingContext, type ReviewComponent, type ReviewMessage,
 } from './review-cards.js'
 
 export type ReviewMessageAddress = { channelId: Id; messageId: Id }
-// `proposal` is the #20 change card. `version` is the #21 card that Confirm version posts below it.
+// `proposal` is the #20 change card. `version` is the #21 version card: the bot posts it for a version made in the app (it has no #20), and
+// older #21 cards still sit below a #20 in channels.
 export type ReviewCardKind = 'proposal' | 'version'
 // `appliedBy` is set on a version card the bot posted for a version applied in the app: the member who applied it. `closed` is set once the card
 // was drawn in its last state (kept, out of date, replaced, or an old version) and has no buttons left; it is not drawn again after that.
@@ -70,8 +71,9 @@ type ReviewTrips = Pick<TripPort, 'forChannel' | 'view' | 'proposal'> & { run: B
 }
 
 const cardActions: Record<ReviewCardKind, ReadonlySet<ReviewComponent['action']>> = {
-  proposal: new Set(['apply', 'reject', 'version']),
-  version: new Set(['confirm', 'unconfirm', 'finish', 'download']),
+  // `version`, `confirm` and `unconfirm` are only on cards posted before the group counted as one; pressing one is answered, never counted.
+  proposal: new Set(['apply', 'reject', 'finish', 'download', 'version']),
+  version: new Set(['finish', 'download', 'confirm', 'unconfirm']),
 }
 
 function wrongCard(): never {
@@ -103,13 +105,20 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     }
     bindings.set(card.messageId, card)
     options.store?.saveCard(card)
-    // A restarted bot can re-register both cards in either order; link them so Confirm version does not post twice.
+    // A restarted bot can re-register both cards in either order; link them so a redraw of one reaches the other.
     const sameReview = (other: Card) => other.channelId === card.channelId && other.tripId === card.tripId && other.proposalId === card.proposalId
     for (const other of bindings.values()) {
       if (!sameReview(other)) continue
       if (card.card === 'version' && other.card === 'proposal' && !versionCards.has(other.messageId)) versionCards.set(other.messageId, card.messageId)
       if (card.card === 'proposal' && other.card === 'version' && !versionCards.has(card.messageId)) versionCards.set(card.messageId, other.messageId)
     }
+  }
+
+  // Remembers on a card who applied its version, so it can say so. The first one told wins.
+  function noteApplier(card: Card, memberId: Id): void {
+    if (card.appliedBy !== undefined) return
+    card.appliedBy = memberId
+    options.store?.saveCard(card)
   }
 
   // Registers the cards a previous run saved, so their buttons keep working after a restart.
@@ -180,7 +189,7 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     const appliedBy = card.appliedBy === undefined ? undefined : view.members.find(member => member.id === card.appliedBy)?.name ?? 'Someone'
     const message = card.card === 'version'
       ? buildVersionCard(view, proposal, origin, base, appliedBy)
-      : buildChangeProposalCard(view, proposal, origin, base, await closingFor(card, view, proposal))
+      : buildChangeProposalCard(view, proposal, origin, base, { ...await closingFor(card, view, proposal), ...(appliedBy === undefined ? {} : { appliedBy }) })
     return { message, view, closed: isClosedReview(card.card, proposal, view) }
   }
 
@@ -214,22 +223,6 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
   async function acceptedProposal(actor: Actor, card: Card, planVersion: number): Promise<void> {
     const proposal = await trips.proposal(actor, card.tripId, card.proposalId)
     if (proposal.status !== 'accepted' || planVersion !== proposal.base.planVersion + 1) wrongCard()
-  }
-
-  // Confirm version records the clicker's confirmation, then shows #21 once below #20.
-  async function confirmVersion(actor: Actor, card: Card, planVersion: number, key: Id): Promise<void> {
-    await run(actor, card, { kind: 'confirm', planVersion }, key)
-    await showVersionCard(actor, card)
-  }
-
-  // #21 below the #20 `card`: redrawn when it exists, posted once when it does not.
-  async function showVersionCard(actor: Actor, card: Card): Promise<void> {
-    if (versionCards.has(card.messageId)) return repaintVersionCard(actor, card)
-    const versionCard: Card = { ...card, card: 'version' }
-    const { message } = await render(actor, versionCard)
-    const posted = await transport.postMessage(card.channelId, message)
-    if (posted.channelId !== card.channelId) throw new Error('Discord posted the version card in another channel.')
-    register({ ...versionCard, messageId: posted.messageId })
   }
 
   async function offerFinish(event: AuthenticatedReviewInteraction, actor: Actor, card: Card, planVersion: number) {
@@ -336,7 +329,7 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     if (failure) throw failure
   }
 
-  // A proposal was applied outside Discord's own buttons (in the app). If the proposal already has a #20 (or #21) in the channel, those are
+  // A version was made outside Discord's own buttons: a proposal applied in the app, or a change a member made by hand there. If the proposal already has a #20 (or #21) in the channel, those are
   // redrawn into the applied state and nothing is posted. Otherwise the version card is posted once, claimed through `claimFor(version)`
   // so a repeat, a restart or a second hook never posts it twice. `appliedBy` is the member who applied it.
   async function versionApplied(actor: Actor, tripId: Id, proposalId: Id, appliedBy: Id,
@@ -344,10 +337,13 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     const proposal = await trips.proposal(actor, tripId, proposalId)
     if (proposal.status !== 'accepted') return
     const known = cardsOf(tripId, proposalId)
-    if (known.length) return redraw(actor, known)
+    if (known.length) {
+      for (const card of known) noteApplier(card, appliedBy)
+      return redraw(actor, known)
+    }
     const version = proposal.base.planVersion + 1
     const view = await trips.view(actor, tripId)
-    // A trip that was archived, or a version another apply already replaced, has nothing to confirm.
+    // A trip that was archived, or a version another change already replaced, has nothing to announce.
     if (view.trip.archived || view.accepted?.version !== version) return
     const claim = claimFor(version)
     if (!claim.take()) return
@@ -365,24 +361,6 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
       throw error
     }
     claim.done()
-  }
-
-  // Someone confirmed or unconfirmed `version` outside Discord's own buttons. Its version card shows the new count and who is missing,
-  // edited in place. With only a #20 (nobody confirmed in Discord yet) the first confirmation shows #21 below it, as Confirm version does.
-  async function confirmationsChanged(actor: Actor, tripId: Id, version: number): Promise<void> {
-    const view = await trips.view(actor, tripId)
-    if (view.accepted?.version !== version) return
-    const proposalIds = new Set([...bindings.values()].filter(card => card.tripId === tripId).map(card => card.proposalId))
-    for (const proposalId of proposalIds) {
-      const proposal = await trips.proposal(actor, tripId, proposalId).catch(() => null)
-      if (proposal?.status !== 'accepted' || proposal.base.planVersion + 1 !== version) continue
-      const cards = cardsOf(tripId, proposalId)
-      const below = cards.find(card => card.card === 'version')
-      const above = cards.find(card => card.card === 'proposal')
-      if (below) return redraw(actor, [below])
-      if (above && view.accepted.confirmedBy.length) await inMessageOrder(above.messageId, () => showVersionCard(actor, above))
-      return
-    }
   }
 
   // Something in the trip changed, whichever way (a command from the app or a button, a finished job). Every #20 and #21 of the trip that
@@ -431,13 +409,17 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
       await checkChannel(actor, card)
       if ('proposalId' in component) {
         await run(actor, card, { kind: 'decide', proposalId: card.proposalId, action: component.action }, id)
+        // Who applied it, for the card that says so.
+        if (component.action === 'apply') noteApplier(card, event.memberId)
       } else {
         const { action, planVersion } = component
-        await acceptedProposal(actor, card, planVersion)
-        if (action === 'version') {
-          await confirmVersion(actor, card, planVersion, id)
+        if (action === 'version' || action === 'confirm' || action === 'unconfirm') {
+          // A button from a card posted before the group counted as one: nothing is recorded, the card is drawn without it.
+          await repaint(actor, card)
+          await transport.replyPrivately(event, buildNoConfirmNote())
           return true
         }
+        await acceptedProposal(actor, card, planVersion)
         if (action === 'finish') {
           await offerFinish(event, actor, card, planVersion)
           return true
@@ -446,8 +428,7 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
           await sendCalendarLink(event, actor, card, planVersion)
           return true
         }
-        if (action !== 'confirm' && action !== 'unconfirm') return wrongCard()
-        await run(actor, card, { kind: action, planVersion }, id)
+        return wrongCard()
       }
       // `run` can return the cached result of a retry, not the current trip.
       await repaint(actor, card)
@@ -458,5 +439,5 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     return handled
   }
 
-  return { register, restore, refresh, refreshProposal, versionApplied, confirmationsChanged, settle, openTrips, hasProposalCard, handle }
+  return { register, restore, refresh, refreshProposal, versionApplied, settle, openTrips, hasProposalCard, handle }
 }

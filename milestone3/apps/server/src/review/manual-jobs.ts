@@ -7,7 +7,7 @@ import { manualDifferences } from './manual-differences.js'
 import { lookupFacts, type FactsLookup } from '../planner/facts.js'
 import { hoursCodes, hoursWarnings, neededFacts } from './manual-hours.js'
 import { manualPreview, type ManualContext } from './manual.js'
-import { getAccepted, memberTrip, pendingProposal, requireBase, runOperation, storeProposal, TripError } from './service.js'
+import { decide, getAccepted, memberTrip, pendingProposal, requireBase, runOperation, storeProposal, TripError } from './service.js'
 
 export type ManualPlanCommand = Omit<Extract<AsyncCommand, { kind: 'plan' }>, 'request'> & {
   request: Extract<PlanRequest, { kind: 'manual' }>
@@ -85,7 +85,9 @@ export function runManualJob(db: DatabaseSync, tripId: string, memberId: string,
       // The edit is a source of the trip only once it has worked. A refused edit leaves nothing behind for the planner to read; its failed
       // job keeps `sourceId` only as a label, and no source of that id exists.
       view.memory.sources.push({ id: sourceId, origin: 'app', authorId: memberId, at: new Date().toISOString(), url: null, text })
-      job = { id, status: 'succeeded', result: { kind: 'proposal', proposalId: proposal.id } }
+      // A member's own change is made at once, as the next version: the group trusts its members, and the version history can undo it.
+      decide(db, view, proposal.id, 'apply', memberId)
+      job = { id, status: 'succeeded', result: { kind: 'proposal', proposalId: proposal.id, applied: true } }
     } catch (error) {
       if (!(error instanceof TripError) || error.code !== 'INFEASIBLE') throw error
       job = { id, status: 'failed', error: error.body().error }

@@ -8,13 +8,14 @@ import type { DiscordStore } from './store.js'
 // `JobQueue.onFinished`); `connectDiscord` (wire.ts) calls it again at start for jobs that ended while the bot was away.
 //   ingest, retry_import  → #11 for a resolved place, #22 for one that needs details (or a redraw of the card it already has)
 //   summarize             → #12 and the direction poll under it, unless a #18 chooser asked and posts it itself
+//   suggest               → one message with the places Waymark found, then a place card for each (the note alone when it found none)
 //   plan.*, answer        → redraws the #19 that waits on the job, which moves it to its proposal and posts #20
 // Every step is safe to repeat: posts are claimed in SQLite first and marked posted afterwards (a claim that never got that mark,
 // because the process died in between, is taken over at the next catch-up), and card redraws read the committed state.
 
 export type AnnouncerDeps = {
   trips: Pick<CardTrips, 'view' | 'job'>
-  cards: Pick<CardAdapter, 'onJobFinished' | 'postCandidateCard' | 'postSummaryCard' | 'refresh'>
+  cards: Pick<CardAdapter, 'onJobFinished' | 'postCandidateCard' | 'postSuggestions' | 'postNotice' | 'postSummaryCard' | 'refresh'>
   store: DiscordStore
   // The guild of a channel, for jump links on the cards. Optional.
   guildOf?: (channelId: Id) => Promise<string | undefined>
@@ -47,12 +48,15 @@ export function createAnnouncer(deps: AnnouncerDeps) {
       const guildId = await deps.guildOf?.(view.trip.channelId)
       const found = view.memory.candidates.filter(candidate => candidate.state !== 'excluded' && candidate.sourceIds.includes(sourceId))
       // Someone who asked Waymark directly gets the answer under their request, even for a place that already has a card.
-      const asked = Boolean((event.payload as Payload | null)?.request)
+      const request = (event.payload as Payload | null)?.request as { targetCandidateId?: unknown } | undefined
+      const asked = Boolean(request)
+      // A request that changed one saved place already has its card: that card is redrawn with the new place, and no second card is posted.
+      const changed = typeof request?.targetCandidateId === 'string'
       for (const candidate of found) {
         const earlier = await store.cards.byCandidate(event.tripId, candidate.id)
         // A place that already has a card gets that card redrawn (it now lists one more source), not a second card.
         for (const card of earlier) await cards.refresh(actor, card).catch(error => log(`Waymark could not redraw card ${card.messageId}.`, error))
-        if (!earlier.length || asked) await cards.postCandidateCard(actor, event.tripId, candidate.id, view.trip.channelId, guildId)
+        if (!earlier.length || (asked && !changed)) await cards.postCandidateCard(actor, event.tripId, candidate.id, view.trip.channelId, guildId)
       }
     })
   }
@@ -65,12 +69,29 @@ export function createAnnouncer(deps: AnnouncerDeps) {
     })
   }
 
+  // The places a finished suggest job added, read from the trip's job record. A failed job gets a short reply with the reason.
+  async function suggested(event: JobFinished): Promise<void> {
+    const actor = { memberId: event.memberId }
+    const job = await trips.job(actor, event.tripId, event.jobId)
+    if (!job || (job.status !== 'succeeded' && job.status !== 'failed')) return
+    await once(event.jobId, async () => {
+      const view = await trips.view(actor, event.tripId)
+      const guildId = await deps.guildOf?.(view.trip.channelId)
+      // A failed request from the app is shown in the app; only one asked in the channel is answered there.
+      if (job.status === 'failed' && !(event.payload as { fromDiscord?: boolean }).fromDiscord) return
+      if (job.status === 'failed') return cards.postNotice(event.tripId, view.trip.channelId, 'Could not find places', job.error.message)
+      if (job.result.kind !== 'suggestions') return
+      await cards.postSuggestions(actor, event.tripId, job.result.candidateIds, job.result.note, view.trip.channelId, guildId)
+    })
+  }
+
   async function announce(event: JobFinished): Promise<void> {
     // A #18 chooser that asked for this summary posts #12 itself when its job finishes. Mark the job handled for it, so a restart does
     // not post the summary a second time once the chooser has moved on.
     if (event.kind === 'summarize' && (await store.cards.byJob(event.jobId)).some(binding => binding.kind === 'scope')) store.markPosted(event.jobId)
     // Cards that wait on this job (#19, a chooser that is summarizing) redraw first.
     await cards.onJobFinished(event.jobId)
+    if (event.kind === 'suggest' && event.status !== 'cancelled') return suggested(event)
     if (event.status !== 'succeeded') return
     if (event.kind === 'ingest' || event.kind === 'retry_import') return imported(event)
     if (event.kind === 'summarize') {

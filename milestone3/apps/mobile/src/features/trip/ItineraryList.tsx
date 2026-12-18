@@ -3,8 +3,10 @@ import { Pressable, Text, View } from 'react-native'
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg'
 import type { Candidate, Day, Mode, TripView, Warning } from '@waymark/contracts'
 import {
-  Button, CategoryChip, Icon, IconButton, Mono, Notice, categoryOf, font, modeColors, modeIcon, p, stroke,
+  Button, CategoryChip, Icon, IconButton, Meta, Mono, Notice, categoryOf, font, modeColors, modeIcon, p, stroke,
 } from '../../ui/primitives'
+import { GroupHeading, SuggestedRow, type SuggestActions } from '../suggest/SuggestUi'
+import { splitShortlist } from '../suggest/suggestions'
 import { buildItems, clock, hhmm, type Item, type RowIssues, type Segment } from './model'
 import type { WebPressState } from '../../ui/nav'
 
@@ -318,12 +320,24 @@ export function AddStopButton({ onPress }: { onPress(): void }) {
   </Pressable>
 }
 
-/** Drafts tray: saved places not in the accepted itinerary, as dashed draft cards. */
-export function DraftsTray({ drafts, onPlace }: { drafts: readonly Candidate[]; onPlace?(id: string): void }) {
-  if (!drafts.length) return null
+/**
+ * Drafts tray: shortlist places not in the accepted itinerary, as dashed draft cards. With suggestions on the shortlist it has two groups,
+ * "Saved by the group" and "Suggested by AI" (a suggestion joins the first once a member votes Must go or Want on it).
+ */
+export function DraftsTray({ drafts, onPlace, suggest, onSuggest, busy }: {
+  drafts: readonly Candidate[]; onPlace?(id: string): void
+  /** Keep and Not interested for the AI group. Without it suggested places are listed like the others. */
+  suggest?: Pick<SuggestActions, 'onKeep' | 'onSkip'>
+  /** Opens the Suggest places input. Absent when the server cannot search. */
+  onSuggest?(): void
+  busy?: boolean
+}) {
+  const { saved, ai } = suggest ? splitShortlist(drafts) : { saved: [...drafts], ai: [] as Candidate[] }
+  if (!saved.length && !ai.length && !onSuggest) return null
+  const grouped = ai.length > 0 || !!onSuggest
   return <View style={{ marginTop: 12, marginLeft: contentInset, gap: 6 }}>
-    <Mono size={11} color={p.muted} letterSpacing={0.6} style={{ marginBottom: 2 }}>{`DRAFTS · ${drafts.length}`}</Mono>
-    {drafts.map((entry) => {
+    {grouped ? <GroupHeading kind="saved" count={saved.length} /> : <Mono size={11} color={p.muted} letterSpacing={0.6} style={{ marginBottom: 2 }}>{`DRAFTS · ${drafts.length}`}</Mono>}
+    {saved.map((entry) => {
       const area = entry.place?.city ?? (entry.state === 'unresolved' ? 'Needs details' : '')
       return <Pressable key={entry.id} accessibilityRole="button" accessibilityLabel={`Draft: ${entry.label}${area ? `, ${area}` : ''}`} disabled={!onPlace}
         onPress={() => onPlace?.(entry.id)} style={({ pressed }) => ({
@@ -335,6 +349,11 @@ export function DraftsTray({ drafts, onPlace }: { drafts: readonly Candidate[]; 
         {!!area && <Text style={[font('body', 400), { fontSize: 12, color: p.muted }]}>{area}</Text>}
       </Pressable>
     })}
+    {grouped && <View style={{ marginTop: 6, gap: 6 }}>
+      <GroupHeading kind="ai" count={ai.length} action={onSuggest ? { label: 'Suggest places', onPress: onSuggest, disabled: busy } : undefined} />
+      {suggest && ai.map((entry) => <SuggestedRow key={entry.id} entry={entry} actions={suggest} busy={busy} onOpen={onPlace ? () => onPlace(entry.id) : undefined} />)}
+      {!ai.length && <Meta>Waymark can search the web for places that fit your trip and add them here.</Meta>}
+    </View>}
   </View>
 }
 

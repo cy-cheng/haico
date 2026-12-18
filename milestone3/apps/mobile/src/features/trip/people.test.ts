@@ -59,11 +59,11 @@ test('under the default policy anyone may apply or keep a change', () => {
   assert.deepEqual(decideAccess(view({ applyPolicy: 'anyone' }), 'alex'), { allowed: true })
 })
 
-test('under the organizer policy only the organizer may apply or keep a change, and a member is told who can', () => {
+test('every member may apply or keep a change for the group, even on a trip stored with the old organizer policy', () => {
   const strict = view({ applyPolicy: 'organizer' })
   assert.deepEqual(decideAccess(strict, 'mia'), { allowed: true })
-  assert.deepEqual(decideAccess(strict, 'alex'), { allowed: false, note: 'Only the organizer, Mia, can apply or keep changes' })
-  assert.equal(organizerOnlyNote({ ...strict, members: [{ id: 'alex', name: 'Alex' }] }), 'Only the organizer can apply or keep changes')
+  assert.deepEqual(decideAccess(strict, 'alex'), { allowed: true })
+  assert.deepEqual(decideAccess(view(), 'alex'), { allowed: true })
 })
 
 test('an archived trip is read only', () => {

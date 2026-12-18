@@ -28,7 +28,7 @@ export function createOpenRouterModel({ fetch, models, maxTokens = 4096, timeout
 }): ModelPort {
   return {
     generate(input) {
-      const model = input.task === 'draft' || input.task === 'revise' ? models.planning : models.extraction
+      const model = input.task === 'draft' || input.task === 'revise' || input.task === 'suggest' ? models.planning : models.extraction
       return withRetry(retry, () => providerAttempt({ provider: 'openrouter', operation: input.task, requestedModel: model }, observe,
         async (details) => {
           const headers: Record<string, string> = { 'content-type': 'application/json' }

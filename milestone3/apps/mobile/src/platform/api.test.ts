@@ -136,15 +136,15 @@ test('a signed-out request fails before the network and a 401 reports which toke
 
 test('features follow the capabilities: unknown keeps providers off, the offline demo keeps everything on', () => {
   const publicUrl = 'https://waymark.example'
-  const live = { ...noCapabilities, planner: true, routes: false, placeSearch: true, imports: false }
+  const live = { ...noCapabilities, planner: true, routes: false, placeSearch: true, imports: false, suggestions: true }
   assert.deepEqual(featuresFor({ capabilities: live, offline: false, publicUrl, member: true }),
-    { planning: true, routes: false, reanalyze: false, placeLookup: true, invite: true })
+    { planning: true, routes: false, reanalyze: false, placeLookup: true, invite: true, suggestions: true })
   assert.deepEqual(featuresFor({ capabilities: null, offline: false, publicUrl, member: true }),
-    { planning: false, routes: false, reanalyze: false, placeLookup: false, invite: true })
+    { planning: false, routes: false, reanalyze: false, placeLookup: false, invite: true, suggestions: false })
   assert.deepEqual(featuresFor({ capabilities: noCapabilities, offline: true, publicUrl: null, member: false }),
-    { planning: true, routes: true, reanalyze: true, placeLookup: true, invite: false })
+    { planning: true, routes: true, reanalyze: true, placeLookup: true, invite: false, suggestions: false }, 'the offline demo has no web search')
   assert.deepEqual(featuresFor({ capabilities: allCapabilities, offline: false, publicUrl: null, member: true }),
-    { planning: true, routes: true, reanalyze: true, placeLookup: true, invite: false })
+    { planning: true, routes: true, reanalyze: true, placeLookup: true, invite: false, suggestions: true })
 })
 
 test('the Invite button needs a public https server and a member of the trip', () => {

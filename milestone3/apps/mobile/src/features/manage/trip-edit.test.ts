@@ -14,7 +14,7 @@ const viewOf = (extra: Partial<TripView> = {}) => ({ trip, accepted: null, pendi
 
 test('the edit form starts from the trip and an untouched form changes nothing', () => {
   const form = formFromTrip(trip)
-  assert.deepEqual(form, { name: 'Lisbon', firstDate: '2026-12-05', lastDate: '2026-12-07', timezone: 'Europe/Lisbon', cities: 'Lisbon, Sintra', stay: 'Hotel A', flights: '', pace: 'Relaxed' })
+  assert.deepEqual(form, { name: 'Lisbon', firstDate: '2026-12-05', lastDate: '2026-12-07', timezone: 'Europe/Lisbon', cities: 'Lisbon, Sintra', stay: 'Hotel A', flights: '', pace: 'Relaxed', transport: 'transit' })
   assert.deepEqual(buildTripPatch(trip, form), { ok: true, patch: null })
   assert.deepEqual(buildTripPatch({ ...trip, details: undefined }, formFromTrip({ ...trip, details: undefined })), { ok: true, patch: null })
 })
@@ -70,9 +70,8 @@ test('extending is free, but a move or a zone change with a plan is a new versio
 
 test('the warning counts what is lost', () => {
   assert.equal(impactMessage({ newVersion: true, confirmations: 2, pending: 1, reason: 'Changing the time zone' }),
-    'Changing the time zone makes the accepted itinerary a new version. 2 confirmations will be cleared, so everyone has to confirm again. 1 pending proposal will need a fresh review.')
-  assert.match(impactMessage({ newVersion: true, confirmations: 1, pending: 0, reason: 'x' }), /1 confirmation will be cleared/)
-  assert.match(impactMessage({ newVersion: true, confirmations: 0, pending: 0, reason: 'x' }), /Everyone will need to confirm it again/)
+    'Changing the time zone moves every day of the itinerary, as a new version. The one before stays in the version history. 1 pending proposal will need a fresh review.')
+  assert.doesNotMatch(impactMessage({ newVersion: true, confirmations: 1, pending: 0, reason: 'x' }), /confirm/i)
   assert.match(impactMessage({ newVersion: false, confirmations: 0, pending: 2, reason: 'Changing the time zone' }), /out of date.*2 pending proposals/)
 })
 
@@ -108,4 +107,12 @@ test('the channel is shown by name, with what the check found', () => {
   const none = channelStatus(null, '7')
   assert.match(none.note, /could not check/)
   assert.equal(none.blocked, false)
+})
+
+test('choosing how the group gets around sends only the transport detail', () => {
+  const trip = { id: 't', name: 'Yilan', channelId: 'c', timezone: 'Asia/Taipei', firstDate: '2026-12-05', lastDate: '2026-12-06',
+    details: { cities: [], stay: null, flights: null, pace: [] } }
+  const form = { ...formFromTrip(trip), transport: 'drive' as const }
+  assert.deepEqual(buildTripPatch(trip, form), { ok: true, patch: { details: { transport: 'drive' } } })
+  assert.deepEqual(buildTripPatch({ ...trip, details: { ...trip.details, transport: 'drive' } }, form), { ok: true, patch: null })
 })

@@ -15,7 +15,8 @@ import {
 } from './extract.js'
 import { placeholderTag, tagFromPlace } from '../places/categories.js'
 import { currentWindow, inScope, rememberPlaces } from './scope.js'
-import { branchesOf, findByPlace, mergeCandidates, normalizeName, recordCorrection } from './same.js'
+import { branchesOf, findByPlace, mergeCandidates, normalizeName, recordCorrection, sameChain } from './same.js'
+import { named as sameName, readAliases, rememberAlias, type Aliases } from './aliases.js'
 import { LinkFetchError, type LinkFetcher } from '../links/fetch.js'
 import { distanceMeters, hasPlaceInfo, isMapsLink, pickPlace, resolveMapsLink } from '../links/maps.js'
 import type { PagePlace } from '../links/html.js'
@@ -44,10 +45,9 @@ const urlPattern = /https?:\/\/\S+/g
 
 export { normalizeName }
 
-const sameName = (candidate: Candidate, label: string) => {
-  const wanted = normalizeName(label)
-  return Boolean(wanted) && (normalizeName(candidate.label) === wanted || normalizeName(candidate.place?.name) === wanted)
-}
+// A saved candidate that several branches of one chain were found for: a mention of that chain is not settled by a saved branch.
+const chainLike = (view: TripView, candidate: Candidate) => Boolean(candidate.alternatives?.length)
+  || Boolean(candidate.place && view.memory.candidates.some(other => other !== candidate && other.place && other.state !== 'excluded' && sameChain(candidate.place!, other.place)))
 
 function failureReason(error: unknown): string {
   if (error instanceof ProviderError) {
@@ -196,8 +196,18 @@ export function tripArea(view: TripView): { center: LatLng | null; city: string 
   }
 }
 
-// Finds the candidates for one described place: the landmark it is near is looked up first, and the place is then searched around it,
-// closest first. Without a landmark the search is biased to the trip's area.
+// Results sorted nearest the landmark first, but only among those of the kind Google ranks first (the branches of a chain, the shops of
+// one street). A convenience store or a bus stop beside the landmark is not an alternative to a sight and does not jump ahead of it:
+// everything else keeps Google's order, after them.
+function nearestFirst(found: readonly Place[], at: LatLng): Place[] {
+  const distance = (place: Place) => place.coordinates ? distanceMeters(at, place.coordinates) : Infinity
+  const kind = found[0]?.primaryType
+  const alike = found.filter(place => place.primaryType === kind)
+  return [...alike].sort((a, b) => distance(a) - distance(b)).concat(found.filter(place => place.primaryType !== kind))
+}
+
+// Finds the candidates for one described place: the landmark it is near is looked up first, and the place is then searched around it.
+// The branches of a chain come closest first. Without a landmark the search is biased to the trip's area.
 export async function searchSpec(places: Places, tripId: string, spec: PlaceSpec, area: { center: LatLng | null; city: string | null }):
   Promise<{ options: Place[]; at: LatLng | null }> {
   const city = spec.city ?? area.city
@@ -209,8 +219,7 @@ export async function searchSpec(places: Places, tripId: string, spec: PlaceSpec
   }
   if (at && places.searchNear) {
     const found = await places.searchNear(tripId, spec.label, at, 1500)
-    const distance = (place: Place) => place.coordinates ? distanceMeters(at!, place.coordinates) : Infinity
-    return { options: [...found].sort((a, b) => distance(a) - distance(b)), at }
+    return { options: nearestFirst(found, at), at }
   }
   const query = withCity(spec.near ? `${spec.label} ${spec.near}` : spec.label)
   const found = area.center && places.searchNear ? await places.searchNear(tripId, query, area.center, 30_000) : await places.searchPlaces(tripId, query)
@@ -234,6 +243,7 @@ async function pickOne(deps: { model: ReturnType<NonNullable<MemoryAdapters['mod
           .slice(0, 15).map(candidate => candidate.place!.name),
         results: options.map(place => ({
           placeId: place.id, name: place.name, address: place.address ?? null, city: place.city ?? null,
+          primaryType: place.primaryType ?? null, types: place.types ?? [],
           ...(at && { distanceToNearMeters: place.coordinates ? Math.round(distanceMeters(at, place.coordinates)) : null }),
         })),
       }),
@@ -247,22 +257,27 @@ export async function groundSpec(deps: { db: DatabaseSync; model: ReturnType<Non
   tripId: string, view: TripView, spec: PlaceSpec, context: string): Promise<{ place: Place | null; choices: Place[]; alternatives: PlaceBranch[] }> {
   const { options: found, at } = await searchSpec(deps.places, tripId, spec, tripArea(view))
   const options = found.slice(0, 5)
-  rememberPlaces(deps.db, tripId, options)
   if (!options.length) return { place: null, choices: [], alternatives: [] }
   const place = await pickOne(deps, spec, context, view, options, at)
-  return { place, choices: place ? [] : options, alternatives: place ? branchesOf(place, options, at) : [] }
+  const alternatives = place ? branchesOf(place, options, at) : []
+  // Only what a card can end up showing or switching to is kept: the pick and its branches, or the choices when nothing was picked.
+  rememberPlaces(deps.db, tripId, place ? options.filter(option => option.id === place.id || alternatives.some(branch => branch.id === option.id)) : options)
+  return { place, choices: place ? [] : options, alternatives }
 }
 
 async function ground(deps: ImportDeps, ctx: Job, claimed: Claimed, mentions: PlaceSpec[],
   observe: ReturnType<ReturnType<typeof recordProviderAttempts>>, targeted = false): Promise<Grounded[]> {
+  const aliases = readAliases(deps.db, ctx.job.tripId)
   const model = deps.adapters.model!(observe)
   const places = deps.adapters.places!(observe)
   const result: Grounded[] = []
   for (const mention of mentions) {
     if (!ctx.isCurrent()) throw new JobCancelled()
     // A request that changes a saved place must search again, even when the name is one the trip already has.
-    const known = targeted ? undefined : claimed.view.memory.candidates.find(candidate => candidate.state !== 'unresolved' && sameName(candidate, mention.label))
-    if (known && !mention.near) {
+    const known = targeted ? undefined : claimed.view.memory.candidates.find(candidate => candidate.state !== 'unresolved' && sameName(candidate, mention.label, aliases))
+    // A landmark ("near Taipei 101") only sends a mention to a new search when the place is a chain with many branches: for any other
+    // place the one already saved is the place.
+    if (known && (!mention.near || !chainLike(claimed.view, known))) {
       result.push({ kind: 'known', label: mention.label, candidateId: known.id, note: mention.note })
       continue
     }
@@ -270,6 +285,8 @@ async function ground(deps: ImportDeps, ctx: Job, claimed: Claimed, mentions: Pl
     const { place, choices, alternatives } = await groundSpec({ db: deps.db, model, places }, ctx.job.tripId, claimed.view, mention, context)
     result.push(place ? { kind: 'place', label: mention.label, place, note: mention.note, alternatives }
       : { kind: 'unresolved', label: mention.near ? `${mention.label} (${mention.near})` : mention.label, choices, note: mention.note })
+    // A request that changes one place needs one answer: the rest of the message is not looked up.
+    if (targeted && place) break
   }
   return result
 }
@@ -305,8 +322,8 @@ async function groundMapsLinks(deps: ImportDeps, ctx: Job, links: string[],
       ? await places.searchNear(ctx.job.tripId, ref.name, ref.at, ref.exact ? 300 : 1500)
       : await places.searchPlaces(ctx.job.tripId, ref.name)
     const options = found.slice(0, 5)
-    rememberPlaces(deps.db, ctx.job.tripId, options)
     const pick = pickPlace(options, ref.name, ref.at, ref.exact)
+    if (pick) rememberPlaces(deps.db, ctx.job.tripId, pick.kind === 'place' ? [pick.place] : pick.choices)
     if (pick?.kind === 'place') grounded.push({ kind: 'place', label: pick.place.name, place: pick.place })
     else if (pick) grounded.push({ kind: 'unresolved', label: ref.name, choices: pick.choices })
     else unread.push(link)
@@ -318,15 +335,17 @@ async function groundMapsLinks(deps: ImportDeps, ctx: Job, links: string[],
 // coordinates as its bias, and the answer taken only when the name and the distance agree. Anything less certain is left to the model.
 async function groundPagePlace(deps: ImportDeps, ctx: Job, claimed: Claimed, declared: PagePlace,
   observe: ReturnType<ReturnType<typeof recordProviderAttempts>>): Promise<Grounded | null> {
-  const known = claimed.view.memory.candidates.find(candidate => candidate.state !== 'unresolved' && sameName(candidate, declared.name))
+  const known = claimed.view.memory.candidates.find(candidate => candidate.state !== 'unresolved'
+    && sameName(candidate, declared.name, readAliases(deps.db, ctx.job.tripId)))
   if (known) return { kind: 'known', label: declared.name, candidateId: known.id }
   const places = deps.adapters.places!(observe)
   const query = declared.address ? `${declared.name}, ${declared.address}` : declared.name
   const at = declared.lat !== undefined && declared.lng !== undefined ? { lat: declared.lat, lng: declared.lng } : undefined
   const options = (at && places.searchNear ? await places.searchNear(ctx.job.tripId, query, at, 500) : await places.searchPlaces(ctx.job.tripId, query)).slice(0, 5)
-  rememberPlaces(deps.db, ctx.job.tripId, options)
   const pick = pickPlace(options, declared.name, at, true)
-  return pick?.kind === 'place' ? { kind: 'place', label: pick.place.name, place: pick.place } : null
+  if (pick?.kind !== 'place') return null
+  rememberPlaces(deps.db, ctx.job.tripId, [pick.place])
+  return { kind: 'place', label: pick.place.name, place: pick.place }
 }
 
 // Skips hosts that are Discord's own: a message link or an attachment is not a web page about a place.
@@ -371,11 +390,12 @@ async function readLinks(deps: ImportDeps, ctx: Job, claimed: Claimed, links: st
 // Merges the grounded mentions into the snapshot. Returns whether anything a plan could use changed.
 // `explicit`: the member asked Waymark for this place in so many words (an @mention), so a place they had removed comes back. Chat that merely
 // mentions a removed place only attaches its message to it and leaves it removed.
-type Extras = { photos: Map<string, string>; targetCandidateId: string | null; explicit?: boolean }
+type Extras = { photos: Map<string, string>; targetCandidateId: string | null; explicit?: boolean; aliases?: Aliases }
 
 function merge(view: TripView, source: Source, grounded: Grounded[], extras: Extras = { photos: new Map(), targetCandidateId: null }):
   { planning: boolean; linked: Candidate[] } {
   const candidates = view.memory.candidates
+  const aliases = extras.aliases
   const linked: Candidate[] = []
   let planning = false
   const attach = (candidate: Candidate) => {
@@ -403,6 +423,14 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
       // The member's request is the correction: who asked, from which place to which. The other branches of the new pick are kept too.
       if (target.place) recordCorrection(target, source.authorId, source.at, target.place, replacement.place)
       target.alternatives = replacement.alternatives ?? []
+      // What was said about the old place is not about this one. Another branch of the same chain keeps the votes and notes (the group
+      // still wants that chain); a different place starts over.
+      const branch = Boolean(target.place && sameChain(target.place, replacement.place))
+      delete target.description
+      if (!branch) {
+        target.votes = []
+        delete target.notes
+      }
       target.place = replacement.place
       target.label = replacement.place.name
       target.state = 'resolved'
@@ -418,7 +446,11 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
     enrich(kept, replacement.note)
     revive(kept)
     attach(kept)
-    grounded = grounded.filter(item => item !== replacement)
+    // The rest of this message is not new places: a request that changes one place leaves the list as it is. Only when nothing was found
+    // is the first leftover kept, so that the member is asked for details.
+    grounded = []
+  } else if (target) {
+    grounded = grounded.filter(item => item.kind !== 'known').slice(0, 1)
   }
   const create = (label: string, place: Place | null, choices: Place[], tags?: string[]): Candidate => {
     const candidate: Candidate = {
@@ -453,7 +485,7 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
     if (item.kind === 'place') {
       // A candidate a member already fixed by hand wins over a different automatic pick for the same name.
       const same = findByPlace(candidates, item.place)
-        ?? candidates.find(candidate => sameName(candidate, item.label) && !candidate.tags?.includes(placeholderTag))
+        ?? candidates.find(candidate => sameName(candidate, item.label, aliases) && !candidate.tags?.includes(placeholderTag))
       if (!same) {
         const created = create(item.place.name, item.place, [])
         if (item.alternatives?.length) created.alternatives = item.alternatives
@@ -478,7 +510,7 @@ function merge(view: TripView, source: Source, grounded: Grounded[], extras: Ext
       continue
     }
     const choices = item.kind === 'unresolved' ? item.choices : []
-    const same = candidates.find(candidate => sameName(candidate, item.label) && !candidate.tags?.includes(placeholderTag))
+    const same = candidates.find(candidate => sameName(candidate, item.label, aliases) && !candidate.tags?.includes(placeholderTag))
     if (!same) {
       const created = create(item.label, null, choices)
       enrich(created, item.note)
@@ -517,7 +549,9 @@ function finish(db: DatabaseSync, ctx: Job, claimed: Claimed, grounded: Grounded
   }
   const source = view.memory.sources.find(item => item.id === claimed.source.id)
   if (!source) throw new JobFailure('IMPORT_NOT_RETRYABLE', 'This message is no longer in memory.')
-  const { planning, linked } = merge(view, source, grounded, extras)
+  const { planning, linked } = merge(view, source, grounded, { ...extras, aliases: readAliases(db, ctx.job.tripId) })
+  // The words the message used for a place are kept next to Google's name for it. A chain's branch is not: the same words name others too.
+  for (const item of grounded) if (item.kind === 'place' && !item.alternatives?.length) rememberAlias(db, ctx.job.tripId, item.place, item.label)
   const wasShare = Boolean(source.sharedPost) || claimed.media.length > 0 || explicit
   if (linked.some(candidate => candidate.state === 'unresolved')) source.importState = { status: 'needs_details', jobId: ctx.job.id }
   else if (!linked.length && !wasShare) delete source.importState
@@ -583,7 +617,9 @@ export async function runImport(deps: ImportDeps, ctx: Job, sourceId: string, ex
       specs = specs.filter(spec => namedIn(spec.label, evidence))
     }
     if (specs.length) {
-      grounded = [...direct, ...await ground(deps, ctx, claimed, specs, observe, targeted)]
+      const found = await ground(deps, ctx, claimed, specs, observe, targeted)
+      // A request that changes one place takes what it names first; links in the same message are only a fallback for it.
+      grounded = targeted ? [...found, ...direct] : [...direct, ...found]
     } else if (words.length >= 3 || audio.text || images.length || seen.forModel.length) {
       // A message too short to name anything is not worth a model call, and neither is a link that already gave its place. Any text
       // from a linked page is worth one: it may name the place.
@@ -592,7 +628,8 @@ export async function runImport(deps: ImportDeps, ctx: Job, sourceId: string, ex
         model: deps.adapters.model!(observe), validate: extractValidator([claimed.source.id]),
         input: { task: 'extract', instruction: extractInstruction, jsonSchema: extractSchema, text, ...(images.length && { images }) },
       })
-      grounded = [...direct, ...await ground(deps, ctx, claimed, mentions, observe, targeted)]
+      const found = await ground(deps, ctx, claimed, mentions, observe, targeted)
+      grounded = targeted ? [...found, ...direct] : [...direct, ...found]
     } else if (audio.problem && !claimed.source.sharedPost && !direct.length) {
       throw audio.problem
     }

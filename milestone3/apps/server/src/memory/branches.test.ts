@@ -4,7 +4,7 @@ import type { Candidate, ModelPort, Place, TripView } from '@waymark/contracts'
 import { migrate, saveTrip, testDatabase } from '../db/index.js'
 import { applyMemoryEdit } from './edit.js'
 import { groundSpec } from './import.js'
-import { memoryMigration } from './schema.js'
+import { memoryAliasMigration, memoryMigration } from './schema.js'
 import { rememberPlaces } from './scope.js'
 import { branchesOf, sameChain } from './same.js'
 
@@ -39,7 +39,7 @@ test('the other branches are the same-chain results, in order, with their distan
 
 test('grounding keeps the picked branch and the other branches of its chain, and nothing else', async () => {
   const db = testDatabase()
-  migrate(db, [memoryMigration])
+  migrate(db, [memoryMigration, memoryAliasMigration])
   const view = { trip: { id: 't', name: 'Taipei', timezone: 'Asia/Taipei' }, memory: { candidates: [] as Candidate[] } } as unknown as TripView
   const model: ModelPort = { async generate(input) {
     const { results } = JSON.parse(input.text) as { results: { placeId: string }[] }
@@ -77,7 +77,7 @@ const chain = (): Candidate => ({
 
 test('switching branch moves the candidate, records who, from and to and when, and keeps the original message, votes and notes', () => {
   const db = testDatabase()
-  migrate(db, [memoryMigration])
+  migrate(db, [memoryMigration, memoryAliasMigration])
   const view = trip([chain()])
   saveTrip(db, view)
   rememberPlaces(db, 'x', [station, xinyi])
@@ -108,7 +108,7 @@ test('switching branch moves the candidate, records who, from and to and when, a
 
 test('a switch is refused for a place that is not one of the alternatives, one that is not on the list, and a branch another card holds', () => {
   const db = testDatabase()
-  migrate(db, [memoryMigration])
+  migrate(db, [memoryMigration, memoryAliasMigration])
   const other: Candidate = { id: 'held', label: xinyi.name, state: 'resolved', place: xinyi, choices: [], sourceIds: [], votes: [] }
   const view = trip([chain(), other])
   saveTrip(db, view)
@@ -126,7 +126,7 @@ test('a switch is refused for a place that is not one of the alternatives, one t
 
 test('a stop of the accepted plan keeps pointing at the candidate, which now holds the new branch', () => {
   const db = testDatabase()
-  migrate(db, [memoryMigration])
+  migrate(db, [memoryMigration, memoryAliasMigration])
   const view = trip([chain()])
   const plan = { version: 2, confirmedBy: [], itinerary: { days: [{ date: '2026-12-01', departAt: '', split: null, legs: [], stops: [{ id: 'st1', candidateId: 'cst', start: '', end: '', sourceIds: ['s1'] }] }] } }
   view.accepted = plan as never
@@ -141,7 +141,7 @@ test('a stop of the accepted plan keeps pointing at the candidate, which now hol
 
 test('resolving a candidate to another place drops the branches found for the old one', () => {
   const db = testDatabase()
-  migrate(db, [memoryMigration])
+  migrate(db, [memoryMigration, memoryAliasMigration])
   const view = trip([chain()])
   saveTrip(db, view)
   rememberPlaces(db, 'x', [temple])

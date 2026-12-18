@@ -12,7 +12,7 @@ export function createAnthropicModel({ fetch, models, maxTokens = 4096, observe 
 }): ModelPort {
   return {
     generate(input) {
-      const model = input.task === 'draft' || input.task === 'revise' ? models.planning : models.extraction
+      const model = input.task === 'draft' || input.task === 'revise' || input.task === 'suggest' ? models.planning : models.extraction
       return providerAttempt({ provider: 'anthropic', operation: input.task, requestedModel: model }, observe,
         async (details) => {
           const payload = record(await fetchProviderJson('anthropic', fetch, ANTHROPIC_MESSAGES_URL, {

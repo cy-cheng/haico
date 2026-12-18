@@ -73,17 +73,18 @@ test('transfer_organizer moves the role to another member, and the old organizer
   await api.refused('alex', { kind: 'leave_trip' }, 409, 'ORGANIZER_MUST_TRANSFER')
 })
 
-test('the apply policy: under organizer only the organizer may apply or keep the original, and the setting is the organizer’s', async t => {
+test('the apply policy: a trip stored with organizer behaves like anyone (the group is one actor), and the setting is still the organizer’s to change', async t => {
   const api = demo(t)
   assert.equal((await api.ok('mia', { kind: 'update_trip', applyPolicy: 'organizer' })).trip.applyPolicy, 'organizer')
-  await api.refused('alex', { kind: 'decide', proposalId: 'p7', action: 'apply' }, 403, 'ORGANIZER_ONLY')
-  await api.refused('alex', { kind: 'decide', proposalId: 'p7', action: 'reject' }, 403, 'ORGANIZER_ONLY')
-  assert.equal((await api.view('alex')).pending.length, 1, 'the refused decisions left the proposal pending')
-  // Members still confirm, vote and propose; only the decision is held back.
-  assert.equal((await api.send('alex', { kind: 'unconfirm', planVersion: 1 })).statusCode, 200)
-  const applied = await api.ok('mia', { kind: 'decide', proposalId: 'p7', action: 'apply' })
+  // Any member applies or keeps the original, whatever the policy says.
+  const applied = await api.ok('alex', { kind: 'decide', proposalId: 'p7', action: 'apply' })
   assert.equal(applied.accepted?.version, 2)
-  // Back to anyone: a member may decide again.
+  // A member's own change is applied at once, too, and any member may keep the original of a draft.
+  const manual = await api.send('alex', { kind: 'plan', base: { planVersion: 2, memoryRevision: 4 }, request: { kind: 'manual', changes: [
+    { kind: 'retime_day', date: '2026-11-21', departAt: '2026-11-21T09:00:00+08:00' }] } })
+  assert.equal(manual.statusCode, 202, manual.body)
+  assert.equal((await api.view('alex')).accepted?.version, 3)
+  // Back to anyone.
   await api.ok('mia', { kind: 'update_trip', applyPolicy: 'anyone' })
   const view = await api.view()
   assert.equal(view.trip.applyPolicy, 'anyone')

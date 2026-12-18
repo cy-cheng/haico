@@ -145,3 +145,27 @@ test('an announcement lost between the claim and the post is posted at the next 
   await announce(event)
   assert.deepEqual(posted, ['c1'], 'and it is posted only once')
 })
+
+test('a request that changed one saved place redraws its card and posts no second card; a plain request still posts', async () => {
+  const { db } = database()
+  const store = createDiscordStore(db)
+  const refreshed: string[] = []
+  const posted: string[] = []
+  const view = { trip: { channelId }, memory: { candidates: [{ id: 'c1', state: 'resolved', sourceIds: ['s1'] }] } }
+  await store.cards.save({ kind: 'place', channelId, messageId: 'card-1', tripId: 'taipei', guildId: 'g', actorId: '111', candidateId: 'c1' } as never)
+  const announce = createAnnouncer({
+    trips: { view: async () => view, job: async () => null } as never,
+    cards: {
+      onJobFinished: async () => {}, postSummaryCard: async () => {},
+      refresh: async (_actor: unknown, card: { messageId: string }) => { refreshed.push(card.messageId) },
+      postCandidateCard: async (_a: unknown, _t: unknown, id: string) => { posted.push(id) },
+    } as never,
+    store, log: () => {},
+  })
+  const finished = (jobId: string, request: unknown) => ({ tripId: 'taipei', jobId, memberId: '111', kind: 'ingest', payload: { sourceId: 's1', request }, status: 'succeeded' }) as const
+  await announce(finished('job-change', { places: [], targetCandidateId: 'c1' }))
+  assert.deepEqual(refreshed, ['card-1'])
+  assert.deepEqual(posted, [], 'the old card is the answer')
+  await announce(finished('job-save', { places: [], targetCandidateId: null }))
+  assert.deepEqual(posted, ['c1'], 'a request to save a place is answered under the request')
+})

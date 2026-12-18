@@ -36,7 +36,9 @@ function kit(t: TestContext, facts?: Lookup) {
     app.inject({ method: 'POST', url: root + '/commands', headers: { ...as(token), 'idempotency-key': key }, payload })
   const view = async () => (await get('')).json<TripView>()
   async function manual(changes: ManualChange[], options: { replaces?: string; key?: string; base?: { planVersion: number; memoryRevision: number }; token?: string } = {}) {
-    const response = await post({ kind: 'plan', base: options.base ?? { planVersion: 1, memoryRevision: 4 }, request: { kind: 'manual', changes },
+    // A member's own change is applied at once, so the next one is based on the version that made: the current one, unless a test says otherwise.
+    const base = options.base ?? { planVersion: (await view()).accepted?.version ?? 0, memoryRevision: 4 }
+    const response = await post({ kind: 'plan', base, request: { kind: 'manual', changes },
       ...(options.replaces && { replacesProposalId: options.replaces }) }, options.key, options.token)
     assert.equal(response.statusCode, 202, response.body)
     return (await get('/jobs/' + response.json<{ jobId: string }>().jobId)).json<Job>()
@@ -75,9 +77,11 @@ test('move_stop takes a stop off its day and puts it on another, keeping its ide
   assert.deepEqual(two.stops, [])
   assert.equal(proposal.differences.length, 1)
   assert.match(proposal.differences[0], /^Day 1 · Move Tamsui Old Street from Day 2, 14:00–15:15$/)
-  const before = await api.view()
-  assert.equal(before.accepted?.itinerary.days[1].stops[0].id, 's2', 'the accepted itinerary is unchanged until Apply')
-  const applied = await api.apply(proposal.id)
+  // A member's own change is applied at once: it is already the accepted version, with nothing left to press.
+  assert.equal(proposal.status, 'accepted')
+  const applied = await api.view()
+  assert.equal(applied.accepted?.version, 2)
+  assert.deepEqual(applied.pending.map(item => item.id), [])
   assert.deepEqual(applied.accepted?.itinerary.days[0].stops.map(stop => stop.id), ['s1', 's2'])
   assert.deepEqual(applied.accepted?.itinerary.days[1].stops, [])
 })
@@ -93,10 +97,6 @@ test('move_stop drops the legs of the stop it moves and refuses what remove_stop
   }
   // A stop of one group of the split belongs to those members only.
   assert.deepEqual(codes(await api.refused([{ kind: 'move_stop', stopId: 's101', toDate: d1, start: at(d1, '14:00'), end: at(d1, '15:00') }])), ['PROTECTED_STOP'])
-  // Day 3's first stop moves, and its leg to lunch goes with it.
-  const moved = await api.propose([{ kind: 'move_stop', stopId: 'sMemorial', toDate: d2, start: at(d2, '14:00'), end: at(d2, '15:00') }], { key: 'memorial' })
-  assert.deepEqual(moved.preview.days[2].legs, [])
-  assert.deepEqual(moved.preview.days[1].stops.map(stop => stop.id), ['s2', 'sMemorial'])
   // Outside the trip, onto an overlap, onto the same day, and an unknown stop.
   assert.deepEqual(codes(await api.refused([{ kind: 'move_stop', stopId: 's2', toDate: '2026-12-01', start: at('2026-12-01', '14:00'), end: at('2026-12-01', '15:00') }])), ['OUTSIDE_TRIP'])
   const overlap = await api.refused([{ kind: 'move_stop', stopId: 's2', toDate: d1, start: at(d1, '10:05'), end: at(d1, '11:00') }])
@@ -112,6 +112,10 @@ test('move_stop drops the legs of the stop it moves and refuses what remove_stop
     assert.equal(response.statusCode, 422)
     assert.equal(response.json().error.code, 'INVALID_INPUT')
   }
+  // Last, because a change a member makes is applied at once: day 3's first stop moves, and its leg to lunch goes with it.
+  const moved = await api.propose([{ kind: 'move_stop', stopId: 'sMemorial', toDate: d2, start: at(d2, '14:00'), end: at(d2, '15:00') }], { key: 'memorial' })
+  assert.deepEqual(moved.preview.days[2].legs, [])
+  assert.deepEqual(moved.preview.days[1].stops.map(stop => stop.id), ['s2', 'sMemorial'])
 })
 
 test('proposal differences are worded in day numbers and trip-local clock times, never dates or ISO timestamps', async t => {
@@ -120,7 +124,8 @@ test('proposal differences are worded in day numbers and trip-local clock times,
     ...(await api.propose([{ kind: 'retime_day', date: d3, departAt: at(d3, '10:00') }, { kind: 'retime', stopId: 'sLunch', start: at(d3, '12:30'), end: at(d3, '13:00') },
       { kind: 'add_stop', date: d1, candidateId: 'bopiliao', start: at(d1, '14:00'), end: at(d1, '14:40') }, { kind: 'remove_stop', stopId: 'sMemorial' }])).differences,
     ...(await api.propose([twoGroups()], { key: 'split' })).differences,
-    ...(await api.view()).pending[0].differences,
+    // The seeded proposal closed when the first change was applied, but it keeps its words.
+    ...(await api.get('/proposals/p7')).json<Proposal>().differences,
   ]
   assert.ok(lines.includes('Day 3 departure 08:30 → 10:00'), lines.join('\n'))
   assert.ok(lines.includes('Day 3 · Change Ximending · Lunch 12:15–12:45 → 12:30–13:00'), lines.join('\n'))
@@ -161,8 +166,7 @@ test('split_day makes the same split structure the planner makes, and unsplittin
   assert.deepEqual(day.legs, [])
   assert.match(proposal.differences.join('\n'), /Day 2 · Split after Tamsui Old Street: Mia \+ Alex \| Ben \+ Yuki; meet at Taipei Main Station 16:00/)
   assert.match(proposal.differences.join('\n'), /Add Bopiliao Historic Block/)
-  const applied = await api.apply(proposal.id)
-  assert.equal(applied.accepted?.version, 2)
+  assert.equal((await api.view()).accepted?.version, 2)
   // Version 2 as the base: merge back. The branch stops go (they stay candidates), the meetup stays a whole-group stop, a direct leg is back.
   const merged = await api.propose([{ kind: 'split', date: d2, split: null }], { base: { planVersion: 2, memoryRevision: 4 }, key: 'merge' })
   const back = merged.preview.days[1]
@@ -175,10 +179,10 @@ test('split_day makes the same split structure the planner makes, and unsplittin
 
 test('split_day can meet at a whole-group stop that is already there, and a full Day.split is accepted too', async t => {
   const api = kit(t)
-  // Day 2 gets a station stop first, then the split names it as the meetup.
+  // Day 2 gets a station stop first (version 2), then the split names it as the meetup (version 3).
   const withStation = await api.propose([{ kind: 'add_stop', date: d2, candidateId: 'station', start: at(d2, '16:00'), end: at(d2, '16:15') }])
   const meetId = withStation.preview.days[1].stops[1].id
-  const named = await api.propose([twoGroups({ meeting: { stopId: meetId } })], { replaces: withStation.id, key: 'named' })
+  const named = await api.propose([twoGroups({ meeting: { stopId: meetId } })], { key: 'named' })
   assert.equal(named.preview.days[1].split?.meetingStopId, meetId)
   assert.equal(named.preview.days[1].stops.length, 2)
 
@@ -309,12 +313,15 @@ test('manual changes check opening hours: closed or outside hours is a warning o
   assert.match(byCode.PLACE_CLOSED.message, /Dihua Street is closed on 2026-11-21/)
   // Only the places the change touched were looked up, once each.
   assert.deepEqual(asked.sort(), ['ChIJ3bYX0KipQjQR6Q_UrbthM_8|' + d2, 'ChIJCd7n16ipQjQRihzEWF4z6Pg|' + d2, 'ChIJeXELiROpQjQR1REJMdOO8Xo|' + d2].sort())
-  // Moving the bopiliao stop into its opening hours, in a replacement, clears its warning; the stops that stay keep theirs.
-  const fixed = await api.propose([{ kind: 'retime', stopId: stopOf('bopiliao'), start: at(d2, '16:00'), end: at(d2, '16:45') }], { replaces: proposal.id, key: 'fix' })
-  assert.deepEqual(fixed.warnings.map(warning => warning.code).sort(), ['HOURS_UNKNOWN', 'PLACE_CLOSED'])
+  // The change is applied as version 2. Moving the bopiliao stop into its opening hours is the next change, version 3: it looks up only the
+  // stop it touches and finds it open, so it has no warning (the other two stops' warnings belong to the change that made them).
+  assert.equal((await api.view()).accepted?.version, 2)
+  const fixed = await api.propose([{ kind: 'retime', stopId: stopOf('bopiliao'), start: at(d2, '16:00'), end: at(d2, '16:45') }], { key: 'fix' })
+  assert.deepEqual(fixed.warnings, [])
   // A retry of the same key repeats the answer without asking Places again.
   const count = asked.length
-  const repeat = await api.manual([{ kind: 'retime', stopId: stopOf('bopiliao'), start: at(d2, '16:00'), end: at(d2, '16:45') }], { replaces: proposal.id, key: 'fix' })
+  const repeat = await api.manual([{ kind: 'retime', stopId: stopOf('bopiliao'), start: at(d2, '16:00'), end: at(d2, '16:45') }],
+    { base: { planVersion: 2, memoryRevision: 4 }, key: 'fix' })
   assert.ok(repeat.status === 'succeeded')
   assert.equal(asked.length, count)
 })
@@ -345,7 +352,7 @@ test('opening hours are looked up only for days Google reports them for (the com
   const far = await api.post({ kind: 'update_trip', firstDate: '2026-12-13', lastDate: '2026-12-15' })
   assert.equal(far.statusCode, 200, far.body)
   const later = await api.propose([{ kind: 'add_stop', date: '2026-12-14', candidateId: 'bopiliao', start: at('2026-12-14', '15:00'), end: at('2026-12-14', '15:30') }],
-    { base: { planVersion: 2, memoryRevision: 4 }, key: 'far' })
+    { key: 'far' })
   assert.deepEqual(later.warnings, [])
   assert.deepEqual(asked, [d3])
 })
@@ -383,22 +390,23 @@ test('version history lists every accepted version newest first and returns any 
   assert.equal((await api.app.inject({ url: root + '/versions' })).statusCode, 401)
 })
 
-test('restore_version makes a normal pending proposal from an earlier version, and Apply makes it a new version', async t => {
+test('restore_version brings an earlier version back at once, as a new version', async t => {
   const api = kit(t)
   await api.apply('p7')
   const v2 = await api.view()
   assert.equal(v2.accepted?.itinerary.days[2].stops.some(stop => stop.id === 'sMemorial'), false)
   const proposal = await api.propose([{ kind: 'restore_version', version: 1 }], { base: { planVersion: 2, memoryRevision: 4 } })
-  assert.equal(proposal.status, 'pending')
+  // Nobody presses Apply: the restore is the next accepted version.
+  assert.equal(proposal.status, 'accepted')
   assert.deepEqual(proposal.base, { planVersion: 2, memoryRevision: 4 })
   assert.equal(proposal.differences[0], 'Restore version 1')
   assert.match(proposal.differences.join('\n'), /Add Chiang Kai-shek Memorial Hall/)
   assert.match(proposal.differences.join('\n'), /Day 3 departure 11:00 → 08:30/)
   const original = (await api.get('/versions/1')).json<{ itinerary: unknown }>().itinerary
   assert.deepEqual(proposal.preview, original)
-  assert.equal((await api.view()).accepted?.version, 2, 'nothing changes until Apply')
-  const applied = await api.apply(proposal.id)
+  const applied = await api.view()
   assert.equal(applied.accepted?.version, 3)
+  assert.deepEqual(applied.pending, [])
   assert.deepEqual(applied.accepted?.itinerary, original)
   const list = (await api.get('/versions')).json<VersionSummary[]>()
   assert.deepEqual(list.map(item => item.version), [3, 2, 1])
@@ -429,18 +437,20 @@ test('restoring across a date change: a version whose days left the trip is a 40
   const proposal = await api.propose([{ kind: 'restore_version', version: 1 }], { base: { planVersion: 2, memoryRevision: 4 } })
   assert.deepEqual(proposal.preview.days.map(day => day.date), [d1, d2, d3, '2026-11-23', '2026-11-24'])
   assert.deepEqual(proposal.preview.days[4].stops, [])
+  // The restore is applied at once, as version 3.
+  assert.equal((await api.view()).accepted?.version, 3)
   // The trip moves to other dates (a new version). Version 1 was planned for the old dates: it cannot be restored onto these.
   const moved = await update({ firstDate: '2026-12-01', lastDate: '2026-12-05' }, 'move')
   assert.equal(moved.statusCode, 200, moved.body)
   const view = await api.view()
-  assert.equal(view.accepted?.version, 3)
-  const response = await api.post({ kind: 'plan', base: { planVersion: 3, memoryRevision: 4 }, request: { kind: 'manual', changes: [{ kind: 'restore_version', version: 1 }] } })
+  assert.equal(view.accepted?.version, 4)
+  const response = await api.post({ kind: 'plan', base: { planVersion: 4, memoryRevision: 4 }, request: { kind: 'manual', changes: [{ kind: 'restore_version', version: 1 }] } })
   assert.equal(response.statusCode, 409)
   assert.equal(response.json().error.code, 'TRIP_DATES_CHANGED')
   assert.match(response.json().error.message, /2026-11-20/)
   // The versions made on those dates are listed, and the move itself says what it did.
   const list = (await api.get('/versions')).json<VersionSummary[]>()
-  assert.deepEqual(list.map(item => item.version), [3, 2, 1])
+  assert.deepEqual(list.map(item => item.version), [4, 3, 2, 1])
   assert.match(list[0].differences[0], /moved by \+11 days/)
   assert.equal(list[0].acceptedBy, 'alex')
 })

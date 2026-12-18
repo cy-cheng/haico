@@ -223,6 +223,16 @@ export function similarNames(a: string, b: string): boolean {
   return short.length >= 2 && long.includes(short)
 }
 
+const nearSplit = /\s+(?:near|around|by|next to|close to)\s+|(?:附近|旁邊|旁边|周邊|周边|旁)的?|\bin\s+/i
+
+/**
+ * Whether a result's name answers what a member typed. The query may say where ("Starbucks near Taipei 101", "台北101附近的星巴克"), so each
+ * side of that is tried on its own. Names in another language than the query never resemble it: that is left to the member to confirm.
+ */
+export function resemblesQuery(name: string, query: string): boolean {
+  return similarNames(name, query) || query.split(nearSplit).some(part => similarNames(name, part.replace(/^的/, '')))
+}
+
 export type PlacePick = { kind: 'place'; place: Place } | { kind: 'unresolved'; choices: Place[] } | null
 
 /**

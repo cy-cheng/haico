@@ -1,3 +1,5 @@
+import { travelHandler } from '../planner/travel-job.js'
+import type { RoutesPort } from '@waymark/contracts'
 import type { DatabaseSync } from 'node:sqlite'
 import Fastify from 'fastify'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
@@ -33,6 +35,8 @@ export type DemoSession = { memberId: string; expiresAt: number }
 
 export type ServerDeps = {
   config: ServerConfig
+  // Times legs for `set_travel`. Without it the trip still switches mode and its legs are shown in it, with unknown times.
+  travelRoutes?: (tripId: string, jobId: string) => RoutesPort | undefined
   // Used for every call to Discord. Tests pass a fake that serves the token and user endpoints.
   fetch?: typeof fetch
   // Decides who may create or join a trip for a Discord channel. Defaults from the config.
@@ -54,7 +58,8 @@ export type ServerDeps = {
 
 // Called around every command that reaches `trips.run`, from the HTTP API and from the Discord bot alike. `before` hooks finish first and
 // cannot refuse the command (a throw is logged); `after` hooks run once it succeeded, without holding the answer back.
-export type RunHook = (event: { actor: Actor; tripId: string; command: { kind: string; [field: string]: unknown } }) => Promise<void>
+// `result` is what the command returned, in `after` hooks only (a job reference for an async command).
+export type RunHook = (event: { actor: Actor; tripId: string; command: { kind: string; [field: string]: unknown }; result?: unknown }) => Promise<void>
 export type RunHooks = { before: Set<RunHook>; after: Set<RunHook> }
 // Called once a trip has been created for a Discord channel (the channel was just linked), without holding the answer back. A throw is
 // logged and never fails the creation. A retried creation (same key) calls it again, so a hook must be safe to repeat.
@@ -115,11 +120,13 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
   const http = deps.fetch ?? fetch
   setupServer(db)
   const queue = deps.queue ?? new JobQueue(db, { now })
+  // Switching how the whole trip travels needs no model, so every server offers it.
+  if (!queue.has('set_travel')) queue.register('set_travel', travelHandler({ db, routes: deps.travelRoutes }))
   const channelAccess = deps.channelAccess ?? (config.devSessions ? allowAnyChannel
     : config.discord.botToken ? discordChannelAccess(config.discord.botToken, http) : channelCheckUnavailable)
   // A planning job that ends without a result says so in the trip's chat (the ones that end with one write it themselves, in the same
   // transaction as the result). A cancelled job after its trip was deleted writes nothing.
-  const planningKinds = ['plan.draft', 'plan.revise', 'answer']
+  const planningKinds = ['plan.draft', 'plan.revise', 'answer', 'suggest', 'set_travel']
   queue.onFinished(event => {
     if (!planningKinds.includes(event.kind) || event.status === 'succeeded') return
     if (event.status === 'cancelled') {
@@ -139,7 +146,7 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     const report = (error: unknown) => console.error('A command hook failed:', error)
     for (const hook of [...runHooks.before]) await hook(event).catch(report)
     const result = await (runCommand as (...args: unknown[]) => Promise<unknown>)(actor, tripId, command, ...rest)
-    for (const hook of [...runHooks.after]) void hook(event).catch(report)
+    for (const hook of [...runHooks.after]) void hook({ ...event, result }).catch(report)
     return result
   }) as typeof trips.run
   const linkHooks = new Set<LinkHook>()

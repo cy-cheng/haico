@@ -1,6 +1,6 @@
 export type ProviderFetch = (url: string, init: RequestInit) => Promise<Response>
 
-export type ModelOperation = 'extract' | 'ground' | 'summarize' | 'draft' | 'revise' | 'interpret' | 'travel'
+export type ModelOperation = 'extract' | 'ground' | 'summarize' | 'draft' | 'revise' | 'interpret' | 'travel' | 'suggest'
 
 export type ProviderOperation =
   | { provider: 'openrouter' | 'anthropic'; operation: ModelOperation; requestedModel: string }

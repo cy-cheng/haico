@@ -1,4 +1,5 @@
-import type { ChatEntry as ServerEntry, ChatPage, Itinerary, PlanningOption, Proposal } from '@waymark/contracts'
+import type { ChatEntry as ServerEntry, ChatPage, Itinerary, PlanningOption, Proposal, TripView } from '@waymark/contracts'
+import { suggestionsSummary } from '../suggest/suggestions'
 import { personLabel, resolvePerson, type People } from '../trip/people'
 import type { ChatEntry, ChatWorking, ChoiceOption, Clarification, ProposalCard } from './ChatScreen'
 
@@ -56,7 +57,7 @@ export function chatFromCache(value: unknown): SharedChat | null {
   if (!value || typeof value !== 'object') return null
   const page = value as Partial<ChatPage>
   if (!Array.isArray(page.entries) || typeof page.hasMore !== 'boolean' || typeof page.revision !== 'number') return null
-  const kinds = ['message', 'pick', 'clarify', 'proposal', 'status']
+  const kinds = ['message', 'pick', 'clarify', 'proposal', 'answer', 'suggestions', 'status']
   const valid = page.entries.every((entry) => !!entry && typeof entry.id === 'string' && /^\d+$/.test(entry.id) && typeof entry.at === 'string' && kinds.includes(entry.kind))
   return valid ? { entries: [...page.entries].sort(byId), hasMore: page.hasMore, revision: page.revision, loaded: true } : null
 }
@@ -93,6 +94,8 @@ export type ThreadInput = {
   /** Proposals that could not be read (gone, or no connection): a short line stands in for their card. */
   unavailable?: ReadonlySet<string>
   before(proposal: Proposal): Itinerary | null
+  /** The trip's places, to name the ones a suggest job added. Without it a suggestions entry shows its note only. */
+  trip?: Pick<TripView, 'memory'>
   /** The line under an A/B/C option ("2 votes · Mia, Ben", "From Mia"). */
   detail(option: PlanningOption): string | undefined
   /** Jobs another entry already shows (a saved-poll pick the viewer made here): the thread leaves them out. */
@@ -110,7 +113,7 @@ function unresolved(entries: readonly ServerEntry[]): Map<string, Extract<Server
   for (const entry of entries) {
     if (!('jobId' in entry)) continue
     if (entry.kind === 'status' && entry.state === 'working') running.set(entry.jobId, entry)
-    else if (entry.kind === 'clarify' || entry.kind === 'proposal' || entry.kind === 'answer' || entry.kind === 'status') running.delete(entry.jobId)
+    else if (entry.kind === 'clarify' || entry.kind === 'proposal' || entry.kind === 'answer' || entry.kind === 'suggestions' || entry.kind === 'status') running.delete(entry.jobId)
   }
   return running
 }
@@ -187,8 +190,13 @@ export function buildThread(input: ThreadInput): ChatEntry[] {
       }
       case 'answer':
         if (claimed.has(entry.jobId)) break
-        thread.push({ kind: 'nothing', id: `nothing-${entry.jobId}`, notes: entry.notes })
+        thread.push({ kind: 'nothing', id: `nothing-${entry.jobId}`, notes: entry.notes, ...(entry.title && { title: entry.title }) })
         break
+      case 'suggestions': {
+        const summary = suggestionsSummary(entry, input.trip ?? { memory: { candidates: [] } })
+        thread.push({ kind: 'suggested', id: `suggested-${entry.jobId}`, title: summary.title, names: summary.names, note: summary.note })
+        break
+      }
       case 'status':
         if (claimed.has(entry.jobId)) break
         if (entry.state === 'working') {

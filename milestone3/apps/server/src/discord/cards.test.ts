@@ -415,6 +415,27 @@ test('#22 a single search result goes straight to Clarified, and a share resolve
   assert.equal(second.sent.updates.at(-1)!.message.embeds[0].title, 'Already dealt with')
 })
 
+test('#22 a first result that does not look like the query is a guess: the member picks, and the dialog does not prefill it', async () => {
+  const { cards, sent, trips, click } = setupCards()
+  const address = await cards.postCandidateCard(ben, tripId, 'riverside', channelId, guildId)
+  const agrioz = { id: 'pl-agrioz', name: 'Agrioz Cafe', coordinates: null, city: 'Penghu' }
+  ;(trips.port as { searchPlaces: unknown }).searchPlaces = async () => [agrioz]
+  await cards.handle(click(mia, `wm:clarify:find:${tripId}:riverside`, address, { fields: { query: '橘之鄉蜜餞形象館' } }))
+  assert.equal(sent.edits.length, 0, 'nothing is shown as Clarified')
+  assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Pick the place')
+  // The same result for a query it answers is taken straight away; so is one for "chain near landmark" words.
+  await cards.handle(click(mia, `wm:clarify:find:${tripId}:riverside`, address, { fields: { query: 'agrioz' } }))
+  assert.equal(sent.edits.at(-1)!.message.embeds[0].title, '✓ Clarified')
+  ;(trips.port as { searchPlaces: unknown }).searchPlaces = async () => [{ ...agrioz, id: 'pl-sb', name: 'Starbucks Xinyi' }]
+  await cards.handle(click(mia, `wm:clarify:find:${tripId}:riverside`, address, { fields: { query: 'Starbucks near Taipei 101' } }))
+  assert.equal(sent.edits.at(-1)!.message.embeds[0].title, '✓ Clarified')
+
+  const unresolved = { ...trips.view.memory.candidates[1], label: '橘之鄉蜜餞形象館', choices: [agrioz as never] }
+  assert.equal(buildVenueModal(tripId, unresolved).components[0].components[0].value, undefined)
+  const alike = { ...unresolved, label: 'Agrioz' }
+  assert.equal(buildVenueModal(tripId, alike).components[0].components[0].value, 'Agrioz Cafe')
+})
+
 test('#22 Not this time excludes the candidate, keeps the source, and has no Undo the commands could express', async () => {
   const { cards, sent, trips, click } = setupCards()
   const address = await cards.postCandidateCard(ben, tripId, 'riverside', channelId, guildId)
@@ -935,6 +956,24 @@ test('#11 reaction buttons say what they mean (emoji, word, count), keep their c
   limits(card)
 })
 
+test('#11 for a place Waymark suggested shows the reason and up to three https sources instead of the original post', () => {
+  const view = demoView()
+  const candidate = view.memory.candidates.find(item => item.id === 'tamsui')!
+  candidate.suggested = { by: 'mia', at: '2026-11-01T00:00:00Z', reason: 'Fills the open afternoon.', links: [
+    { url: 'https://example.com/a', title: 'Guide A' }, { url: 'http://example.com/insecure', title: 'Plain http' },
+    { url: 'https://example.com/b_(x)', title: 'Guide B' }, { url: 'https://example.com/c', title: 'Guide C' }, { url: 'https://example.com/d', title: 'Guide D' },
+  ] }
+  const card = buildPlaceCard(view, candidate, appOrigin)
+  const embed = card.embeds[0]
+  assert.match(embed.description!, /✨ \*\*Suggested by Waymark\*\* — Fills the open afternoon\./)
+  assert.equal(embed.fields!.find(field => field.name === 'Original post'), undefined)
+  const sources = embed.fields!.find(field => field.name === 'Sources')!.value
+  assert.equal(sources, '[Guide A](https://example.com/a) · [Guide B](https://example.com/b_%28x%29) · [Guide C](https://example.com/c)')
+  assert.ok(!card.components.flatMap(row => row.components).some(item => item.label === 'Original post'))
+  assert.equal(card.components.flatMap(row => row.components).filter(item => 'custom_id' in item && item.custom_id.startsWith('wm:place:')).length, 4, 'the four votes stay')
+  limits(card)
+})
+
 test('the welcome card names the trip, says the bot reads nothing until mentioned, and is public and buttonless', () => {
   const welcome = buildWelcomeCard('Taipei <b>Fall</b> Trip', '123456789')
   assert.equal(welcome.embeds[0].title, 'Hi, I\u2019m Waymark')
@@ -986,9 +1025,9 @@ test('the restore card lists the earlier versions with one button each, says it 
   assert.match(text, /^我可以幫你改回舊版本，請選一個。\n\n\*\*v5\*\* · applied by Mia · <t:\d+:R> · Change 5\n\*\*v4\*\* · Change 4\n\*\*v3\*\* · Change 3\n\*\*v2\*\* · Change 2\n\n/)
   assert.match(text, /Restores every day of the version you pick; ask Waymark for a change to one day instead\.$/)
   assert.doesNotMatch(text, /v6|v1\b/)
-  assert.deepEqual(labels(card).map(([label]) => label), ['Propose restoring v5', 'Propose restoring v4', 'Propose restoring v3', 'Propose restoring v2', 'Open version history'])
-  assert.equal(idOf(card, 'Propose restoring v4'), `wm:restore:propose:${tripId}:4`)
-  assert.deepEqual(parseCardComponent(idOf(card, 'Propose restoring v4')), { kind: 'restore', action: 'propose', tripId, target: '4' })
+  assert.deepEqual(labels(card).map(([label]) => label), ['Restore v5', 'Restore v4', 'Restore v3', 'Restore v2', 'Open version history'])
+  assert.equal(idOf(card, 'Restore v4'), `wm:restore:propose:${tripId}:4`)
+  assert.deepEqual(parseCardComponent(idOf(card, 'Restore v4')), { kind: 'restore', action: 'propose', tripId, target: '4' })
   assert.equal((buttons(card).at(-1) as { url: string }).url, `${appOrigin}/trips/${tripId}`)
   // Nothing earlier: no buttons to press, only the link.
   const only = buildRestoreCard(view, [version(1, { current: true })], appOrigin)

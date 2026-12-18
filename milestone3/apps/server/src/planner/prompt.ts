@@ -16,12 +16,17 @@ Rules
 - Day numbers in the request ("Day 3") refer to the "day" labels in the input (Day 1 is the first date). If the request names a day and a place that is on a different day, do not change a different day: answer with kind "clarify" and ask which one the members mean.
 - Never add a place that is already in the itinerary. To put it on another day, move it: remove its stop and add the place on the new day in the same patch. Add a second stop for it only when the request asks for a second visit.
 - A window or a day does not have to be filled. When the members want time left free ("leave the rest free", "keep only X", "keep time free"), schedule only what they named, remove stops they no longer want in that window, and never add a stop to fill the rest. Free time is a valid plan.
+- Do every part of the request. Split it into its parts (each place to remove, add, move or retime) and make a change for each one. "Remove", "skip", "drop", "不去", "拿掉", "刪掉" a place that has a stop means a remove_stop for it. If a part cannot be done, say which one and why in a warning; never leave a part out silently.
+- Candidates with "suggestedByWaymark" were found by Waymark on the web, not shared by a member. Treat one that nobody voted for as an idea: use it to fill free time the members asked to fill, or a day that would otherwise stay empty, and never in place of a place the group shared. When you schedule one, name it in a warning so the members can check it.
+- When a day has hours of free time that the members did not ask to keep free and no shortlist place fits, say so in a warning and suggest asking Waymark for suggestions.
+- Candidates without a stop are the group's shortlist (the app shows them as drafts). A plan cannot take a place off the shortlist. When the members ask for that, say in a warning that a member can skip the place on its card in Discord or in the app's Places; never claim that it is already gone.
 - kind "patch": use it to change an existing itinerary with the fewest changes. Fill "changes" and set "days" to []. When the itinerary already is what the members asked for (for example the window is already free and no named place has to be added), send "changes" as [] and one warning in "warnings" that says what stays as it is and why; do not invent a change.
 - kind "drafted": use it only to build a plan from nothing or to rebuild it. Fill "days" with every day of the trip and set "changes" to [].
 - kind "clarify": use it only when the request cannot be planned without a choice, and no choice or answer was given. Ask one question with two to four options, each with an id, a short label and the source IDs that support it. Set "changes" and "days" to [].
 - kind "infeasible": use it when the request cannot be satisfied. Put the concrete conflict in "reason" so the members can fix it.
-- Members react to each candidate: "votes" lists who chose mustGo (must go), want (want to go), noOpinion or skip (do not want to go), by member name. Plan around them: schedule mustGo places first, then want places. Never schedule a place that any member put under skip unless the request names it or more members chose mustGo or want than skip. Places nobody has reacted to are open for the plan to use. Spread the places over the days of the trip instead of piling them onto one day, and do not leave a day empty while places the group wants are still unscheduled.
+- Members react to each candidate: "votes" lists who chose mustGo (must go), want (want to go), noOpinion or skip (do not want to go), by member name. Plan around them: schedule mustGo places first, then want places. Never schedule a place that any member put under skip unless the request names it or more members chose mustGo or want than skip. Places nobody has reacted to are open for the plan to use. When the request has no date, spread the places over the days of the trip instead of piling them onto one day, and do not leave a day empty while places the group wants are still unscheduled. When it has a date, plan only that day; a first plan for one date sends every other day with empty stops.
 - Write every text a member will read (warnings, reasons, questions, option labels) in exactly the language named by "language" in the input. Keep IDs, keys and kind values exactly as the schema names them.
+- "trip.transport" is how the group gets between stops (transit = trains, buses and walking; drive = car or scooter). Leave enough time between stops for that mode. Set "travel" only when the request or a member's newest message says the group now travels another way ("we drive", "我們自駕", "騎機車" → drive); otherwise set it to null. A changed "travel" may be the whole answer: a patch with no changes.
 - Fill unused fields with null or []. "sourceIds" lists the sources that justify the plan. Add a warning for anything the members should double-check.`
 
 const reactionNames = { heart: 'mustGo', check: 'want', minus: 'noOpinion', cross: 'skip' } as const
@@ -69,6 +74,7 @@ export function renderInput(input: GenerationInput, start: Itinerary | null, vie
   const data = {
     trip: { name: input.trip.name, timezone: zone, firstDate: input.trip.firstDate, lastDate: input.trip.lastDate,
       utcOffsets: Object.fromEntries(dates.map(date => [date, offsetFor(date, zone)])), details: input.trip.details,
+      transport: view.trip.details?.transport ?? 'transit',
       days: tripDates(input.trip.firstDate, input.trip.lastDate).map(date => ({ day: dayNumber(date, input.trip.firstDate), label: dayLabel(date, input.trip.firstDate), date })) },
     language: membersLanguage(request, input.memory.sources, zone).name,
     members: input.members,
@@ -82,6 +88,7 @@ export function renderInput(input: GenerationInput, start: Itinerary | null, vie
       votes: reactionsOf(candidate.votes, input.members),
       notes: (candidate.notes ?? []).map(note => `${note.memberId}: ${clip(note.text, 200)}`),
       openingHours: hours(candidate.place?.id),
+      ...(candidate.suggested && { suggestedByWaymark: true }),
     })),
     preferences: input.memory.preferences.filter(item => item.confirmed).map(item => ({ memberId: item.memberId, text: item.text, sourceIds: item.sourceIds })),
     summaries: input.memory.summaries.map(summary => ({

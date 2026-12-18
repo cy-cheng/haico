@@ -38,7 +38,7 @@ export type ConnectOptions = {
 }
 
 type Row = Record<string, unknown>
-const watchedKinds = ['ingest', 'retry_import', 'summarize']
+const watchedKinds = ['ingest', 'retry_import', 'summarize', 'suggest']
 
 function eventOf(row: Row): JobFinished {
   return {
@@ -140,10 +140,11 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
   hooks?.before.add(beforeRun)
   hooks?.after.add(afterRun)
 
-  // What the channel learns about a version that was applied or confirmed in the app. The after hooks fire for both doors; a command
-  // that ran through the bot's own port (a button) is marked by `discordDoor`, and its card is already redrawn by the button's handler.
-  // Applying: the proposal's #20 is redrawn as applied, otherwise the version card is posted once (claim, post, mark, as for jobs and
-  // the welcome). Confirming or unconfirming: the version card is edited in place. A failure is logged and never reaches the app's command.
+  // What the channel learns about a version made in the app, by Apply or by a member's own change (edit mode, a route choice, a restore).
+  // The after hooks fire for both doors; a command that ran through the bot's own port (a button) is marked by `discordDoor`, and its card
+  // is already redrawn by the button's handler. The proposal's #20 is redrawn as applied; with none, the version card is posted once (claim,
+  // post, mark, as for jobs and the welcome), so a retry, a restart or a second hook never posts a version twice. A failure is logged and
+  // never reaches the app's command.
   async function announceVersion(actor: { memberId: string }, tripId: string, proposalId: string, appliedBy: string): Promise<void> {
     await bot.review.versionApplied(actor, tripId, proposalId, appliedBy, version => ({
       take: () => store.claimVersion(tripId, version, proposalId, appliedBy),
@@ -153,13 +154,21 @@ export async function connectDiscord(options: ConnectOptions): Promise<DiscordCo
     // The #19 draft card closes, as it does when Apply is pressed on the #20.
     await bot.cards.refreshProposal(actor, tripId, proposalId)
   }
-  const versionHook: RunHook = ({ actor, tripId, command }) => {
+  // A manual change is applied by its own job, so the proposal is read from the job the command returned.
+  async function manualVersion(actor: { memberId: string }, tripId: string, result: unknown): Promise<void> {
+    const jobId = (result as { jobId?: unknown } | null)?.jobId
+    if (typeof jobId !== 'string') return
+    const job = await trips.job(actor, tripId, jobId)
+    if (job.status !== 'succeeded' || job.result.kind !== 'proposal' || !job.result.applied) return
+    await announceVersion(actor, tripId, job.result.proposalId, actor.memberId)
+  }
+  const versionHook: RunHook = ({ actor, tripId, command, result }) => {
     if (discordDoor.getStore()) return Promise.resolve()
     let work: Promise<void> | null = null
     if (command.kind === 'decide' && command.action === 'apply') {
       work = announceVersion(actor, tripId, String(command.proposalId), actor.memberId)
-    } else if (command.kind === 'confirm' || command.kind === 'unconfirm') {
-      work = bot.review.confirmationsChanged(actor, tripId, Number(command.planVersion))
+    } else if (command.kind === 'plan' && (command.request as { kind?: unknown } | undefined)?.kind === 'manual') {
+      work = manualVersion(actor, tripId, result)
     }
     if (!work) return Promise.resolve()
     const tracked = work.catch(error => log(`Waymark could not show the ${command.kind} in the channel.`, error)).finally(() => announcing.delete(tracked))

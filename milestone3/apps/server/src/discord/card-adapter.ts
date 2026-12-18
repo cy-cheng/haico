@@ -2,7 +2,7 @@ import type { Actor, AsyncCommand, Candidate, Id, JobRef, MemoryEdit, Place, Pla
 import { TripError } from '../review/service.js'
 import { explainGone } from './gone.js'
 import {
-  buildBranchPicker, buildClarifyCard, buildEditModal, buildMergedCard, buildRestoreCard, earlierVersions, buildErrorNote, buildReplyCard, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
+  buildBranchPicker, buildClarifyCard, buildEditModal, buildMergedCard, buildRestoreCard, earlierVersions, buildErrorNote, buildReplyCard, buildSuggestionsCard, buildGenerateCard, buildNoTripCard, buildNote, buildPlaceCard, buildPlacePicker, buildPollCard, buildScopeCard,
   buildSummaryCard, buildVenueModal, instructionField, isBefore, optionByTarget, parseCardComponent, pollOf, sinceLastSummary, summaryRange, venueField, type CardComponent,
   type EarlierInfo, type GenerateState, type Reaction, type ScopeCardState, type SummaryChoice,
 } from './cards.js'
@@ -11,7 +11,9 @@ import {
 } from './ports.js'
 import type { ReviewMessageAddress } from './review-adapter.js'
 import { appHttpsOrigin, buildChangeProposalCard, type ReviewMessage } from './review-cards.js'
-import { similarNames } from '../links/maps.js'
+import { resemblesQuery, similarNames } from '../links/maps.js'
+import { dayFromText } from '../planner/day-scope.js'
+import { tripDates } from '../planner/time.js'
 
 export type Mention = {
   channelId: Id; messageId: Id; guildId?: string; memberId: Id
@@ -208,13 +210,14 @@ export function createCardAdapter(options: CardAdapterOptions) {
   }
 
   // #20 for a proposal, posted once and registered with the review adapter (which owns its buttons from then on).
-  async function postProposalCard(actor: Actor, tripId: Id, channelId: Id, proposalId: Id): Promise<ReviewMessageAddress> {
+  // `appliedBy` is for a card posted for a change that is already applied (a restore): the member who made it.
+  async function postProposalCard(actor: Actor, tripId: Id, channelId: Id, proposalId: Id, appliedBy?: Id): Promise<ReviewMessageAddress> {
     if (!options.review) throw new Error('No review adapter to own the proposal card.')
     const view = await trips.view(actor, tripId)
     const proposal = await trips.proposal(actor, tripId, proposalId)
     const posted = await transport.postMessage(channelId, buildChangeProposalCard(view, proposal, origin))
     if (posted.channelId !== channelId) throw new Error('Discord posted the proposal card in another channel.')
-    options.review.register({ ...posted, tripId, proposalId })
+    options.review.register({ ...posted, tripId, proposalId, ...(appliedBy === undefined ? {} : { appliedBy }) })
     // Redraw with the exact base version; the first draw only had what the trip view holds.
     await options.review.refresh(actor, posted).catch(() => undefined)
     return posted
@@ -349,6 +352,24 @@ export function createCardAdapter(options: CardAdapterOptions) {
     return post(actor, channelId, { kind, tripId, candidateId, guildId }, message)
   }
 
+  // The answer to a suggest job: one message with the note and the places, then the ordinary place card of each (at most five), so members vote
+  // on them like on shared places. A job that added nothing gets the note alone.
+  async function postSuggestions(actor: Actor, tripId: Id, candidateIds: readonly Id[], note: string, channelId: Id, guildId?: string): Promise<void> {
+    const view = await trips.view(actor, tripId)
+    if (view.trip.channelId !== channelId) wrongCard()
+    const found = candidateIds.flatMap(id => view.memory.candidates.find(item => item.id === id && item.state === 'resolved') ?? []).slice(0, 5)
+    if (!found.length) {
+      await transport.postMessage(channelId, buildReplyCard('Waymark', note || 'No new places were found.', origin, tripId))
+      return
+    }
+    await transport.postMessage(channelId, buildSuggestionsCard(view, found, note, origin))
+    for (const candidate of found) await postCandidateCard(actor, tripId, candidate.id, channelId, guildId)
+  }
+
+  async function postNotice(tripId: Id, channelId: Id, title: string, text?: string): Promise<void> {
+    await transport.postMessage(channelId, buildReplyCard(title, text, origin, tripId))
+  }
+
   // #12. B1 calls this when a `summarize` job succeeds outside the Discord chooser (for example one started in the app), and the chooser
   // calls it when it finds its own job done. Both can arrive for one summary (a poll tick and the finished-job event, a redraw after a
   // restart), so a summary gets exactly one card: a call that finds one returns it, and calls that overlap share the same post.
@@ -428,10 +449,28 @@ export function createCardAdapter(options: CardAdapterOptions) {
     const intent = await trips.interpret!(actor, tripId, { text: request.text, repliedText: request.repliedText, hasLinks: request.hasLinks })
     // Until a scope was chosen Waymark reads nothing, so the first thing it has to offer is #18. Saving, changing and removing places
     // work without it. Anything else gets #18 too, with the answer first when the model wrote one.
-    if (!view.scope && view.collection === 'inactive' && !['save_places', 'change_place', 'remove_place', 'restore'].includes(intent.action)) {
+    if (!view.scope && view.collection === 'inactive' && !['save_places', 'change_place', 'remove_place', 'restore', 'suggest'].includes(intent.action)) {
       const answer = intent.action === 'question' ? intent.answer : intent.action === 'other' ? intent.answer : null
       if (answer) await reply('Waymark', answer)
       return undefined
+    }
+    // A change asked while a draft is waiting revises that draft (as Edit does) instead of starting a second proposal.
+    // The planner gets the member's own words next to the restatement: the restatement can lose a day number or a place.
+    // The source keeps the member's message as written.
+    const askPlan = async (restated: string) => {
+      const instruction = request.text.trim()
+        ? `${restated}\nMember's words: "${request.text.trim().slice(0, 900)}"` : restated
+      let revises: { proposalId: Id; instruction: string } | undefined
+      const job = await send(actor, view, key, current => {
+        const pending = current.pending.filter(proposal => proposal.status === 'pending').at(-1)
+        revises = pending ? { proposalId: pending.id, instruction } : undefined
+        return {
+          kind: 'plan', base: { planVersion: current.accepted?.version ?? 0, memoryRevision: current.memory.revision },
+          request: pending || current.accepted ? { kind: 'revise', instruction } : { kind: 'draft', instruction },
+          ...(pending ? { replacesProposalId: pending.id } : {}),
+        } as AsyncCommand
+      }, source)
+      return postGenerateCard(actor, tripId, mention.channelId, job.jobId, undefined, mention.guildId, revises)
     }
     switch (intent.action) {
       case 'save_places':
@@ -446,6 +485,12 @@ export function createCardAdapter(options: CardAdapterOptions) {
       case 'remove_place': {
         const candidate = view.memory.candidates.find(item => item.id === intent.targetId)
         if (!candidate) return undefined
+        // A place that is in the plan has to leave the plan too, or it stays scheduled while the reply says it is gone. That is a change to
+        // the plan, so it goes through a proposal like any other.
+        const pending = view.pending.filter(proposal => proposal.status === 'pending').at(-1)
+        const planned = [view.accepted?.itinerary, pending?.preview].some(itinerary => itinerary?.days.some(day =>
+          [...day.stops, ...(day.split?.branches.flatMap(branch => branch.stops) ?? [])].some(stop => stop.candidateId === candidate.id)))
+        if (planned) return askPlan(`Remove ${candidate.place?.name ?? candidate.label} from the itinerary.`)
         await editMemory(actor, view, { kind: 'exclude', candidateId: candidate.id }, key)
         for (const card of await store.byCandidate(tripId, candidate.id)) await refresh(actor, card).catch(() => undefined)
         return reply(`Removed ${candidate.place?.name ?? candidate.label}`, 'It is off the shortlist. Restore it in the app if that was a mistake.')
@@ -468,27 +513,24 @@ export function createCardAdapter(options: CardAdapterOptions) {
         await refresh(actor, posted).catch(() => undefined)
         return posted
       }
-      case 'plan': {
-        // A change asked while a draft is waiting revises that draft (as Edit does) instead of starting a second proposal.
-        // The planner gets the member's own words next to the restatement: the restatement can lose a day number or a place.
-        // The source keeps the member's message as written.
-        const instruction = request.text.trim()
-          ? `${intent.instruction}\nMember's words: "${request.text.trim().slice(0, 900)}"` : intent.instruction
-        let revises: { proposalId: Id; instruction: string } | undefined
-        const job = await send(actor, view, key, current => {
-          const pending = current.pending.filter(proposal => proposal.status === 'pending').at(-1)
-          revises = pending ? { proposalId: pending.id, instruction } : undefined
-          return {
-            kind: 'plan', base: { planVersion: current.accepted?.version ?? 0, memoryRevision: current.memory.revision },
-            request: pending || current.accepted ? { kind: 'revise', instruction } : { kind: 'draft', instruction },
-            ...(pending ? { replacesProposalId: pending.id } : {}),
-          } as AsyncCommand
-        }, source)
-        return postGenerateCard(actor, tripId, mention.channelId, job.jobId, undefined, mention.guildId, revises)
+      case 'suggest': {
+        // The day comes from the member's own words and the restatement, as for a plan request; none means the whole trip.
+        const date = dayFromText(`${request.text}\n${intent.instruction}`, tripDates(view.trip.firstDate, view.trip.lastDate))
+        try {
+          await trips.run(actor, tripId, { kind: 'suggest', text: intent.instruction, ...(date && { date }), fromDiscord: true }, key, source)
+        } catch (error) {
+          if (hasCode(error, 'UNSUPPORTED_COMMAND')) return reply('Suggestions are not available', 'This server has no web search or map service set up.')
+          throw error
+        }
+        // The places follow as cards when the search is done (jobs.ts).
+        return reply('Looking for places', date ? 'Searching the web for places that fit that day. The suggestions will show up here.'
+          : 'Searching the web for places that fit the trip. The suggestions will show up here.')
       }
+      case 'plan':
+        return askPlan(intent.instruction)
       case 'restore': {
         // "Go back to the previous version": the planner only sees the current version, so this is not a plan request. The member picks the
-        // version on a card; a press asks for a restore proposal, which goes through Apply / Keep original like any other change.
+        // version on a card; a press restores it at once, as the next version.
         if (!trips.versions || !options.review) return reply('Going back is not available', 'Open Version history in the app and restore a version there.')
         const versions = await trips.versions(actor, tripId)
         const message = buildRestoreCard(view, versions, origin, intent.answer)
@@ -652,7 +694,11 @@ export function createCardAdapter(options: CardAdapterOptions) {
     }
     // One result, or results that are all the same place under one name (branches of a chain, neighbours): Waymark picks the first
     // (closest to the landmark the search named, or Google's best match). The card shows it and Add to shortlist still has to be pressed.
-    if (places.length === 1 || places.every(place => similarNames(place.name, places[0].name))) return clarified(actor, binding, places[0])
+    // Only when that name answers what was typed: a first result that does not ("橘之鄉蜜餞形象館" and "Agrioz Cafe") is a guess, so the
+    // member picks from the list.
+    if ((places.length === 1 || places.every(place => similarNames(place.name, places[0].name))) && resemblesQuery(places[0].name, query)) {
+      return clarified(actor, binding, places[0])
+    }
     const reply = await transport.replyPrivately(event, buildPlacePicker(binding.tripId, query, places))
     pickers.set(reply.messageId, { cardMessageId: binding.messageId, channelId: binding.channelId, tripId: binding.tripId,
       candidateId: candidate.id, memberId: actor.memberId, places })
@@ -767,8 +813,9 @@ export function createCardAdapter(options: CardAdapterOptions) {
     await save({ ...next, generateMessageId: generated.messageId })
   }
 
-  // Propose restoring vN: the same restore_version command the app's "Restore this version" sends, run as the member who pressed. It makes a
-  // pending proposal; a pending one is replaced, so only one change is live. The proposal gets a #20 card like any other change.
+  // Restore vN: the same restore_version command the app's "Restore this version" sends, run as the member who pressed. A member's own change
+  // is applied at once as the next version (the group acts as one), so the card posted is the applied #20 saying which version came back. A
+  // pending proposal is replaced, so only one change is live.
   async function restoreClick(event: CardInteraction, actor: Actor, binding: Binding<'restore'>, component: CardComponent) {
     const version = Number(component.target)
     const view = await readView(actor, binding)
@@ -791,11 +838,11 @@ export function createCardAdapter(options: CardAdapterOptions) {
     const job = await trips.job(actor, binding.tripId, ref.jobId)
     if (job.status === 'failed') return note(event, `Could not restore v${version}`, job.error.message)
     if (job.status !== 'succeeded' || job.result.kind !== 'proposal') {
-      return note(event, `Restoring v${version}`, 'The proposal is being prepared. It appears in the channel when it is ready.')
+      return note(event, `Restoring v${version}`, 'The change is being prepared. It appears in the channel when it is ready.')
     }
     // A replayed press finds the proposal's card already posted.
     if (options.review?.hasProposalCard?.(binding.tripId, job.result.proposalId)) return
-    await postProposalCard(actor, binding.tripId, binding.channelId, job.result.proposalId)
+    await postProposalCard(actor, binding.tripId, binding.channelId, job.result.proposalId, job.result.applied ? actor.memberId : undefined)
     if (replaced && replaced !== job.result.proposalId) await closeReplaced(actor, binding.tripId, replaced, '')
   }
 
@@ -907,7 +954,7 @@ export function createCardAdapter(options: CardAdapterOptions) {
   }
 
   return {
-    handle, onMention, postCandidateCard, postSummaryCard, postGenerateCard, onJobFinished, refreshProposal, refreshCandidate, close,
+    handle, onMention, postCandidateCard, postSuggestions, postNotice, postSummaryCard, postGenerateCard, onJobFinished, refreshProposal, refreshCandidate, close,
     refresh: async (actor: Actor, address: ReviewMessageAddress) => (await refresh(actor, address)).message,
   }
 }

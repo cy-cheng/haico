@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { Member, NewTrip, TripInfo, TripPatch, TripView } from '@waymark/contracts'
+import type { Member, NewTrip, TravelMode, TripInfo, TripPatch, TripView } from '@waymark/contracts'
 import { readTrip, saveTrip, transaction, type Migration } from '../db/index.js'
 import type { ChannelAccess } from '../auth/discord.js'
 import { canonical } from '../jobs/canonical.js'
@@ -64,11 +64,14 @@ export function checkDates(firstDate: string, lastDate: string): void {
   if ((Date.parse(lastDate) - Date.parse(firstDate)) / 86_400_000 >= maxSpanDays) invalid('A trip can span at most 90 days.')
 }
 
+const travelModes: readonly TravelMode[] = ['transit', 'drive', 'walk', 'bike']
+
 function readDetails(value: unknown, partial: boolean): Partial<NonNullable<TripInfo['details']>> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) invalid('Invalid details.')
   const details = value as Record<string, unknown>
-  if (Object.keys(details).some(key => !['cities', 'stay', 'flights', 'pace'].includes(key))) invalid('Unexpected details field.')
-  if (partial && !Object.keys(details).length) invalid('Send at least one of cities, stay, flights or pace in details.')
+  if (Object.keys(details).some(key => !['cities', 'stay', 'flights', 'pace', 'transport'].includes(key))) invalid('Unexpected details field.')
+  if (partial && !Object.keys(details).length) invalid('Send at least one of cities, stay, flights, pace or transport in details.')
+  if ('transport' in details && !travelModes.includes(details.transport as TravelMode)) invalid(`transport must be one of ${travelModes.join(', ')}.`)
   // Creating a trip fills in whatever is left out; editing one changes only what is sent.
   const has = (key: string) => !partial || key in details
   return {
@@ -76,6 +79,7 @@ function readDetails(value: unknown, partial: boolean): Partial<NonNullable<Trip
     ...(has('stay') && { stay: nullable(details.stay ?? null, 'stay') }),
     ...(has('flights') && { flights: nullable(details.flights ?? null, 'flights') }),
     ...(has('pace') && { pace: strings(details.pace ?? [], 'pace') }),
+    ...('transport' in details && { transport: details.transport as TravelMode }),
   }
 }
 

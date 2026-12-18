@@ -16,7 +16,8 @@ import { planMessages } from './messages.js'
 import { instruction, renderInput } from './prompt.js'
 import { outputSchema } from './schema.js'
 import { localDate, tripDates, validInstant } from './time.js'
-import { estimateTravel } from './travel.js'
+import { estimateTravel, tripTravel } from './travel.js'
+import { inferContext } from './day-scope.js'
 import { withStudyFixture, type StudyFixtures } from './study-fixtures.js'
 import { createPlanValidator, type Planned } from './validate.js'
 
@@ -152,6 +153,12 @@ export function createPlannerHandlers(deps: PlannerDeps): {
     }
     const planned = { ...view, memory }
 
+    // A request that names one day ("plan Day 1", "排第二天") changes only that day, also when it came from Discord or typed words.
+    if (!command.request.context) {
+      const words = memory.sources.find(source => source.id === job.meta.requestSourceId)?.text
+      const inferred = inferContext([command.request.instruction, words], tripDates(view.trip.firstDate, view.trip.lastDate))
+      if (inferred) command = { ...command, request: { ...command.request, context: inferred } as PlanCommand['request'] }
+    }
     const context = command.request.context
     const dates = context ? [context.date] : tripDates(view.trip.firstDate, view.trip.lastDate)
     const services = typeof deps.services === 'function' ? deps.services({ tripId: job.tripId, jobId: job.id, kind: job.kind }) : deps.services
@@ -195,7 +202,7 @@ export function createPlannerHandlers(deps: PlannerDeps): {
     }
 
     const travelWarnings = await estimateTravel(planned, start, result.preview, services.routes, signal,
-      membersLanguage(command.request, planned.memory.sources, planned.trip.timezone))
+      membersLanguage(command.request, planned.memory.sources, planned.trip.timezone), result.travel ?? tripTravel(planned), result.travel !== undefined)
     const warnings = [...result.warnings, ...travelWarnings]
     return ctx.commit((): Outcome => {
       // The trip may have moved on while the model was thinking. Check again with the write.
@@ -205,6 +212,7 @@ export function createPlannerHandlers(deps: PlannerDeps): {
       if (replaced) requireBase(current, replaced.base)
       const accepted = current.accepted?.itinerary ?? withoutStops(result.preview)
       const { differences, sourceIds } = manualDifferences(current, accepted, result.preview)
+      if (result.travel) differences.unshift(travelDifference(tripTravel(current), result.travel))
       // The model answered with a note and nothing differs from the accepted itinerary: there is nothing to apply or keep, so no proposal is
       // stored. The member gets the note as the answer. (A first plan has no accepted itinerary and always differs from it.)
       if (current.accepted && differences.length === 0 && sameItinerary(result.preview, accepted)) {
@@ -222,6 +230,7 @@ export function createPlannerHandlers(deps: PlannerDeps): {
       }
       const proposal: Proposal = {
         id: randomUUID(), status: 'pending', base: command.base, preview: result.preview, differences, warnings,
+        ...(result.travel && { travel: result.travel }),
         sourceIds: [...new Set([...result.sourceIds, ...sourceIds, ...(answer?.rootSourceId ? [answer.rootSourceId] : []),
           ...(job.meta.requestSourceId ? [job.meta.requestSourceId] : [])])],
       }
@@ -237,6 +246,11 @@ export function createPlannerHandlers(deps: PlannerDeps): {
     })
   }
 }
+
+const travelNames = { transit: 'public transport', drive: 'car', walk: 'walking', bike: 'bike' } as const
+// The proposal line for a new travel mode. Like every difference it is English; the apps show it as it is.
+export const travelDifference = (from: keyof typeof travelNames, to: keyof typeof travelNames) =>
+  `Travel between stops by ${travelNames[to]} (was ${travelNames[from]}); travel times follow it`
 
 const sameItinerary = (a: Itinerary, b: Itinerary) =>
   a.days.length === b.days.length && a.days.every((day, index) => canonical(day) === canonical(b.days[index]))

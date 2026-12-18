@@ -68,6 +68,10 @@ export type Candidate = {
   alternatives?: PlaceBranch[]
   // Every switch of this candidate's place, oldest first (the last 10 are kept).
   corrections?: PlaceCorrection[]
+  // Present when Waymark suggested the place (the `suggest` command) rather than a member sharing it. The apps list these apart from the
+  // group's own places until someone votes for one. `reason` is why it fits this trip, in the members' language; `links` are the web pages
+  // the suggestion came from (at most 3). `by` is the member who asked.
+  suggested?: { by: Id; at: string; reason: string; links: { url: string; title: string }[] }
 }
 export type Preference = {
   id: Id; memberId: Id; text: string; confirmed: boolean; sourceIds: Id[]
@@ -89,6 +93,9 @@ export type MemoryEdit =
   | { kind: 'vote_option'; summaryId: Id; pollId: Id; optionId: Id | null }
 
 export type Mode = 'walk' | 'rail' | 'bus' | 'taxi' | 'bike' | 'drive'
+// How the group gets between stops. Plans time every leg for it, and the Transport screen starts from it. Absent means `transit`.
+// A scooter or a car is `drive`.
+export type TravelMode = 'transit' | 'drive' | 'walk' | 'bike'
 export type RouteOption = {
   id: Id; minutes: number | null; fare: { amount: number; currency: string } | null
   transfers: number | null; steps: { mode: Mode; label: string; minutes: number | null }[]
@@ -162,16 +169,23 @@ export type Warning = { code: string; message: string; stopId?: Id; date?: strin
 export type Proposal = {
   id: Id; base: Base; status: 'pending' | 'accepted' | 'rejected' | 'stale'
   preview: Itinerary; differences: string[]; warnings: Warning[]; sourceIds: Id[]
+  // The travel mode the trip switches to when this proposal is applied. Absent: the trip keeps its own.
+  travel?: TravelMode
 }
 export type PlanningOption = { id: Id; label: string; sourceIds: Id[] }
 export type Outcome =
-  | { kind: 'proposal'; proposalId: Id }
+  // `applied`: the change was made straight away as the new accepted version (a member's own manual change: the group trusts its members,
+  // so nobody has to apply it). Without it the proposal is waiting for someone to apply or keep the original.
+  | { kind: 'proposal'; proposalId: Id; applied?: true }
   // The AI looked at the request and nothing has to change (the preview equals the accepted itinerary). No proposal is stored, so there is
   // nothing to apply or keep; `notes` are the model's own words on why, in the members' language (never empty).
-  | { kind: 'answer'; notes: string[] }
+  // `title` names an answer that is not about the plan (e.g. a new travel mode); without it the app shows "Nothing to change".
+  | { kind: 'answer'; notes: string[]; title?: string }
   | { kind: 'clarify'; question: string; options?: PlanningOption[] }
   | { kind: 'memory'; revision: number }
   | { kind: 'summary'; summaryId: Id; sourceIds: Id[] }
+  // Places Waymark found on the web and added to the shortlist as suggestions. `note` says what was looked for, or why nothing was added.
+  | { kind: 'suggestions'; candidateIds: Id[]; note: string }
 // One thing wrong with a manual change, tied to the stop and day it is about. `stopId` is the stop at fault (the later one of two that
 // clash, in which case `otherStopId` is the earlier). `code` is one of: OVERLAP, ENDS_BEFORE_START, OUTSIDE_DAY, DEPARTURE_OUTSIDE_DAY,
 // PAST_MEETUP, TRAVEL_TIME, BAD_SPLIT, BAD_LEG, UNKNOWN_STOP, UNKNOWN_DAY, OUTSIDE_TRIP, UNRESOLVED_PLACE, PROTECTED_STOP, NOT_A_MEMBER,
@@ -190,7 +204,7 @@ export type ApplyPolicy = 'anyone' | 'organizer'
 export type TripInfo = {
   id: Id; name: string; channelId: Id; timezone: string; firstDate: string; lastDate: string
   creatorId?: Id; channelName?: string
-  details?: { cities: string[]; stay: string | null; flights: string | null; pace: string[] }
+  details?: { cities: string[]; stay: string | null; flights: string | null; pace: string[]; transport?: TravelMode }
   // Filled in by GET /api/v1/trips (the list), so a trip picker needs no second request per trip.
   memberCount?: number
   // Wave 3. The organizer starts as the creator and moves with `transfer_organizer`. Always present in what the server sends.
@@ -245,6 +259,14 @@ export type AsyncCommand =
   | { kind: 'plan'; base: Base; request: PlanRequest; replacesProposalId?: Id }
   | { kind: 'answer'; jobId: Id; text: string; optionId?: never }
   | { kind: 'answer'; jobId: Id; optionId: Id; text?: never }
+  // Ask Waymark to find places on the web that fit the trip and add them to the shortlist, marked as suggestions. `text` says what to look
+  // for ("a lunch near Jiufen", "推薦宜蘭景點"); `date` is the day the places are for, when there is one.
+  // `fromDiscord` is set only by the bot (the HTTP API refuses it): a failure is then reported in the channel, otherwise only in the app.
+  | { kind: 'suggest'; text?: string; date?: string; fromDiscord?: true }
+  // How the group gets between stops, for the whole trip at once: the trip's `details.transport` changes, and every leg of the accepted
+  // itinerary and of the pending proposals is shown in that mode and timed again. A route a member chose for another mode is dropped.
+  // Stops do not move, so the version and its confirmations stay. The answer (an `answer` Outcome) says how many legs were timed.
+  | { kind: 'set_travel'; travel: TravelMode }
 export type Command = SyncCommand | AsyncCommand | ExitCommand
 
 // Session and event identity enter through B. Ports below run inside the shared server.
@@ -304,7 +326,7 @@ export interface ReviewPort {
 }
 export interface ModelPort {
   generate(input: {
-    task: 'extract' | 'ground' | 'summarize' | 'draft' | 'revise' | 'interpret' | 'travel'; instruction: string; text: string; images?: string[]
+    task: 'extract' | 'ground' | 'summarize' | 'draft' | 'revise' | 'interpret' | 'travel' | 'suggest'; instruction: string; text: string; images?: string[]
     jsonSchema: Record<string, unknown>
     // Lets the model search the web. The answer is then `{ answer, citations }` (the parsed JSON and the pages it used) instead of the bare JSON.
     web?: boolean
@@ -356,7 +378,9 @@ export type ChatEntry = { id: Id; at: string } & (
   // The AI's result: a pending change. Read it with GET /trips/{t}/proposals/{proposalId} (its status says whether it was applied or kept).
   | { kind: 'proposal'; jobId: Id; proposalId: Id }
   // The AI's result when nothing has to change: only its note, no proposal (the `answer` Outcome of the job). Shown as "Nothing to change".
-  | { kind: 'answer'; jobId: Id; notes: string[] }
+  | { kind: 'answer'; jobId: Id; notes: string[]; title?: string }
+  // The result of a `suggest` job: the places it added (shortlist candidates with `suggested`) and its note.
+  | { kind: 'suggestions'; jobId: Id; candidateIds: Id[]; note: string }
   // The job's progress line. `working` is written when the request is accepted, with the steps the app shows; a job that ended without a result
   // writes `failed` or `cancelled` (with the error). A `working` entry with no later entry of the same jobId is still running.
   | { kind: 'status'; jobId: Id; state: 'working'; steps: string[] }

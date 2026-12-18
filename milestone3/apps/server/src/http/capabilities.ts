@@ -17,6 +17,8 @@ export type Capabilities = {
   imports: boolean
   /** Summaries of the collected messages. */
   summaries: boolean
+  /** The `suggest` command: places found on the web that fit the trip, added to the shortlist as suggestions. */
+  suggestions: boolean
   /** Audio in shared messages is transcribed. */
   transcription: boolean
   /** The Discord bot is connected. */
@@ -42,6 +44,7 @@ export function readCapabilities({ config, queue, memory, routes, extra = {} }: 
     placeSearch: Boolean(memory?.canSearch),
     imports: queue.has('ingest') && queue.has('retry_import'),
     summaries: queue.has('summarize'),
+    suggestions: queue.has('suggest'),
     transcription: extra.transcription ?? false,
     discordBot: extra.discordBot ?? Boolean(config.discord.botToken),
     discordLogin: Boolean(config.discord.clientId && config.discord.clientSecret),

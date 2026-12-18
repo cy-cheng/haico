@@ -1,4 +1,4 @@
-import type { AcceptedPlan, Day, Id, Itinerary, Proposal, Stop, TripView, Warning } from '@waymark/contracts'
+import type { Day, Id, Itinerary, Proposal, Stop, TripView, Warning } from '@waymark/contracts'
 
 // Left bars of the #20 and #21 artboards: orange pending, green applied, grey closed, blurple version.
 export const colors = { pending: 0xefa12a, applied: 0x248046, closed: 0x4e5058, version: 0x5865f2 } as const
@@ -19,7 +19,9 @@ export type ReviewEmbed = {
 }
 export type ActionRow = { type: 1; components: ReviewButton[] }
 export type ReviewMessage = {
-  content: '' // Clears the text of a card posted before cards used embeds.
+  // Empty on a card, which clears the text of a card posted before cards used embeds. A card that is over and done with is shrunk to a line of text
+  // here, with no embed and no buttons (see `closedLine`); its `embeds` is then empty, whatever the tuple type says.
+  content: string
   embeds: [ReviewEmbed]
   components: ActionRow[]
   allowed_mentions: { parse: [] }
@@ -31,8 +33,10 @@ export const reviewId = /^[A-Za-z0-9_-]{1,40}$/
 type VersionAction = 'version' | 'confirm' | 'unconfirm' | 'finish' | 'save' | 'cancel' | 'download'
 const versionActions = new Set<string>(['version', 'confirm', 'unconfirm', 'finish', 'save', 'cancel', 'download'])
 
-// `version` is Confirm version on #20. `finish` opens the Save & finish dialog on #21, whose
-// buttons are `cancel` and `save`. `download` is #21's Download .ics, answered privately with a fresh link. Every version action names the accepted version it acts on.
+// `finish` opens the Save & finish dialog on the applied card (#20 or #21), whose buttons are `cancel` and `save`. `download` is Download .ics,
+// answered privately with a fresh link. `version`, `confirm` and `unconfirm` are the buttons of cards posted before the group counted as one:
+// they are still read so a press on such a card gets an answer, but no card draws them any more. Every version action names the accepted
+// version it acts on.
 export type ReviewComponent =
   | { tripId: Id; action: 'apply' | 'reject'; proposalId: Id }
   | { tripId: Id; action: VersionAction; planVersion: number }
@@ -135,6 +139,12 @@ function message(embed: ReviewEmbed, buttons: ReviewButton[], ephemeral = false)
     allowed_mentions: { parse: [] },
     ...(ephemeral ? { flags: 64 as const } : {}),
   }
+}
+
+// A card that reached its last state, shrunk to one short line: no embed, no buttons. It is an edit of the bot's own message, so the channel
+// keeps one live card per review and the rest take one line each. Mentions are never parsed, so a `<@bot>` chip shows without a ping.
+function closedLine(text: string): ReviewMessage {
+  return { content: clip(text, 300), embeds: [] as unknown as [ReviewEmbed], components: [], allowed_mentions: { parse: [] } }
 }
 
 function sourceLines(view: TripView, proposal: Proposal): string[] {
@@ -385,8 +395,8 @@ export function isClosedReview(card: 'proposal' | 'version', proposal: Proposal,
 }
 
 // What #20 needs to know to close itself when it went out of date. `botId` turns "Waymark" into a mention chip in the text. `newer` is the
-// proposal that replaced this one (with the link to its Discord card when it has one).
-export type ClosingContext = { botId?: string; newer?: { proposalId: Id; jumpUrl?: string | null } | null }
+// proposal that replaced this one (with the link to its Discord card when it has one). `appliedBy` is the name of the member who applied it.
+export type ClosingContext = { botId?: string; newer?: { proposalId: Id; jumpUrl?: string | null } | null; appliedBy?: string }
 
 // #20. `base` is the accepted itinerary at `proposal.base.planVersion`, or null to list stored differences.
 export function buildChangeProposalCard(view: TripView, proposal: Proposal, appOrigin: string,
@@ -396,8 +406,7 @@ export function buildChangeProposalCard(view: TripView, proposal: Proposal, appO
   const current = view.accepted?.version ?? 0
   const details = {
     fields: [{ name: 'Source', value: sourceLines(view, proposal).join('\n') }],
-    footer: { text: `Based on v${proposal.base.planVersion} · memory revision ${proposal.base.memoryRevision}`
-      + (view.trip.applyPolicy === 'organizer' && proposal.status === 'pending' ? ' · Only the organizer can apply' : '') },
+    footer: { text: `Based on v${proposal.base.planVersion} · memory revision ${proposal.base.memoryRevision}` },
   }
   const text = describe(view, proposal, base)
   const title = `Change proposal${text.days ? ` · ${text.days}` : ''}`
@@ -416,55 +425,32 @@ export function buildChangeProposalCard(view: TripView, proposal: Proposal, appO
       ])
     case 'accepted': {
       const isCurrent = current === created
-      return message({ title: `✓ Applied · Itinerary v${created}`, color: isCurrent ? colors.applied : colors.closed, ...details,
+      if (!isCurrent) return closedLine(`✓ Applied as version ${created}, then replaced by version ${current}.`)
+      // Saved is final: one card, whichever message the version was applied on.
+      if (view.collection === 'paused') return savedCard(appOrigin, view, created)
+      return message({ title: `✓ Applied · Itinerary v${created}`, color: colors.applied, ...details,
         description: fitted((rowLimit, each) => {
           const shown = describe(view, proposal, base, rowLimit)
-          return lines(isCurrent ? [restore, ...shown.applied, '', ...noteLines(proposal.warnings, 3, each)]
-            : [`**Replaced by version ${current}.**`, '', restore, ...shown.applied])
+          const notes = noteLines(proposal.warnings, 3, each)
+          return lines([closing.appliedBy ? `**Applied by ${plain(closing.appliedBy, 40)}**` : null, restore, ...shown.applied,
+            ...(notes.length ? ['', ...notes] : [])])
         }) }, [
-        ...(isCurrent ? [commandButton(tripId, 'version', created, 'Confirm version', 1)] : []),
+        commandButton(tripId, 'finish', created, 'Save & finish', 2),
         appButton(appOrigin, 'Open in app', tripId),
       ])
     }
     case 'rejected': {
       const kept = current === proposal.base.planVersion
-      return message({
-        title: kept && current ? `✕ Kept original · still v${current}` : '✕ Kept original', color: colors.closed, ...details,
-        ...(kept ? {} : { description: `Itinerary v${current} is now current.` }),
-      }, [proposalLink('View proposal again')])
+      return closedLine(kept && current ? `✕ Kept original · still version ${current}.` : `✕ Kept original · version ${current} is now current.`)
     }
     case 'stale': {
       const bot = closing.botId && /^\d{1,25}$/.test(closing.botId) ? `<@${closing.botId}>` : 'Waymark'
       const newer = closing.newer
-      const reason = newer
-        ? '**Replaced by a newer proposal.** Apply or keep the newer one instead.'
-        : `**Out of date:** the trip changed after this proposal (for example a place was removed). Mention ${bot} to ask again.`
-      const jump = newer?.jumpUrl ? [{ type: 2 as const, style: 5 as const, label: 'Jump to the newer proposal', url: newer.jumpUrl }] : []
-      const open = newer ? appButton(appOrigin, 'Open newer proposal', tripId, { proposalId: newer.proposalId }) : proposalLink('Open in app')
-      return message({ title, color: colors.closed, ...details, description: fitted((rowLimit, _each) => lines([
-        reason, '', 'It proposed:', ...describe(view, proposal, base, Math.min(rowLimit, 4)).proposed,
-      ])) }, [...jump, open])
+      return closedLine(newer
+        ? `**Replaced by a newer proposal.**${newer.jumpUrl ? ` <${newer.jumpUrl}>` : ' Apply or keep the newer one instead.'}`
+        : `**Out of date:** the trip changed after this proposal. Mention ${bot} to ask again.`)
     }
   }
-}
-
-function confirmations(view: TripView, plan: AcceptedPlan) {
-  const confirmed = new Set(plan.confirmedBy)
-  const shown = view.members.slice(0, 25).map(member => `${confirmed.has(member.id) ? '✓' : '○'} ${plain(member.name, 40)}`)
-  if (view.members.length > shown.length) shown.push(`+${view.members.length - shown.length} more`)
-  const members = view.members.filter(member => confirmed.has(member.id))
-  return { list: shown.join(' '), count: `\`${members.length} / ${view.members.length}\``, names: members.map(member => plain(member.name, 40)) }
-}
-
-// "1 of 4 confirmed — waiting for Alex, Ben, Yuki", or that everyone has confirmed.
-function progress(view: TripView, plan: AcceptedPlan): string {
-  const confirmed = new Set(plan.confirmedBy)
-  const missing = view.members.filter(member => !confirmed.has(member.id))
-  const done = view.members.length - missing.length
-  if (!missing.length) return `everyone has confirmed ✓ (${done} of ${view.members.length})`
-  const names = missing.slice(0, 6).map(member => plain(member.name, 40))
-  if (missing.length > names.length) names.push(`${missing.length - names.length} more`)
-  return `${done} of ${view.members.length} confirmed — waiting for ${names.join(', ')}`
 }
 
 function acceptedVersion(proposal: Proposal): number {
@@ -472,37 +458,42 @@ function acceptedVersion(proposal: Proposal): number {
   return proposal.base.planVersion + 1
 }
 
-// #21, posted below #20 by Confirm version. It follows the accepted version the proposal created. `appliedBy` is the name of the member
-// who applied it in the app, for the card the bot posts then: it opens with who applied it, how many have confirmed and who is missing.
+// The card of a saved trip: collection is paused, so only the app link and the calendar file are left.
+function savedCard(appOrigin: string, view: TripView, version: number): ReviewMessage {
+  return message({ title: 'Saved · collection paused', color: colors.closed, description: `Itinerary v${version}` },
+    [appButton(appOrigin, 'Open in app', view.trip.id), commandButton(view.trip.id, 'download', version, 'Download .ics', 2)])
+}
+
+// A change a member made by hand (the app's edit mode, a route choice, a restore) is a proposal whose source reads "Manual edit…".
+function isManualChange(view: TripView, proposal: Proposal): boolean {
+  return proposal.sourceIds.some(id => {
+    const source = view.memory.sources.find(item => item.id === id)
+    return source?.origin === 'app' && source.text.startsWith('Manual edit')
+  })
+}
+
+// #21, the version card: a version someone applied or changed in the app, posted by the bot when no #20 shows it. `appliedBy` is the name of
+// that member. Whoever made the change, it counts for the whole group: there is nothing to confirm, only Save & finish and the app link.
 export function buildVersionCard(view: TripView, proposal: Proposal, appOrigin: string,
   base: Itinerary | null = knownBase(view, proposal), appliedBy?: string): ReviewMessage {
   const tripId = view.trip.id
   const version = acceptedVersion(proposal)
   const summary = describe(view, proposal, base).summary
-  const open = appButton(appOrigin, 'Open in app', tripId)
   const accepted = view.accepted
   if (accepted?.version !== version) {
-    return message({ title: `Itinerary v${version}`, color: colors.closed, description: lines([
-      `**Replaced by version ${accepted?.version ?? 0}.** Open the app to review it.`, '', summary,
-    ]) }, [open])
+    return closedLine(`Itinerary v${version} was replaced by version ${accepted?.version ?? 0}.`)
   }
-  const { list, count } = confirmations(view, accepted)
-  const confirm = [
-    commandButton(tripId, 'confirm', version, 'Confirm', 3),
-    commandButton(tripId, 'unconfirm', version, 'Unconfirm', 2),
-  ]
-  if (view.collection === 'paused') {
-    // Saved is final: the confirmations stay as a record and only the app link and the calendar file are left.
-    return message({ title: 'Saved · collection paused', color: colors.closed, description: lines([
-      `Itinerary v${version} · ${count} confirmed`, '', list,
-    ]) }, [open, commandButton(tripId, 'download', version, 'Download .ics', 2)])
-  }
-  // What the group should know before confirming: the planner's notes, the ones about votes and left-out places first.
+  if (view.collection === 'paused') return savedCard(appOrigin, view, version)
+  // What the group should know about the new version: the planner's notes, the ones about votes and left-out places first.
   const notes = lines(noteLines(proposal.warnings, 2, 140))
-  const description = appliedBy === undefined ? lines([summary, '', list, count, ...(notes ? ['', notes] : [])])
-    : lines([`**${plain(appliedBy, 40)} applied version ${version}** · ${progress(view, accepted)}`, summary, '', list, ...(notes ? ['', notes] : [])])
-  return message({ title: `Itinerary v${version}`, color: colors.version, description },
-    [...confirm, commandButton(tripId, 'finish', version, 'Save & finish', 2), open])
+  const restored = restoredVersion(proposal)
+  const name = appliedBy === undefined ? null : plain(appliedBy, 40)
+  const who = name === null ? `**Version ${version}**`
+    : restored !== null ? `**${name} restored version ${restored} · now version ${version}**`
+      : isManualChange(view, proposal) ? `**${name} changed the plan · version ${version}**`
+        : `**${name} applied version ${version}**`
+  return message({ title: `Itinerary v${version}`, color: colors.version, description: lines([who, summary, ...(notes ? ['', notes] : [])]) },
+    [commandButton(tripId, 'finish', version, 'Save & finish', 2), appButton(appOrigin, 'Open in app', tripId)])
 }
 
 // The ephemeral Save & finish dialog lists what stays saved before the member pauses collection.
@@ -513,12 +504,10 @@ export function buildFinishDialog(view: TripView, proposal: Proposal): ReviewMes
   const days = accepted.itinerary.days
   const stops = days.reduce((sum, day) => sum + day.stops.length
     + (day.split?.branches.reduce((count, branch) => count + branch.stops.length, 0) ?? 0), 0)
-  const { count, names } = confirmations(view, accepted)
   const places = view.memory.candidates.filter(candidate => candidate.state !== 'excluded').length
   return message({ title: 'Save & finish?', description: lines([
     `Version v${version} is kept. New messages are no longer collected.`, '',
     `• Itinerary v${version} · ${plural(days.length, 'day')} · ${plural(stops, 'stop')}`,
-    `• Confirmed ${count}${names.length ? ` · ${names.slice(0, 10).join(', ')}${names.length > 10 ? ' and others' : ''}` : ''}`,
     `• Trip memory · ${plural(places, 'place')} · ${plural(view.memory.sources.length, 'source')}`,
   ]) }, [
     commandButton(view.trip.id, 'cancel', version, 'Cancel', 2),
@@ -528,8 +517,7 @@ export function buildFinishDialog(view: TripView, proposal: Proposal): ReviewMes
 
 // Replaces the dialog after Save & finish; #21 itself is redrawn as Saved.
 export function buildSavedNote(view: TripView, version: number): ReviewMessage {
-  const count = view.accepted?.version === version ? ` · ${confirmations(view, view.accepted).count} confirmed` : ''
-  return message({ title: 'Saved · collection paused', color: colors.closed, description: `Itinerary v${version}${count}` }, [])
+  return message({ title: 'Saved · collection paused', color: colors.closed, description: `Itinerary v${version}` }, [])
 }
 
 // Private reply when Save & finish is pressed on a card that is already saved elsewhere.
@@ -553,4 +541,10 @@ export function buildExpiredDialogNote(): ReviewMessage {
 
 export function buildCancelledNote(): ReviewMessage {
   return message({ title: 'Cancelled · nothing changed' }, [])
+}
+
+// Private answer to an old Confirm, Unconfirm or Confirm version button, from a card posted before the group counted as one.
+export function buildNoConfirmNote(): ReviewMessage {
+  return message({ title: 'Confirming is no longer needed',
+    description: "Any member's change counts for the group. Use Save & finish when the trip is settled." }, [], true)
 }

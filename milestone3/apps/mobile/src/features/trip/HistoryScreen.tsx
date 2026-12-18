@@ -51,7 +51,7 @@ function Status({ state, retry, what, empty }: { state: Loaded<unknown>; retry()
 }
 
 /**
- * Version history: every accepted version, newest first: who applied it, when, what it changed and who has confirmed it. Tapping one
+ * Version history: every accepted version, newest first: who made it, when and what it changed. Tapping one
  * shows it read-only. Loading, an empty list and a failed load (offline too) each say so, with a retry.
  */
 export function HistoryScreen({ view, load, onOpen }: { view: TripView; load(): Promise<VersionSummary[]>; onOpen(version: number): void }) {
@@ -59,7 +59,7 @@ export function HistoryScreen({ view, load, onOpen }: { view: TripView; load(): 
   const list = state.status === 'ready' ? state.data : []
   const isWide = useWide()
   return <ProposalShell>
-    <Meta>Every plan the group has applied, newest first. Restoring one makes a new proposal; the history itself is never rewritten.</Meta>
+    <Meta>Every change the group made, newest first. Open one to look at it or bring it back; bringing one back makes it the newest version, and nothing here is ever erased.</Meta>
     <Status state={state} retry={retry} what="the history" empty={state.status === 'ready' && list.length === 0 ? 'No version has been applied yet. The first one appears when a plan is applied.' : undefined} />
     <View style={{ gap: 10, ...(isWide ? { maxWidth: 720 } : null) }}>
       {list.map((entry) => <VersionRow key={entry.version} entry={entry} view={view} onOpen={() => onOpen(entry.version)} />)}
@@ -68,10 +68,9 @@ export function HistoryScreen({ view, load, onOpen }: { view: TripView; load(): 
 }
 
 function VersionRow({ entry, view, onOpen }: { entry: VersionSummary; view: TripView; onOpen(): void }) {
-  const names = memberNames(view, entry.confirmedBy).replaceAll(' · ', ', ')
   const shown = entry.differences.slice(0, 3)
   const meta = acceptedText(entry, view)
-  const label = [`Version ${entry.version}${entry.current ? ', current' : ''}`, meta, shown.join('. '), names ? `Confirmed by ${names}` : 'Nobody has confirmed it'].filter(Boolean).join('. ')
+  const label = [`Version ${entry.version}${entry.current ? ', current' : ''}`, meta, shown.join('. ')].filter(Boolean).join('. ')
   return <Pressable accessibilityRole="button" accessibilityLabel={`${label}. Open this version`} onPress={onOpen}
     style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
       padding: 12, borderRadius: 14, borderWidth: entry.current ? stroke : 1, borderColor: entry.current ? p.ink : p.line2, backgroundColor: pressed ? p.hl : hovered ? p.card2 : p.card, gap: 6,
@@ -90,13 +89,12 @@ function VersionRow({ entry, view, onOpen }: { entry: VersionSummary; view: Trip
         {shown.map((difference, index) => <Copy key={index} size={13.5}>{`• ${difference}`}</Copy>)}
         {entry.differences.length > shown.length && <Meta>{`+${entry.differences.length - shown.length} more`}</Meta>}
       </View>}
-    <Meta color={names ? p.confirm : p.muted} weight={names ? 700 : 400}>{names ? `Confirmed by ${names}` : 'Nobody has confirmed it'}</Meta>
   </Pressable>
 }
 
 /**
- * One earlier version, read-only (the same list as the Trip tab), with "Restore this version": it opens a proposal for the group to
- * apply. The current version has nothing to restore.
+ * One earlier version, read-only (the same list as the Trip tab), with "Restore this version": it becomes the newest version at once,
+ * for the whole group. The current version has nothing to restore.
  */
 export function VersionScreen({ view, version, load, busy, readOnlyReason, onRestore, onPlace }: {
   view: TripView; version: number
@@ -125,10 +123,10 @@ export function VersionScreen({ view, version, load, busy, readOnlyReason, onRes
       {current
         ? <Copy muted>This is the version the trip has now, so there is nothing to restore.</Copy>
         : <>
-          <Copy muted>Restoring makes a new proposal with this itinerary. Nothing changes until someone applies it, and the versions in between stay in the history.</Copy>
+          <Copy muted>Restoring makes this itinerary the trip’s plan again, as the newest version. The versions in between stay in the history.</Copy>
           {!!readOnlyReason && <Notice tone="info" icon="blocked"><Text style={[font('body', 500), { fontSize: 12.5, color: p.ink }]}>{readOnlyReason}</Text></Notice>}
           <Button kind="primary" icon="refresh" label="Restore this version" accessibilityLabel={`Restore version ${version}`} disabled={busy || !loaded}
-            accessibilityHint={busy ? readOnlyReason : 'Makes a proposal you review before it applies'} onPress={() => onRestore(version)} style={{ alignSelf: 'flex-start' }} />
+            accessibilityHint={busy ? readOnlyReason : 'Makes it the plan again, for the whole group'} onPress={() => onRestore(version)} style={{ alignSelf: 'flex-start' }} />
         </>}
     </Panel>
     <Status state={state} retry={retry} what={`version ${version}`} />

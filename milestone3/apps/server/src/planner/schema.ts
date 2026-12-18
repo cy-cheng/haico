@@ -1,4 +1,4 @@
-import type { ManualChange, PlanningOption, Warning } from '@waymark/contracts'
+import type { ManualChange, PlanningOption, TravelMode, Warning } from '@waymark/contracts'
 import { validInstant } from './time.js'
 
 // What the planning model answers. It is flatter than DraftResult because strict structured output wants every
@@ -16,9 +16,11 @@ const stops = { type: 'array', items: stop }
 
 export const outputSchema: Record<string, unknown> = {
   type: 'object', additionalProperties: false,
-  required: ['kind', 'changes', 'days', 'question', 'options', 'reason', 'sourceIds', 'warnings'],
+  required: ['kind', 'changes', 'days', 'question', 'options', 'reason', 'sourceIds', 'warnings', 'travel'],
   properties: {
     kind: { type: 'string', enum: ['patch', 'drafted', 'clarify', 'infeasible'] },
+    // How the group gets between stops, set only when the request or a member changes it. null keeps trip.transport.
+    travel: { type: ['string', 'null'], enum: ['transit', 'drive', 'walk', 'bike', null] },
     changes: {
       type: 'array',
       items: {
@@ -81,8 +83,8 @@ export type DraftSplit = { afterIndex: number; meetingIndex: number; branches: {
 export type DraftDay = { date: string; departAt: string; stops: DraftStop[]; split: DraftSplit | null }
 
 export type ModelOutput =
-  | { kind: 'patch'; changes: ManualChange[]; sourceIds: string[]; warnings: Warning[] }
-  | { kind: 'drafted'; days: DraftDay[]; sourceIds: string[]; warnings: Warning[] }
+  | { kind: 'patch'; changes: ManualChange[]; sourceIds: string[]; warnings: Warning[]; travel: TravelMode | null }
+  | { kind: 'drafted'; days: DraftDay[]; sourceIds: string[]; warnings: Warning[]; travel: TravelMode | null }
   | { kind: 'clarify'; question: string; options: PlanningOption[] }
   | { kind: 'infeasible'; reason: string }
 
@@ -112,6 +114,10 @@ export function readOutput(raw: unknown): Reader<ModelOutput> {
     return []
   }
   const sourceIds = list(root.sourceIds, 'sourceIds')
+  // Absent in older answers (and canned ones): the trip keeps its travel mode.
+  let travel: TravelMode | null = null
+  if (root.travel === 'transit' || root.travel === 'drive' || root.travel === 'walk' || root.travel === 'bike') travel = root.travel
+  else if (root.travel !== null && root.travel !== undefined) errors.push('travel must be transit, drive, walk, bike or null.')
   const warnings: Warning[] = []
   for (const [index, item] of (Array.isArray(root.warnings) ? root.warnings : []).entries()) {
     const warning = object(item)
@@ -124,7 +130,7 @@ export function readOutput(raw: unknown): Reader<ModelOutput> {
     case 'patch': {
       const changes: ManualChange[] = []
       // No change is a valid answer when the members want the time left free or the plan already matches, but the model must say why.
-      if (!Array.isArray(root.changes) || (root.changes.length === 0 && warnings.length === 0)) {
+      if (!Array.isArray(root.changes) || (root.changes.length === 0 && warnings.length === 0 && travel === null)) {
         errors.push('A patch needs at least one change. If nothing has to change (the members want the time left free, or the plan already is what they asked for), send no changes and one warning that says what stays as it is and why.')
       }
       for (const [index, item] of (Array.isArray(root.changes) ? root.changes : []).entries()) {
@@ -162,7 +168,7 @@ export function readOutput(raw: unknown): Reader<ModelOutput> {
           default: errors.push(`${at}.kind must be add_stop, remove_stop, retime, retime_day or reorder.`)
         }
       }
-      return errors.length ? { ok: false, errors } : { ok: true, value: { kind: 'patch', changes, sourceIds, warnings } }
+      return errors.length ? { ok: false, errors } : { ok: true, value: { kind: 'patch', changes, sourceIds, warnings, travel } }
     }
     case 'drafted': {
       const days: DraftDay[] = []
@@ -199,7 +205,7 @@ export function readOutput(raw: unknown): Reader<ModelOutput> {
         } else if (day?.split !== null && day?.split !== undefined) errors.push(`${at}.split must be an object or null.`)
         if (date && departAt) days.push({ date, departAt, stops: dayStops, split })
       }
-      return errors.length ? { ok: false, errors } : { ok: true, value: { kind: 'drafted', days, sourceIds, warnings } }
+      return errors.length ? { ok: false, errors } : { ok: true, value: { kind: 'drafted', days, sourceIds, warnings, travel } }
     }
     case 'clarify': {
       const question = str(root.question, 'question')

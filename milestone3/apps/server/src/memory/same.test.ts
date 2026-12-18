@@ -3,7 +3,7 @@ import test from 'node:test'
 import type { Candidate, Place, TripView } from '@waymark/contracts'
 import { migrate, saveTrip, testDatabase } from '../db/index.js'
 import { applyMemoryEdit } from './edit.js'
-import { memoryMigration } from './schema.js'
+import { memoryAliasMigration, memoryMigration } from './schema.js'
 import { rememberPlaces } from './scope.js'
 import { findByPlace, mergeCandidates, samePlace } from './same.js'
 
@@ -35,6 +35,28 @@ test('the same Google ID, or the same name a few steps away, is one place; branc
   assert.equal(findByPlace(list, towerAgain)?.id, 'b')
   assert.equal(findByPlace(list, branchB), undefined)
   assert.equal(findByPlace(list, tower, list[1]), undefined, 'the candidate asking is not its own duplicate')
+})
+
+test('one site under two names counts as one place when it shares an address, or one name holds the other, within 150 m', () => {
+  const sight = (id: string, name: string, lat: number, lng: number, extra: Partial<Place> = {}): Place => ({ id, name, coordinates: { lat, lng }, ...extra })
+  // 56 m apart: the tower and its observatory.
+  const observatory = sight('g-obs', 'Taipei 101 Observatory', 25.03396 + 0.0005, 121.56447, { primaryType: 'tourist_attraction' })
+  assert.ok(samePlace({ ...tower, primaryType: 'tourist_attraction' }, observatory), 'one name holds the other')
+  // 120 m apart under one address: a temple and its recreation area.
+  const temple = sight('g-temple', 'Penghu Guanyin Temple', 23.5600, 119.6000, { address: 'No. 1, Guanyinting Rd, Penghu', primaryType: 'hindu_temple' })
+  const area = sight('g-area', 'Guanyinting Recreation Area', 23.5600 + 0.00108, 119.6000, { address: 'No. 1, Guanyinting Rd, Penghu', primaryType: 'tourist_attraction' })
+  assert.ok(samePlace(temple, area), 'the same address')
+  assert.ok(!samePlace(temple, { ...area, coordinates: { lat: 23.5700, lng: 119.6000 } }), 'the same address but a kilometre away')
+  assert.ok(!samePlace(temple, { ...area, address: 'No. 9, Other Rd, Penghu' }), 'another address and unrelated names')
+  // A mall, a station or a shop inside the tower's block is another place, with or without Google's types.
+  assert.ok(!samePlace({ ...tower, primaryType: 'tourist_attraction' }, { ...observatory, name: 'Taipei 101 Mall', primaryType: 'shopping_mall' }))
+  assert.ok(!samePlace(tower, { ...observatory, name: 'Taipei 101 Mall' }), 'the word mall')
+  assert.ok(!samePlace(tower, { ...observatory, name: 'Taipei 101 / World Trade Center Station', primaryType: 'subway_station' }))
+  assert.ok(!samePlace({ ...temple, primaryType: 'restaurant' }, { ...area, primaryType: 'cafe' }), 'two food places in one building share its address')
+  // Chain protection: a shop of a chain beside another shop of it is not the first one.
+  assert.ok(!samePlace(sight('a', 'Starbucks', 25.0339, 121.5645), sight('b', 'Starbucks Xinyi Store', 25.0340, 121.5646)))
+  assert.ok(!samePlace(sight('a', '星巴克', 25.0339, 121.5645), sight('b', '星巴克 信義門市', 25.0340, 121.5646)))
+  assert.ok(!samePlace(sight('a', 'Taipei 101', 25.0339, 121.5645), sight('b', 'Taipei 101 Observatory', 25.0339 + 0.0016, 121.5645)), 'about 180 m apart')
 })
 
 test('merging keeps every source, the votes of both (the survivor wins a clash) and the notes, and removes the other candidate', () => {
@@ -71,7 +93,7 @@ test('a candidate the plan points at survives the merge, and two that the plan u
 
 test('resolving a share to a place that is already a candidate joins them, and a removed place comes back', () => {
   const db = testDatabase()
-  migrate(db, [memoryMigration])
+  migrate(db, [memoryMigration, memoryAliasMigration])
   const first = candidate('first', tower, { sourceIds: ['s1'], votes: [{ memberId: 'ben', value: 'heart' }] })
   const vague = candidate('vague', null, { label: 'the tall tower', sourceIds: ['s2'], choices: [towerAgain] })
   const view = trip([first, vague])

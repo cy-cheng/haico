@@ -16,8 +16,9 @@ import {
 } from './assist.js'
 import { readableMentions } from './mentions.js'
 import { summarizeHandler } from './summarize.js'
+import { suggestHandler } from './suggest.js'
 
-export { memoryMigration } from './schema.js'
+export { memoryAliasMigration, memoryMigration } from './schema.js'
 export { adaptersFromEnv, type MemoryAdapters } from './adapters.js'
 export { recordProviderAttempts, tripUsage, usageMigration } from '../usage/index.js'
 
@@ -211,6 +212,8 @@ export function createMemoryService({ db, queue, adapters, importTimeoutMs }: {
         queue.register('retry_import', retryHandler(deps, assertRetryable))
       }
       if (adapters.model) queue.register('summarize', summarizeHandler(deps))
+      // Suggestions search the web with the planning model and keep only places Google Maps knows.
+      if (adapters.model && adapters.places) queue.register('suggest', suggestHandler(deps))
     },
     ingestMessage,
     searchPlaces,

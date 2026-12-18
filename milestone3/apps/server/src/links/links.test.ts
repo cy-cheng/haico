@@ -10,7 +10,7 @@ import {
   checkTarget, createLinkFetcher, LinkFetchError, nodeTransport, safeLookup, type FetchedPage, type LinkFetcher, type RawRequest, type RawResponse, type Resolve, type Transport,
 } from './fetch.js'
 import { clean, decodeEntities, extractPage } from './html.js'
-import { isGoogleHost, isMapsLink, parseMapsUrl, pickPlace, resolveMapsLink } from './maps.js'
+import { isGoogleHost, isMapsLink, parseMapsUrl, pickPlace, resemblesQuery, resolveMapsLink } from './maps.js'
 import { createPreviewReader, fetchPreview, mergePreview, previewTtlMs } from './preview.js'
 import { linkPreviewMigration } from './schema.js'
 import { migrate } from '../db/index.js'
@@ -452,4 +452,12 @@ test('Discord preview text wins over the fetched page, and a link with neither h
     { title: 'From Discord', description: 'Page text', places: [{ name: 'P' }] })
   assert.equal(mergePreview({}, undefined), null)
   assert.equal(mergePreview(undefined, { places: [] }), null)
+})
+
+test('a result resembles a query when its name holds the place part of it, in either order of words', () => {
+  assert.ok(resemblesQuery('Danshui Riverside Café', 'riverside'))
+  assert.ok(resemblesQuery('Starbucks Xinyi', 'Starbucks near Taipei 101'))
+  assert.ok(resemblesQuery('星巴克 信義門市', '台北101附近的星巴克'))
+  assert.ok(!resemblesQuery('Agrioz Cafe', '橘之鄉蜜餞形象館'))
+  assert.ok(!resemblesQuery('Agrioz Cafe', ''))
 })

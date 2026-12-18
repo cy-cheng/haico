@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Animated, BackHandler, Image, Linking, Modal, Platform, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native'
 import type { Candidate, MemoryEdit, Place, Reaction, Source, TripView } from '@waymark/contracts'
 import {
@@ -17,6 +17,8 @@ import Svg, { Path } from 'react-native-svg'
 import { draftOf, hhmm, nextSlot } from '../trip/model'
 import { personLabel, resolvePerson } from '../trip/people'
 import { appleMapsUrl, googleDirectionsUrl, googleMapsUrl, isAppleMapsUrl } from '../../platform/navigate'
+import { AiBadge, GroupHeading, SuggestionButtons, SuggestSheet, type SuggestActions } from '../suggest/SuggestUi'
+import { isAiSuggestion, reasonOf, splitShortlist } from '../suggest/suggestions'
 import { AddPlaceSheet } from './AddPlaceSheet'
 import { ExcludedList } from './ExcludedList'
 import { emptyPlaces, excludedPlaces, removePrompt } from './excluded'
@@ -58,7 +60,7 @@ type DetailChrome = { onCollapse(): void; onClose(): void }
  */
 export type MapSelection = { id: string | null; level: 'mini' | 'full' }
 
-export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, onRemove, selection, onSelection, onEdit, onSearch, placeSearch = false }: {
+export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, onRemove, selection, onSelection, onEdit, onSearch, placeSearch = false, suggest }: {
   view: TripView
   /** A request is running: Ask AI is disabled so typed text is not lost. */
   busy?: boolean
@@ -76,6 +78,8 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
   onSearch?(query: string): Promise<Place[]>
   /** The server can search places (capabilities.placeSearch). Add place explains what is missing when it cannot. */
   placeSearch?: boolean
+  /** Keep / Not interested on the places Waymark suggested, and Suggest places when the server can search the web. */
+  suggest?: SuggestActions
   /** Optional controlled selection, so the open place survives a pushed screen (e.g. a proposal) and back. */
   selection?: MapSelection
   onSelection?(next: MapSelection): void
@@ -90,6 +94,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
   const setLevel = (next: MapSelection['level']) => setSelection({ id: selectedId, level: next })
   const [listOpen, setListOpen] = useState(false)
   const [adding, setAdding] = useState<{ query: string } | null>(null)
+  const [suggesting, setSuggesting] = useState(false)
   const confirm = useConfirm()
   // Wide layout only: the row under the pointer lights its pin; the map area's width decides what fits beside the place card.
   const wide = useWide()
@@ -126,7 +131,12 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
   const restore = onEdit ? (entry: Candidate) => { void onEdit({ kind: 'restore', candidateId: entry.id }) } : undefined
   const empty = <EmptyPlaces kind={emptiness === 'none' ? 'none' : 'filtered'} collecting={view.collection === 'active'} query={query.trim()}
     onAdd={onEdit ? (text) => setAdding({ query: text }) : undefined} />
+  const openSuggest = suggest?.onSuggest ? () => setSuggesting(true) : undefined
+  const suggestSheet = suggesting && suggest?.onSuggest && <SuggestSheet scope="the whole trip" onClose={() => setSuggesting(false)} onSubmit={(text) => suggest.onSuggest?.(text)} />
   const addSheet = adding && onEdit && <AddPlaceSheet view={view} canSearch={placeSearch} onSearch={onSearch} onAdd={onEdit} initialQuery={adding.query} busy={busy} onClose={() => setAdding(null)} />
+  // Two groups when Waymark has suggested places (or can): what the group saved, and what the AI suggested until a member wants it.
+  const split = suggest ? splitShortlist(filtered) : { saved: filtered, ai: [] as Candidate[] }
+  const grouped = !!suggest && (split.ai.length > 0 || !!suggest.onSuggest)
   const pins = candidatePins(filtered)
   const selected = selectedId ? filtered.find((entry) => entry.id === selectedId) ?? null : null
   const isFiltered = hidden.length > 0
@@ -189,11 +199,22 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
         </View>
         <ScrollView ref={listScroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
           {filtered.length === 0 && <View style={{ padding: 16 }}>{empty}</View>}
-          {filtered.map((entry) => <PlaceRow key={entry.id} entry={entry} view={view} selected={entry.id === selected?.id} hovered={entry.id === hoverId}
-            onLayout={(event) => { rowTops.current.set(entry.id, event.nativeEvent.layout.y) }}
-            onHover={(on) => setHoverId((old) => on ? entry.id : old === entry.id ? null : old)}
-            onPress={() => { pickedFromList.current = true; select(selected?.id === entry.id && level === 'mini' ? null : entry.id) }}
-            onOpen={() => expand(entry.id)} />)}
+          {grouped && split.saved.length > 0 && <View style={{ paddingHorizontal: 16 }}><GroupHeading kind="saved" count={split.saved.length} /></View>}
+          {[...split.saved, ...split.ai].map((entry, at) => <Fragment key={entry.id}>
+            {grouped && at === split.saved.length && <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+              <GroupHeading kind="ai" count={split.ai.length} action={openSuggest ? { label: 'Suggest places', onPress: openSuggest, disabled: busy } : undefined} />
+            </View>}
+            <PlaceRow entry={entry} view={view} selected={entry.id === selected?.id} hovered={entry.id === hoverId}
+              ai={at >= split.saved.length ? suggest : undefined} busy={busy}
+              onLayout={(event) => { rowTops.current.set(entry.id, event.nativeEvent.layout.y) }}
+              onHover={(on) => setHoverId((old) => on ? entry.id : old === entry.id ? null : old)}
+              onPress={() => { pickedFromList.current = true; select(selected?.id === entry.id && level === 'mini' ? null : entry.id) }}
+              onOpen={() => expand(entry.id)} />
+          </Fragment>)}
+          {grouped && split.ai.length === 0 && <View style={{ paddingHorizontal: 16, paddingTop: split.saved.length ? 8 : 0, paddingBottom: 8, gap: 6 }}>
+            <GroupHeading kind="ai" count={0} action={openSuggest ? { label: 'Suggest places', onPress: openSuggest, disabled: busy } : undefined} />
+            <Meta>Waymark can search the web for places that fit your trip and add them here.</Meta>
+          </View>}
           <ExcludedList places={excluded} busy={busy} onRestore={restore} />
         </ScrollView>
       </View>
@@ -228,6 +249,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
         </FadeIn>}
       </View>
       {addSheet}
+      {suggestSheet}
     </View>
   }
 
@@ -250,7 +272,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
         </View>}
       </MapCanvas>
 
-      {!selected && !listOpen && (active.length > 0 || excluded.length > 0) && <View style={{ position: 'absolute', left: 14, bottom: 14, zIndex: 19 }}>
+      {!selected && !listOpen && (active.length > 0 || excluded.length > 0 || !!openSuggest) && <View style={{ position: 'absolute', left: 14, bottom: 14, zIndex: 19 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`List of ${filtered.length} saved places`} onPress={() => { setListOpen(true); setPop('') }}
           style={({ pressed }) => ({
             minHeight: 44, borderRadius: 22, borderWidth: stroke, borderColor: p.ink, backgroundColor: p.card, paddingHorizontal: 16,
@@ -270,7 +292,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
             accessibilityLabel={`Remove ${selected.label} from the trip`} onPress={() => void askRemove?.(selected.id)} /> : undefined} />
       </View>}
 
-      {listOpen && <PlaceList view={view} places={filtered} empty={empty} excluded={excluded} busy={busy} onRestore={restore} onClose={() => setListOpen(false)}
+      {listOpen && <PlaceList view={view} places={filtered} saved={split.saved} ai={split.ai} grouped={grouped} suggest={suggest} onSuggest={openSuggest} empty={empty} excluded={excluded} busy={busy} onRestore={restore} onClose={() => setListOpen(false)}
         onPick={(id) => { setListOpen(false); expand(id) }} />}
     </View>
 
@@ -309,6 +331,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
       {renderDetails!(selected.id, { onCollapse: () => setLevel('mini'), onClose: () => select(null) })}
     </SlideIn>}
     {addSheet}
+    {suggestSheet}
   </View>
 }
 
@@ -355,48 +378,78 @@ function FilterChip({ label, on, dot, checkbox = false, onPress }: { label: stri
   </Pressable>
 }
 
-/** One saved place in the wide list panel. Hover lights the pin; the row selects it; the chevron opens the details panel. */
-function PlaceRow({ entry, view, selected, hovered, onPress, onOpen, onHover, onLayout }: {
-  entry: Candidate; view: TripView; selected: boolean; hovered: boolean
+/** One saved place in the wide list panel. Hover lights the pin; the row selects it; the chevron opens the details panel. `ai` marks a place Waymark suggested. */
+function PlaceRow({ entry, view, selected, hovered, ai, busy, onPress, onOpen, onHover, onLayout }: {
+  entry: Candidate; view: TripView; selected: boolean; hovered: boolean; ai?: Pick<SuggestActions, 'onKeep' | 'onSkip'>; busy?: boolean
   onPress(): void; onOpen(): void; onHover(on: boolean): void; onLayout(event: LayoutChangeEvent): void
 }) {
   const card = placeCardProps(entry, view)
   const cat = categoryOf(entry.tags)
   const area = placeArea(entry).join(' · ') || card.area
-  return <View onLayout={onLayout} style={{
-    flexDirection: 'row', alignItems: 'stretch', borderTopWidth: 1, borderColor: p.line, backgroundColor: selected ? p.hl : hovered ? p.bg : p.card,
-  }}>
-    <View style={{ width: 4, backgroundColor: selected ? p.accent : 'transparent' }} />
-    <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`Show ${entry.label} on the map`} onPress={onPress}
-      onHoverIn={() => onHover(true)} onHoverOut={() => onHover(false)}
-      style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 76, paddingLeft: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.8 : 1 })}>
-      <PlaceThumbnail uri={card.thumbnailUrl} category={cat} size={52} radius={8} />
-      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-        <Text numberOfLines={1} style={[font('body', 700), { fontSize: 15, color: p.ink }]}>{entry.label}</Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <CategoryChip category={cat} />
-          {entry.state === 'unresolved' && <Chip label="Needs details" bg={p.warnBg} fg={p.warnInk} />}
-          {!!area && entry.state !== 'unresolved' && <Meta numberOfLines={1}>{area}</Meta>}
+  const reason = ai ? reasonOf(entry) : null
+  return <View onLayout={onLayout} style={{ borderTopWidth: 1, borderColor: p.line, backgroundColor: selected ? p.hl : hovered ? p.bg : p.card }}>
+    <View style={{ flexDirection: 'row', alignItems: 'stretch' }}>
+      <View style={{ width: 4, backgroundColor: selected ? p.accent : 'transparent' }} />
+      <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`Show ${entry.label} on the map`} onPress={onPress}
+        onHoverIn={() => onHover(true)} onHoverOut={() => onHover(false)}
+        style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 76, paddingLeft: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.8 : 1 })}>
+        <PlaceThumbnail uri={card.thumbnailUrl} category={cat} size={52} radius={8} />
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <Text numberOfLines={1} style={[font('body', 700), { fontSize: 15, color: p.ink }]}>{entry.label}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {!!ai && <AiBadge />}
+            <CategoryChip category={cat} />
+            {entry.state === 'unresolved' && <Chip label="Needs details" bg={p.warnBg} fg={p.warnInk} />}
+            {!!area && entry.state !== 'unresolved' && <Meta numberOfLines={1}>{area}</Meta>}
+          </View>
+          {!!reason && <Text numberOfLines={3} style={[font('body', 400), { fontSize: 13, lineHeight: 18, color: p.soft }]}>{reason}</Text>}
+          {entry.votes.length > 0 && <ReactionCounts votes={entry.votes} />}
         </View>
-        {entry.votes.length > 0 && <ReactionCounts votes={entry.votes} />}
-      </View>
-    </Pressable>
-    <Pressable accessibilityRole="button" accessibilityLabel={`Open details for ${entry.label}`} onPress={onOpen}
-      onHoverIn={() => onHover(true)} onHoverOut={() => onHover(false)}
-      style={({ pressed, hovered: over }: PressState) => ({ width: 40, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1, backgroundColor: over ? p.hl : 'transparent' })}>
-      <Icon name="chevronRight" size={18} color={p.muted} />
-    </Pressable>
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Open details for ${entry.label}`} onPress={onOpen}
+        onHoverIn={() => onHover(true)} onHoverOut={() => onHover(false)}
+        style={({ pressed, hovered: over }: PressState) => ({ width: 40, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1, backgroundColor: over ? p.hl : 'transparent' })}>
+        <Icon name="chevronRight" size={18} color={p.muted} />
+      </Pressable>
+    </View>
+    {!!ai && <View style={{ paddingLeft: 76, paddingRight: 12, paddingBottom: 10 }}><SuggestionButtons entry={entry} actions={ai} busy={busy} /></View>}
   </View>
 }
 
-/** Saved places as a bottom sheet over the map: thumbnail, name, category, area and reaction counts. */
-function PlaceList({ view, places, empty, excluded, busy, onRestore, onPick, onClose }: {
-  view: TripView; places: Candidate[]; empty: ReactNode; excluded: Candidate[]; busy: boolean; onRestore?(candidate: Candidate): void; onPick(id: string): void; onClose(): void
+/** Saved places as a bottom sheet over the map: thumbnail, name, category, area and reaction counts. With suggestions: two groups, the group's and the AI's. */
+function PlaceList({ view, places, saved, ai, grouped, suggest, onSuggest, empty, excluded, busy, onRestore, onPick, onClose }: {
+  view: TripView; places: Candidate[]; saved: Candidate[]; ai: Candidate[]; grouped: boolean; suggest?: SuggestActions; onSuggest?(): void
+  empty: ReactNode; excluded: Candidate[]; busy: boolean; onRestore?(candidate: Candidate): void; onPick(id: string): void; onClose(): void
 }) {
   useEffect(() => {
     const listener = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true })
     return () => listener.remove()
   }, [onClose])
+  const row = (entry: Candidate, suggested: boolean) => {
+    const card = placeCardProps(entry, view)
+    const cat = categoryOf(entry.tags)
+    const area = placeArea(entry).join(' · ') || card.area
+    const reason = suggested ? reasonOf(entry) : null
+    return <View key={entry.id} style={{ borderTopWidth: 1, borderColor: p.line }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={suggested ? `Open AI suggestion ${entry.label}` : `Open ${entry.label}`} onPress={() => onPick(entry.id)}
+        style={({ pressed }) => ({ minHeight: 72, paddingHorizontal: 16, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: pressed ? p.bg : p.card })}>
+        <PlaceThumbnail uri={card.thumbnailUrl} category={cat} size={52} radius={8} />
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <Text numberOfLines={1} style={[font('body', 700), { fontSize: 15, color: p.ink }]}>{entry.label}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {suggested && <AiBadge />}
+            <CategoryChip category={cat} />
+            {entry.state === 'unresolved' && <Chip label="Needs details" bg={p.warnBg} fg={p.warnInk} />}
+            {!!area && entry.state !== 'unresolved' && <Meta numberOfLines={1}>{area}</Meta>}
+          </View>
+          {!!reason && <Text numberOfLines={3} style={[font('body', 400), { fontSize: 13, lineHeight: 18, color: p.soft }]}>{reason}</Text>}
+          {entry.votes.length > 0 && <ReactionCounts votes={entry.votes} />}
+        </View>
+        <Icon name="chevronRight" size={18} color={p.muted} />
+      </Pressable>
+      {suggested && !!suggest && <View style={{ paddingLeft: 80, paddingRight: 16, paddingBottom: 10 }}><SuggestionButtons entry={entry} actions={suggest} busy={busy} /></View>}
+    </View>
+  }
   return <SlideIn style={{
     position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '78%', zIndex: 35, backgroundColor: p.card, borderTopWidth: stroke,
     borderColor: p.ink, borderTopLeftRadius: 18, borderTopRightRadius: 18, boxShadow: sheetShadow,
@@ -405,31 +458,18 @@ function PlaceList({ view, places, empty, excluded, busy, onRestore, onPick, onC
       <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p.line2 }} />
     </View>
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 6 }}>
-      <Heading style={common.grow}>{places.length} saved {places.length === 1 ? 'place' : 'places'}</Heading>
+      <Heading style={common.grow}>{grouped ? `${places.length} ${places.length === 1 ? 'place' : 'places'}` : `${places.length} saved ${places.length === 1 ? 'place' : 'places'}`}</Heading>
       <IconButton icon="close" variant="ghost" iconSize={20} strokeWidth={2.2} accessibilityLabel="Close list" onPress={onClose} />
     </View>
     <ScrollView contentContainerStyle={{ paddingBottom: 12 }}>
       {places.length === 0 && <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}>{empty}</View>}
-      {places.map((entry) => {
-        const card = placeCardProps(entry, view)
-        const cat = categoryOf(entry.tags)
-        const area = placeArea(entry).join(' · ') || card.area
-        return <Pressable key={entry.id} accessibilityRole="button" accessibilityLabel={`Open ${entry.label}`} onPress={() => onPick(entry.id)}
-          style={({ pressed }) => ({ minHeight: 72, paddingHorizontal: 16, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 12,
-            borderTopWidth: 1, borderColor: p.line, backgroundColor: pressed ? p.bg : p.card })}>
-          <PlaceThumbnail uri={card.thumbnailUrl} category={cat} size={52} radius={8} />
-          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <Text numberOfLines={1} style={[font('body', 700), { fontSize: 15, color: p.ink }]}>{entry.label}</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <CategoryChip category={cat} />
-              {entry.state === 'unresolved' && <Chip label="Needs details" bg={p.warnBg} fg={p.warnInk} />}
-              {!!area && entry.state !== 'unresolved' && <Meta numberOfLines={1}>{area}</Meta>}
-            </View>
-            {entry.votes.length > 0 && <ReactionCounts votes={entry.votes} />}
-          </View>
-          <Icon name="chevronRight" size={18} color={p.muted} />
-        </Pressable>
-      })}
+      {grouped && saved.length > 0 && <View style={{ paddingHorizontal: 16 }}><GroupHeading kind="saved" count={saved.length} /></View>}
+      {saved.map((entry) => row(entry, false))}
+      {grouped && <View style={{ paddingHorizontal: 16, paddingTop: 8, gap: 6 }}>
+        <GroupHeading kind="ai" count={ai.length} action={onSuggest ? { label: 'Suggest places', onPress: () => { onClose(); onSuggest() }, disabled: busy } : undefined} />
+        {ai.length === 0 && <Meta>Waymark can search the web for places that fit your trip and add them here.</Meta>}
+      </View>}
+      {ai.map((entry) => row(entry, true))}
       <ExcludedList places={excluded} busy={busy} onRestore={onRestore} />
     </ScrollView>
   </SlideIn>
@@ -577,6 +617,12 @@ export function PlaceScreen({
       <Icon name="spark" size={16} style={{ marginTop: 3 }} />
       <Copy style={{ flex: 1, lineHeight: 24 }}>{candidate.description}</Copy>
     </View>
+  // A place Waymark suggested: who says so, and the pages its search read (https only).
+  const aiLinks = (candidate.suggested?.links ?? []).filter((link) => /^https:\/\//.test(link.url)).slice(0, 3)
+  const suggestedBlock = !!candidate.suggested && <View style={{ gap: 4 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><AiBadge /><Meta>Suggested by Waymark{isAiSuggestion(candidate) ? ' · not on the group’s list until someone wants it' : ''}</Meta></View>
+    {aiLinks.map((link) => <TextLink key={link.url} label={link.title || link.url} accessibilityLabel={`Open source: ${link.title}`} style={{ justifyContent: 'flex-start', minHeight: 36 }} onPress={() => onExternal(link.url)} />)}
+  </View>
   const matchBlock = <>
       {candidate.state === 'unresolved' && !resolveAvailable && <Panel>
         <Copy muted>Place lookup is not turned on for this server, so this place cannot be matched here.</Copy>
@@ -711,8 +757,8 @@ export function PlaceScreen({
       contentContainerStyle={{ paddingHorizontal: twoColumns ? 28 : 16, paddingTop: twoColumns ? 20 : sheet ? 0 : 4, paddingBottom: 20, gap: 14 }}>
       {twoColumns ? <View style={{ width: '100%', maxWidth: wideSize.content + 16, alignSelf: 'center', flexDirection: 'row', alignItems: 'flex-start', gap: 28 }}>
         <View style={{ flex: 1, minWidth: 0, gap: 14 }}>{photo}{correctionBlock}{sourcesBlock}{matchBlock}</View>
-        <View style={{ flex: 1, minWidth: 0, gap: 14 }}>{titleBlock}{votesBlock}{descBlock}{noteBlock}{scheduleBlock}{removeBlock}</View>
-      </View> : <>{photo}{titleBlock}{votesBlock}{descBlock}{matchBlock}{correctionBlock}{sourcesBlock}{noteBlock}{scheduleBlock}{removeBlock}</>}
+        <View style={{ flex: 1, minWidth: 0, gap: 14 }}>{titleBlock}{votesBlock}{descBlock}{suggestedBlock}{noteBlock}{scheduleBlock}{removeBlock}</View>
+      </View> : <>{photo}{titleBlock}{votesBlock}{descBlock}{suggestedBlock}{matchBlock}{correctionBlock}{sourcesBlock}{noteBlock}{scheduleBlock}{removeBlock}</>}
     </ScrollView>
 
     {votesOpen && <VotesSheet view={view} candidate={candidate} onClose={() => setVotesOpen(false)} />}

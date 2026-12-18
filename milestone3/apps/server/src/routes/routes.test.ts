@@ -224,8 +224,12 @@ test('choose_route records the chosen option on the leg and shows it as a change
   assert.equal(leg.minutes, 21)
   assert.equal(leg.mode, 'transit')
   assert.deepEqual(proposal.differences, ['Day 3 · Use walk + rail + walk (21 min) from Chiang Kai-shek Memorial Hall to Ximending · Lunch'])
-  // Nothing is accepted until Apply.
-  assert.deepEqual((await api.get('')).json<TripView>().accepted, view.accepted)
+  // The member's own choice is applied at once, as the next version, with the route on the leg.
+  assert.equal(proposal.status, 'accepted')
+  const after = (await api.get('')).json<TripView>()
+  assert.equal(view.accepted?.version, 1)
+  assert.equal(after.accepted?.version, 2)
+  assert.deepEqual(after.accepted?.itinerary, proposal.preview)
 })
 
 test('choose_route refuses an option that is unknown, for another leg, or too slow for the time between the stops', async t => {

@@ -11,12 +11,14 @@ export type Capabilities = {
   placeSearch: boolean
   imports: boolean
   summaries: boolean
+  /** The `suggest` command: Waymark searches the web for places and adds them to the shortlist as suggestions. */
+  suggestions: boolean
   transcription: boolean
   discordBot: boolean
   discordLogin: boolean
 }
 
-const names: readonly (keyof Capabilities)[] = ['planner', 'routes', 'placeSearch', 'imports', 'summaries', 'transcription', 'discordBot', 'discordLogin']
+const names: readonly (keyof Capabilities)[] = ['planner', 'routes', 'placeSearch', 'imports', 'summaries', 'suggestions', 'transcription', 'discordBot', 'discordLogin']
 
 /** The offline demo can do everything: its client replays sample data. */
 export const allCapabilities: Capabilities = Object.fromEntries(names.map((name) => [name, true])) as Capabilities

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import type { Day, Leg, ManualChange, Proposal, StopIssue, TripView } from '@waymark/contracts'
+import type { Day, Leg, ManualChange, Proposal, StopIssue, TripView, VersionSummary } from '@waymark/contracts'
 import { candidatePins, MapCanvas, type MapPin, type MapSegment } from '../../ui/MapCanvas'
 import { PlaceCard, placeCardProps } from '../../ui/PlaceCard'
 import { AskBar } from '../../ui/nav'
@@ -11,7 +11,9 @@ import {
 } from '../../ui/primitives'
 import { useConfirm } from '../../ui/confirm'
 import { utcOffsetMinutes } from '../../ui/timezones'
-import { applyPrompt, confirmationSummary, discardPrompt, keepOriginalPrompt } from './decisions'
+import { applyHint, discardPrompt, keepOriginalPrompt } from './decisions'
+import { SuggestSheet, type SuggestActions } from '../suggest/SuggestUi'
+import { suggestScope } from '../suggest/suggestions'
 import { AddStopButton, DraftsTray, ItineraryList, LegChips, segmentOf, warningLabel, type EditHandlers } from './ItineraryList'
 import {
   allStops, applyDraft, branchSlot, buildItems, buildRail, candidateOf, clock, dayCities, dayEnd, dayTitle, defaultSplit, draftChanges, draftOf,
@@ -21,8 +23,7 @@ import {
 import { useWide, wide } from '../../ui/layout'
 import { TimelineRail } from './Rail'
 import { PlacePicker, TimeSheet } from './Sheet'
-import { ConfirmSheet } from './ConfirmSheet'
-import { decideAccess, personLabels } from './people'
+import { personLabels } from './people'
 import { IssueSummary, MovedTray, SplitControls } from './EditPanels'
 import { LateSheet } from './LateSheet'
 import { MoveSheet, type MoveOption } from './MoveSheet'
@@ -47,7 +48,7 @@ type TimeTarget = { stopId: string | 'start'; which: 'start' | 'end' }
  * Trip tab (#3 rail layout, #5 split day, #6 change proposal): day switcher, a map with the timeline rail, and a
  * list view with the proposal / confirmation bar, inline proposal diff, edit mode and the Drafts tray.
  */
-export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, readOnlyReason, issues, onClearIssues, onHistory, onPlace, onTransport, onAsk, onProposal, onConfirm, onDecide, onManual, onMap, onRefresh }: {
+export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, readOnlyReason, issues, onClearIssues, onHistory, onPlace, onTransport, onAsk, onProposal, onDecide, onManual, onMap, onRefresh, suggest }: {
   view: TripView; date: string; onDate(date: string): void
   /** Map or list view; owned by the parent so it survives opening a proposal or place screen and coming back. */
   mode: 'map' | 'list'; onMode(mode: 'map' | 'list'): void
@@ -61,11 +62,11 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
   /** Ask AI with the day, the typed text and, from a free-time row, that window (ISO times). */
   onAsk?(date: string, text: string, window?: { start: string; end: string }): void
   onProposal(id: string): void
-  onConfirm(): void
   onDecide(proposalId: string, action: 'apply' | 'reject'): void
   /** Sends edit-mode changes as a manual plan (opens its preview). Resolves true when it succeeded. */ onManual?(changes: ManualChange[]): Promise<boolean>
   /** "Pick from map" on a free-time row. */ onMap?(): void
   /** Pull to refresh: re-reads the trip. */ onRefresh?(): Promise<unknown>
+  /** Keep / Not interested on the places Waymark suggested, and Suggest places when the server can search the web. */ suggest?: SuggestActions
 }) {
   const dates = dateRange(view.trip.firstDate, view.trip.lastDate)
   const index = dates.indexOf(date)
@@ -91,7 +92,9 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
   const [splitPick, setSplitPick] = useState<{ lane: 0 | 1 } | 'meet' | null>(null)
   const [splitTime, setSplitTime] = useState<SplitTime | null>(null)
   const [lateOpen, setLateOpen] = useState(false)
-  const [peopleOpen, setPeopleOpen] = useState(false)
+  const [suggestOpen, setSuggestOpen] = useState(false)
+  // A waiting AI proposal is shown in the list only when asked (Preview): otherwise the list is the trip as it is, so the change never hides it.
+  const [showChanges, setShowChanges] = useState(false)
   useEffect(() => {
     setSelected(null); setSegmentId(null); setDraft(null); setTimeTarget(null); setPicker(null)
     setMoveFor(null); setSplitEdit(null); setSplitPick(null); setSplitTime(null); setLateOpen(false)
@@ -138,9 +141,10 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
   })) ?? []
 
   const editing = !!draft
-  const shownDay = day && draft ? applyDraft(day, draft) : previewDay && day ? previewDay : day
+  const previewing = showChanges && !!previewDay
+  const shownDay = day && draft ? applyDraft(day, draft) : previewing && day ? previewDay : day
   const dirty = !!day && !!draft && draftChanges(day, draft).length > 0
-  const sheetOpen = !!timeTarget || !!picker || !!moveFor || !!splitEdit || lateOpen || peopleOpen
+  const sheetOpen = !!timeTarget || !!picker || !!moveFor || !!splitEdit || lateOpen || suggestOpen
   const label = (candidateId: string) => candidateOf(view, candidateId)?.label ?? candidateId
   // Why the last send was refused, matched to the rows of the draft (stops new in the draft match by name and time).
   const refused = editing && issues && issues.length > 0 ? issues : null
@@ -250,16 +254,19 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
   const timeStop = draft && timeTarget && timeTarget.stopId !== 'start' ? draft.stops.find((stop) => stop.id === timeTarget.stopId) : undefined
   const pickable = view.memory.candidates.filter((entry) => entry.state === 'resolved' && !(shownDay ? allStops(shownDay) : []).some((stop) => stop.candidateId === entry.id))
 
-  /** Apply asks when it would clear confirmations; Keep original always asks (it cannot be undone). */
+  /** Apply is one tap (any member acts for the group; the version history can undo it). Keep original asks, since it cannot be reopened. */
   async function decide(proposal: Proposal, action: 'apply' | 'reject') {
-    const prompt = action === 'apply' ? applyPrompt(view, proposal) : keepOriginalPrompt(view, proposal)
-    if (prompt && !await confirm({ ...prompt, destructive: true })) return
+    if (action === 'reject' && !await confirm({ ...keepOriginalPrompt(view, proposal), destructive: true })) return
+    setShowChanges(false)
     onDecide(proposal.id, action)
   }
   const lateText = day ? `${String(Math.floor(nowMinutes / 60)).padStart(2, '0')}:${String(nowMinutes % 60).padStart(2, '0')}` : ''
-  const decideNote = (() => { const access = decideAccess(view, actor); return access.allowed ? undefined : access.note })()
-  const pendingBars = view.pending.map((proposal) => <PendingBar key={proposal.id} proposal={proposal} busy={busy} decideNote={decideNote}
-    onApply={() => void decide(proposal, 'apply')} onKeep={() => void decide(proposal, 'reject')} onReview={() => onProposal(proposal.id)} />)
+  const pendingBars = view.pending.map((proposal) => {
+    const here = proposal.id === proposalForDay?.id && !!accepted
+    return <PendingBar key={proposal.id} proposal={proposal} busy={busy} previewing={here && previewing}
+      onPreview={here ? () => setShowChanges((value) => !value) : undefined}
+      onApply={() => void decide(proposal, 'apply')} onKeep={() => void decide(proposal, 'reject')} onReview={() => onProposal(proposal.id)} />
+  })
 
   const startAddStop = () => {
     if (!day || !onManual) return
@@ -315,11 +322,10 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
     </View>
     {!!readOnlyReason && <Notice tone="info" icon="blocked" style={{ marginHorizontal: 16, marginBottom: 8 }}><Text style={[font('body', 500), { fontSize: 12.5, lineHeight: 17, color: p.ink }]}>{readOnlyReason}</Text></Notice>}
     {!editing && pendingBars}
-    {!editing && <ConfirmBar view={view} actor={actor} busy={busy} readOnlyReason={readOnlyReason} onConfirm={onConfirm} onPeople={() => setPeopleOpen(true)} onHistory={onHistory} />}
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: docked ? 24 : 90 }} keyboardShouldPersistTaps="handled"
       refreshControl={refresh.control}>
       {!!refresh.error && <ErrorText message={refresh.error} />}
-      {!!shownDay && !editing && !previewDay && allStops(shownDay).length === 0 && <Panel style={{ marginBottom: 10 }}>
+      {!!shownDay && !editing && !previewing && allStops(shownDay).length === 0 && <Panel style={{ marginBottom: 10 }}>
         <Heading size={16}>Nothing planned for this day</Heading>
         <Copy muted size={14}>Add a saved place as a stop{onAsk ? ', or ask Waymark to suggest a plan for the day' : ''}.</Copy>
         <View style={common.row}>
@@ -329,9 +335,9 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
       </Panel>}
       {editing && !!refused && <IssueSummary issues={refused} mapped={mapped} dates={dates} date={date} onDismiss={onClearIssues} />}
       {shownDay
-        ? <ItineraryList view={view} day={shownDay} baseline={!editing && previewDay ? day : null} edit={editing ? handlers : undefined}
-          selectedStopId={docked ? selected : null} warnings={!editing && previewDay ? proposalForDay?.warnings : undefined}
-          onPlace={docked ? pickStop : onPlace} onMove={!editing && !previewDay ? onTransport : undefined}
+        ? <ItineraryList view={view} day={shownDay} baseline={!editing && previewing ? day : null} edit={editing ? handlers : undefined}
+          selectedStopId={docked ? selected : null} warnings={!editing && previewing ? proposalForDay?.warnings : undefined}
+          onPlace={docked ? pickStop : onPlace} onMove={!editing && !previewing ? onTransport : undefined}
           onAskGap={onAsk && !editing ? (start, end) => onAsk(date, '', { start, end }) : undefined}
           onPickFromMap={onMap && !editing ? onMap : undefined} />
         : <Copy muted>No stops scheduled for this day.</Copy>}
@@ -340,7 +346,7 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
       {editing && !!day && !!draft && <SplitControls view={view} day={day} draft={draft} reason={splitReason} onSplit={startSplit}
         onEditSplit={() => draft.split && setSplitEdit(draft.split)} onRemoveSplit={() => setDraft((current) => current && { ...current, split: null })}
         onMerge={() => void merge()} onUndoMerge={() => setDraft((current) => current && { ...current, merge: false })} />}
-      {!editing && <DraftsTray drafts={drafts} onPlace={onPlace} />}
+      {!editing && <DraftsTray drafts={drafts} onPlace={onPlace} suggest={suggest} onSuggest={suggest?.onSuggest ? () => setSuggestOpen(true) : undefined} busy={busy || !!readOnlyReason} />}
     </ScrollView>
   </View>
 
@@ -365,12 +371,12 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
         <Text style={[font('body', 700), { fontSize: 12.5, color: p.ink }]}>{entry.who}</Text>
       </View>)}
     </View>}
-    {view.pending.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel={split ? 'A change is waiting for review. Open the proposal' : 'A change is waiting for review. Show it in the list'}
-      onPress={() => split ? onProposal(view.pending[0].id) : setMode('list')}
+    {view.pending.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel={split ? 'Waymark suggested a change. Open it' : 'Waymark suggested a change. Show it in the list'}
+      onPress={() => split ? onProposal(view.pending[0].id) : (setMode('list'), setShowChanges(true))}
       style={({ pressed }) => ({ position: 'absolute', left: split ? 10 : 62, top: 6, zIndex: 11, minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.75 : 1, ...(split ? { cursor: 'pointer' } as const : null) })}>
       <View style={{ height: 34, paddingHorizontal: 10, borderRadius: 17, borderWidth: stroke, borderColor: p.ink, backgroundColor: p.card, flexDirection: 'row', alignItems: 'center', gap: 6, boxShadow: shadow(4, 14, 0.16) }}>
-        <VersionChips from={view.pending[0].base.planVersion} to={view.pending[0].base.planVersion + 1} pending />
-        <Text style={[font('body', 700), { fontSize: 13, color: p.link }]}>Review</Text>
+        <Icon name="spark" size={14} color={p.ink} />
+        <Text style={[font('body', 700), { fontSize: 13, color: p.link }]}>Suggested change</Text>
       </View>
     </Pressable>}
     {!!day && stopPins.length === 0 && <View pointerEvents={allStops(day).length || !onManual ? 'none' : 'box-none'} style={{ position: 'absolute', left: split ? 16 : 64, right: 16, top: '36%', alignItems: 'center', gap: 8 }}>
@@ -400,7 +406,7 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
         {!view.pending.length && !!onMap && <Button label={saved === 0 ? 'Add places on the map' : 'Browse saved places'} onPress={onMap} />}
       </Panel>
       {pendingBars}
-      <DraftsTray drafts={drafts} onPlace={onPlace} />
+      <DraftsTray drafts={drafts} onPlace={onPlace} suggest={suggest} onSuggest={suggest?.onSuggest ? () => setSuggestOpen(true) : undefined} busy={busy || !!readOnlyReason} />
     </ScrollView>
   } else if (mode === 'map') {
     body = mapBody
@@ -448,7 +454,7 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
       onChange={(value) => setSplitStopTime(splitTime, value)} onClose={() => setSplitTime(null)} />}
     {lateOpen && day && <LateSheet day={day} now={nowMinutes} nowText={lateText} onClose={() => setLateOpen(false)}
       onShift={(changes) => { if (onManual) void onManual(changes) }} />}
-    {peopleOpen && accepted && <ConfirmSheet members={view.members} formerMembers={view.formerMembers} confirmedBy={accepted.confirmedBy} version={accepted.version} actor={actor} onClose={() => setPeopleOpen(false)} />}
+    {suggestOpen && suggest?.onSuggest && <SuggestSheet scope={suggestScope(dates, date)} onClose={() => setSuggestOpen(false)} onSubmit={(text) => suggest.onSuggest?.(text)} />}
   </>
 
   // Wide screens with an itinerary: the list docked on the left, the map filling the rest, the cards floating over the map.
@@ -519,68 +525,25 @@ export function VersionChips({ from, to, pending = false, faded = false }: { fro
 
 const barStyle = { marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 10, paddingVertical: 4, borderWidth: stroke, borderColor: p.ink, borderRadius: 12, backgroundColor: p.card } as const
 
-/** Pending change (#6): v1 › v2 (dashed) with inline Apply / Keep original, and a line linking to the full proposal. */
-function PendingBar({ proposal, busy, decideNote, onApply, onKeep, onReview }: { proposal: Proposal; busy: boolean; /** The apply policy keeps Apply and Keep original from this person. */ decideNote?: string; onApply(): void; onKeep(): void; onReview(): void }) {
-  const from = proposal.base.planVersion
-  const more = proposal.differences.length > 1 ? ` · +${proposal.differences.length - 1} more` : ''
-  return <View style={barStyle}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Review proposal, version ${from} to ${from + 1}`} onPress={onReview}
-        style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
-        <VersionChips from={from} to={from + 1} pending />
-      </Pressable>
-      <View style={{ flex: 1 }} />
-      {!decideNote && <Button kind="primary" size="sm" label="Apply" disabled={busy} onPress={onApply} accessibilityLabel="Apply this change" />}
-      {!decideNote && <Button size="sm" label="Keep original" disabled={busy} onPress={onKeep} />}
-    </View>
-    {!!decideNote && <View accessible accessibilityLabel={decideNote} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 8 }}>
-      <Icon name="blocked" size={15} color={p.soft} />
-      <Text style={[font('body', 500), { flex: 1, fontSize: 12.5, lineHeight: 17, color: p.soft }]}>{decideNote}</Text>
-    </View>}
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderTopWidth: 1, borderColor: p.line }}>
-      <Text numberOfLines={1} style={[font('body', 400), { flex: 1, minWidth: 0, fontSize: 12.5, color: p.soft }]}>{(proposal.differences[0] ?? 'Preview the proposed itinerary.') + more}</Text>
-      <TextLink label="Details" icon="chevronRight" onPress={onReview} accessibilityLabel="Open the full proposal" />
-    </View>
-  </View>
-}
-
 /**
- * Applied version (#6 "Applied"): version chips (open the history), member avatars with check badges, n/N and Confirm ↔ Confirmed, and under
- * them who has confirmed and who is still to, by name. Tapping the people opens the full list.
+ * A waiting AI proposal, in one row so the itinerary under it stays in view: what it changes (tap Preview to see it in the list), and
+ * Apply / Keep original, which any member may press for the group. Details opens the full proposal.
  */
-function ConfirmBar({ view, actor, busy, readOnlyReason, onConfirm, onPeople, onHistory }: {
-  view: TripView; actor: string; busy: boolean; readOnlyReason?: string; onConfirm(): void; onPeople(): void; onHistory?(): void
+function PendingBar({ proposal, busy, previewing, onPreview, onApply, onKeep, onReview }: {
+  proposal: Proposal; busy: boolean; previewing: boolean; /** Absent when the change is on another day. */ onPreview?(): void
+  onApply(): void; onKeep(): void; onReview(): void
 }) {
-  const accepted = view.accepted
-  if (!accepted) return null
-  const mine = accepted.confirmedBy.includes(actor)
-  const shown = view.members.slice(0, 5)
-  const { line, confirmed } = confirmationSummary(view.members, accepted.confirmedBy)
-  const chips = <VersionChips from={accepted.version > 1 ? accepted.version - 1 : null} to={accepted.version} />
-  return <View style={[barStyle, { paddingVertical: 2 }]}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      {onHistory
-        ? <Pressable accessibilityRole="button" accessibilityLabel={`Version ${accepted.version}. Open the version history`} onPress={onHistory} style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>{chips}</Pressable>
-        : chips}
-      <Pressable accessibilityRole="button" accessibilityLabel={`${confirmed.length} of ${view.members.length} confirmed version ${accepted.version}. Show who`} onPress={onPeople}
-        style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingLeft: 4, opacity: pressed ? 0.7 : 1 })}>
-        {shown.map((member, position) => <Avatar key={member.id} name={member.name} color={memberColor(view.members, member.id)} size={28} ring
-          confirmed={accepted.confirmedBy.includes(member.id)} style={{ marginLeft: position === 0 ? 0 : -8 }} />)}
-        <Mono size={12.5} weight={400} color={p.soft} style={{ marginLeft: 8 }}>{`${confirmed.length}/${view.members.length}`}</Mono>
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={mine ? 'Confirmed. Tap to unconfirm' : `Confirm version ${accepted.version}`} accessibilityHint={busy ? readOnlyReason : undefined}
-        accessibilityState={{ selected: mine, disabled: busy }} disabled={busy} onPress={onConfirm}
-        style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: busy ? 0.45 : pressed ? 0.75 : 1 })}>
-        <View style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', backgroundColor: mine ? p.hl : p.accent, borderWidth: mine ? stroke : 0, borderColor: p.ink }}>
-          <Text style={[font('body', 700), { fontSize: 13.5, color: mine ? p.ink : p.onaccent }]}>{mine ? 'Confirmed' : 'Confirm'}</Text>
-        </View>
-      </Pressable>
-    </View>
-    {!!line && <Pressable accessibilityRole="button" accessibilityLabel={`${line}. Show everyone`} onPress={onPeople}
-      style={({ pressed }) => ({ minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 6, borderTopWidth: 1, borderColor: p.line, opacity: pressed ? 0.7 : 1 })}>
-      <Text numberOfLines={1} style={[font('body', 400), { flex: 1, minWidth: 0, fontSize: 12.5, color: p.soft }]}>{line}</Text>
-      <Icon name="chevronRight" size={14} color={p.soft} />
-    </Pressable>}
+  const more = proposal.differences.length > 1 ? ` +${proposal.differences.length - 1}` : ''
+  const summary = (proposal.differences[0] ?? 'Waymark suggested a change') + more
+  return <View style={[barStyle, { paddingVertical: 2, flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Suggested change: ${summary}. ${onPreview ? (previewing ? 'Hide it in the list' : 'Show it in the list') : 'Open it'}`}
+      onPress={onPreview ?? onReview} style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, opacity: pressed ? 0.7 : 1 })}>
+      <Icon name="spark" size={15} color={p.ink} />
+      <Text numberOfLines={1} style={[font('body', 500), { flex: 1, minWidth: 0, fontSize: 13, color: p.ink }]}>{summary}</Text>
+      <Text style={[font('body', 700), { fontSize: 12.5, color: p.link }]}>{onPreview ? (previewing ? 'Hide' : 'Preview') : 'Details'}</Text>
+    </Pressable>
+    <Button kind="primary" size="sm" label="Apply" disabled={busy} onPress={onApply} accessibilityLabel="Apply this change for the group" />
+    <IconButton icon="close" variant="ghost" size={36} iconSize={18} accessibilityLabel="Keep the original instead" disabled={busy} onPress={onKeep} />
   </View>
 }
 
@@ -639,11 +602,7 @@ export function ProposalScreen({ proposal, view, busy, decideNote, onApply, onRe
   const from = proposal.base.planVersion
   const isWide = useWide()
   const confirm = useConfirm()
-  async function apply() {
-    const prompt = applyPrompt(view, proposal)
-    if (prompt && !await confirm({ ...prompt, destructive: true })) return
-    onApply()
-  }
+  const apply = () => onApply()
   async function keep() {
     if (await confirm({ ...keepOriginalPrompt(view, proposal), destructive: true })) onReject()
   }
@@ -656,13 +615,13 @@ export function ProposalScreen({ proposal, view, busy, decideNote, onApply, onRe
         <VersionChips from={from} to={from + 1} pending={waiting} faded={proposal.status === 'stale' || proposal.status === 'rejected'} />
         <Mono size={11.5} color={p.soft} letterSpacing={0.6}>{statusText[proposal.status].toUpperCase()}</Mono>
       </View>
-      <Copy muted>{waiting && empty ? 'Nothing to change. The itinerary stays as it is.' : waiting ? 'This preview does not change the accepted itinerary until you apply it.'
+      <Copy muted>{waiting && empty ? 'Nothing to change. The itinerary stays as it is.' : waiting ? 'Nothing changes until someone applies it. Anyone in the group can.'
         : proposal.status === 'stale' ? 'The trip changed after this proposal was made. Review the current itinerary before proposing a new change.'
           : `The current accepted version is v${view.accepted?.version ?? 0}.`}</Copy>
-      {waiting && !!decideNote && <Notice tone="info" icon="blocked" accessibilityLabel={decideNote}><Text style={[font('body', 500), { fontSize: 13, lineHeight: 18, color: p.ink }]}>{decideNote}</Text></Notice>}
+      {waiting && !empty && <Meta>{applyHint(view, proposal)}</Meta>}
       {waiting && empty && notes.map((note, index) => <Copy key={index}>{note}</Copy>)}
-      {waiting && !decideNote && empty && <Button kind="quiet" label="Close" disabled={busy} onPress={onReject} style={{ alignSelf: 'flex-start' }} />}
-      {waiting && !decideNote && !empty && <ButtonPair disabled={busy} primary={{ label: 'Apply', onPress: () => void apply() }} secondary={{ label: 'Keep original', onPress: () => void keep() }} />}
+      {waiting && empty && <Button kind="quiet" label="Close" disabled={busy} onPress={onReject} style={{ alignSelf: 'flex-start' }} />}
+      {waiting && !empty && <ButtonPair disabled={busy} primary={{ label: 'Apply', onPress: () => void apply() }} secondary={{ label: 'Keep original', onPress: () => void keep() }} />}
       {waiting && !empty && onEdit && <Button kind="quiet" icon="spark" label="Change it with AI" disabled={busy} onPress={onEdit} style={{ alignSelf: 'flex-start' }} />}
     </Panel>
     <Panel style={panelWide}>

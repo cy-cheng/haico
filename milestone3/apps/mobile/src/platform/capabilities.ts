@@ -14,6 +14,8 @@ export type Features = {
   placeLookup: boolean
   /** The Invite link in Manage. */
   invite: boolean
+  /** Suggest places: Waymark searches the web and adds places to the shortlist as suggestions. Off in the offline demo, which has no search. */
+  suggestions: boolean
 }
 
 export function featuresFor(input: {
@@ -30,5 +32,6 @@ export function featuresFor(input: {
     reanalyze: caps.imports,
     placeLookup: caps.placeSearch,
     invite: !offline && !!publicUrl && member,
+    suggestions: !offline && caps.suggestions,
   }
 }

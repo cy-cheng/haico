@@ -1,16 +1,37 @@
-import type { Day, Itinerary, Leg, RoutesPort, Stop, TripView, Warning } from '@waymark/contracts'
+import type { Day, Itinerary, Leg, Mode, RoutesPort, Stop, TravelMode, TripView, Warning } from '@waymark/contracts'
 import { canonical } from '../jobs/canonical.js'
 import type { MemberLanguage } from './language.js'
 import { planMessages } from './messages.js'
 import { localClock } from './time.js'
 
 const maxLookups = 8
+// When the travel mode changes every leg of the trip is timed again. Driving, walking and cycling answers come straight from Routes.
+const maxLookupsAll = 30
 const lookupConcurrency = 4
 const MINUTE = 60_000
 // A walking-only answer longer than this is not trusted as the travel time: transit was wanted and is missing from the answer.
 const maxWalkOnlyMinutes = 30
 
 type Located = { day: Day; leg: Leg; from: Stop; to: Stop }
+
+// The Routes modes asked for each travel mode, and the mode a leg is shown with before its route is known.
+export function routeModes(travel: TravelMode): Mode[] {
+  return travel === 'drive' ? ['drive'] : travel === 'walk' ? ['walk'] : travel === 'bike' ? ['bike'] : ['rail', 'bus', 'walk']
+}
+export const legMode = (travel: TravelMode): Leg['mode'] => travel === 'transit' ? 'transit' : travel
+
+export const tripTravel = (view: TripView): TravelMode => view.trip.details?.transport ?? 'transit'
+
+// Whether a route a member chose still fits the travel mode: a bus route does not when the group now drives.
+export function routeFits(route: NonNullable<Leg['route']>, travel: TravelMode): boolean {
+  const modes = new Set(route.steps.map(step => step.mode))
+  const moving = [...modes].filter(mode => mode !== 'walk')
+  if (travel === 'walk') return moving.length === 0
+  if (travel === 'transit') return moving.every(mode => mode === 'rail' || mode === 'bus')
+  return moving.length > 0 && moving.every(mode => mode === travel)
+}
+
+const legsOf = (day: Day) => [...day.legs, ...(day.split?.branches.flatMap(branch => branch.legs) ?? [])]
 type Basis = 'typical_week' | 'web' | null
 type Fastest = { minutes: number; basis: Basis }
 
@@ -29,21 +50,35 @@ export async function mapLimit<T, R>(items: readonly T[], limit: number, work: (
   return results
 }
 
-// Fills in the travel time of legs the plan just created, from the fastest option Routes knows for that departure.
+// Fills in the travel time of legs the plan just created, from the fastest option Routes knows for that departure in the trip's travel mode.
 // The time is written only when the gap between the two stops allows for it. Otherwise the leg stays unknown and a
 // warning says the trip is tight. A Routes failure leaves the leg unknown: the plan is still reviewable.
+// With `retimeAll` (the travel mode changes) every leg that has no route a member chose is timed again, on every day.
 export async function estimateTravel(
   view: TripView, base: Itinerary | null, preview: Itinerary, routes: RoutesPort | undefined, signal?: AbortSignal, language?: MemberLanguage,
+  travel: TravelMode = tripTravel(view), retimeAll = false,
 ): Promise<Warning[]> {
   const warnings: Warning[] = []
+  // Every leg the plan made or will time is shown in the trip's mode, also without Routes.
+  for (const day of preview.days) {
+    const earlier = base?.days.find(item => item.date === day.date)
+    if (!retimeAll && earlier && canonical(earlier) === canonical(day)) continue
+    for (const leg of legsOf(day)) {
+      // A new travel mode drops the routes chosen for the old one; a route that already fits stays, since a member picked it.
+      if (leg.route && retimeAll && !routeFits(leg.route, travel)) delete leg.route
+      if (leg.route) continue
+      if (retimeAll) leg.minutes = null
+      if (leg.minutes === null) leg.mode = legMode(travel)
+    }
+  }
   if (!routes) return warnings
   const label = (stop: Stop) => view.memory.candidates.find(item => item.id === stop.candidateId)?.label ?? stop.candidateId
   const placeOf = (stop: Stop) => view.memory.candidates.find(item => item.id === stop.candidateId)?.place?.id
   const wanted: Located[] = []
   for (const day of preview.days) {
     const earlier = base?.days.find(item => item.date === day.date)
-    if (earlier && canonical(earlier) === canonical(day)) continue
-    const known = new Set([...(earlier?.legs ?? []), ...(earlier?.split?.branches.flatMap(branch => branch.legs) ?? [])]
+    if (!retimeAll && earlier && canonical(earlier) === canonical(day)) continue
+    const known = new Set(retimeAll ? [] : [...(earlier?.legs ?? []), ...(earlier?.split?.branches.flatMap(branch => branch.legs) ?? [])]
       .map(leg => leg.fromStopId + '>' + leg.toStopId))
     const stops = new Map([...day.stops, ...(day.split?.branches.flatMap(branch => branch.stops) ?? [])].map(stop => [stop.id, stop]))
     for (const leg of [...day.legs, ...(day.split?.branches.flatMap(branch => branch.legs) ?? [])]) {
@@ -53,7 +88,7 @@ export async function estimateTravel(
     }
   }
   // A lookup can now take ~10 s (a web search where Google has no transit), so a few run at a time. Their results are applied in order.
-  const lookups = wanted.slice(0, maxLookups)
+  const lookups = wanted.slice(0, retimeAll ? maxLookupsAll : maxLookups)
   const found = await mapLimit(lookups, lookupConcurrency, async ({ from, to }): Promise<Fastest | null> => {
     signal?.throwIfAborted()
     const fromPlace = placeOf(from)
@@ -63,7 +98,7 @@ export async function estimateTravel(
     let basis: Basis = null
     let walkingOnly = true
     try {
-      const options = await routes.options(fromPlace, toPlace, from.end, ['rail', 'bus', 'walk'])
+      const options = await routes.options(fromPlace, toPlace, from.end, routeModes(travel))
       for (const option of options) {
         if (option.minutes === null) continue
         if (option.steps.length === 0 || option.steps.some(step => step.mode !== 'walk')) walkingOnly = false
@@ -75,7 +110,7 @@ export async function estimateTravel(
     }
     // Transit was asked for. When only walking came back, the transit answer is missing (no transit planned for that time, or that request
     // failed), and a long walk says nothing about the real travel time: the leg stays unknown instead of being warned about.
-    if (minutes === null || (walkingOnly && minutes > maxWalkOnlyMinutes)) return null
+    if (minutes === null || (travel === 'transit' && walkingOnly && minutes > maxWalkOnlyMinutes)) return null
     return { minutes, basis }
   })
   signal?.throwIfAborted()

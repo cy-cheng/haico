@@ -28,6 +28,7 @@ type Texts = {
   openOnly(input: OpenOnly): string
   travelTight(input: Tight): string
   duplicate(input: Repeat): string
+  stillThere(input: { name: string }): string
   travelEstimated(input: { count: number }): string
   nothingToChange: string
 }
@@ -44,6 +45,7 @@ const en: Texts = {
     `${from} to ${to} takes about ${minutes} min${basis === 'typical_week' ? ' (typical-week estimate)' : basis === 'web' ? ' (rough estimate from web sources)' : ''}, but ${gap} min are planned between ${start} and ${end} on ${date}.`,
   duplicate: ({ name, dates }) => `${name} is scheduled on ${joinDates(dates)}. Check that you want to visit it more than once.`,
   travelEstimated: ({ count }) => `${count === 1 ? '1 travel time is a rough estimate' : `${count} travel times are rough estimates`} from web sources, because Google has no transit data for this area. Check ${count === 1 ? 'it' : 'them'} before you go.`,
+  stillThere: ({ name }) => `You asked to remove ${name}, but it is still in this plan. Ask again or remove it in the app before you apply.`,
   nothingToChange: 'Nothing needs to change: the itinerary stays as it is.',
 }
 
@@ -60,6 +62,7 @@ const zhHant: Texts = {
     return `${name} ${unique.length === 1 ? `在 ${unique[0]} 排了兩次` : `排在 ${unique.join('、')}`}。請確認是否真的要去不只一次。`
   },
   travelEstimated: ({ count }) => `有 ${count} 段交通時間是依網路資料的粗略估計，因為 Google 在此地區沒有大眾運輸資料。出發前請再確認。`,
+  stillThere: ({ name }) => `你要求拿掉 ${name}，但這份行程裡還有它。套用前請再說一次，或在 App 裡自己移除。`,
   nothingToChange: '不需要更動，行程維持原樣。',
 }
 
@@ -74,6 +77,7 @@ const zhHans: Texts = {
     return `${name} ${unique.length === 1 ? `在 ${unique[0]} 排了两次` : `排在 ${unique.join('、')}`}。请确认是否真的要去不止一次。`
   },
   travelEstimated: ({ count }) => `有 ${count} 段交通时间是按网络资料的粗略估计，因为 Google 在此地区没有公共交通数据。出发前请再确认。`,
+  stillThere: ({ name }) => `你要求去掉 ${name}，但这份行程里还有它。应用前请再说一次，或在 App 里自己移除。`,
   nothingToChange: '不需要改动，行程保持原样。',
 }
 
@@ -88,6 +92,7 @@ const ja: Texts = {
     return `${name} は ${unique.length === 1 ? `${unique[0]} に2回` : unique.join('、')}入っています。何度も訪れる予定で問題ないかご確認ください。`
   },
   travelEstimated: ({ count }) => `${count} 区間の移動時間は、このエリアでは Google に公共交通のデータがないため、ウェブ上の情報による大まかな目安です。出発前にご確認ください。`,
+  stillThere: ({ name }) => `${name} を外すよう依頼されましたが、この旅程にまだ入っています。適用する前にもう一度依頼するか、アプリで外してください。`,
   nothingToChange: '変更の必要はありません。旅程はそのままです。',
 }
 

@@ -20,7 +20,7 @@ import { planRequestText } from './request-text.js'
 import { presentView, tripSummary } from './roles.js'
 
 // Job kinds for the commands that run in the background. A module that serves one registers a handler under the same name.
-export type JobKind = 'plan.draft' | 'plan.revise' | 'summarize' | 'retry_import' | 'answer'
+export type JobKind = 'plan.draft' | 'plan.revise' | 'summarize' | 'retry_import' | 'answer' | 'suggest' | 'set_travel'
 export type BackgroundCommand = Exclude<AsyncCommand, { kind: 'plan'; request: { kind: 'manual' } }>
 export type PlanCommand = Extract<AsyncCommand, { kind: 'plan' }>
 
@@ -78,6 +78,12 @@ export function createTripService({ db, queue, channelAccess, now = Date.now, fa
   }
 
   function requestSource(view: TripView, memberId: string, command: BackgroundCommand, discordSource?: Source): string | null {
+    if (command.kind === 'suggest') {
+      // From Discord the member's message is the source of the places found; from the app the job writes a short one itself.
+      if (!discordSource) return null
+      view.memory.sources.push(discordSource)
+      return discordSource.id
+    }
     if (command.kind !== 'plan' && command.kind !== 'answer') return null
     if (discordSource) {
       view.memory.sources.push(discordSource)
@@ -95,6 +101,19 @@ export function createTripService({ db, queue, channelAccess, now = Date.now, fa
     let root: PlanCommand | null = null
     let answers: string | undefined
     let clarify: Extract<Outcome, { kind: 'clarify' }> | null = null
+    if (command.kind === 'set_travel') {
+      const label = { transit: 'public transport', drive: 'car or scooter', walk: 'walking', bike: 'bike' }[command.travel]
+      return [
+        { kind: 'message', memberId, jobId, text: `Travel by ${label} for the whole trip.` },
+        { kind: 'status', jobId, state: 'working', steps: ['Switching every leg', 'Working out travel times'] },
+      ]
+    }
+    if (command.kind === 'suggest') {
+      return [
+        { kind: 'message', memberId, jobId, text: command.text?.trim() || 'Suggest places for this trip.', ...(command.date && { context: { date: command.date } }) },
+        { kind: 'status', jobId, state: 'working', steps: ['Searching the web for places', 'Finding them on Google Maps', 'Adding them as suggestions'] },
+      ]
+    }
     if (command.kind === 'plan' && command.request.kind !== 'manual') root = command
     else if (command.kind === 'answer') {
       const row = db.prepare('SELECT payload, result FROM job_queue WHERE trip_id = ? AND id = ?').get(view.trip.id, command.jobId)
@@ -209,7 +228,7 @@ export function createTripService({ db, queue, channelAccess, now = Date.now, fa
         const hours = lookup ? await prefetchManualFacts(db, tripId, actor.memberId, key, command as ManualPlanCommand, lookup, now()) : undefined
         return runManualJob(db, tripId, actor.memberId, key, command as ManualPlanCommand, hours)
       }
-      if (['plan', 'summarize', 'retry_import', 'answer'].includes(command.kind)) {
+      if (['plan', 'summarize', 'retry_import', 'answer', 'suggest', 'set_travel'].includes(command.kind)) {
         return background(actor.memberId, tripId, command as BackgroundCommand, key, discordSource)
       }
       if (command.kind === 'leave_trip' || command.kind === 'delete_trip') {

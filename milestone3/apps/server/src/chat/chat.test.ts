@@ -172,11 +172,6 @@ test('a day whose split lists someone who left can still be changed, by hand and
   const api = kit(t, [day3])
   const removed = await api.post('mia', { kind: 'remove_member', memberId: 'ben' })
   assert.equal(removed.statusCode, 200, removed.body)
-  // By hand: Ben is in Day 3's second group, and the day is checked without refusing him as a stranger.
-  const manual = await api.post('mia', { kind: 'plan', base, request: { kind: 'manual', changes: [{ kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T08:45:00+08:00' }] } })
-  assert.equal(manual.statusCode, 202, manual.body)
-  const job = (await api.get('mia', '/jobs/' + manual.json<{ jobId: string }>().jobId)).json<{ status: string; error?: unknown }>()
-  assert.equal(job.status, 'succeeded', JSON.stringify(job))
   // By the planner: the model is told who left, and its plan for the day passes the same check.
   const done = await api.ask('mia', day3Request)
   const result = (await api.get('mia', '/jobs/' + done)).json<{ status: string; result?: { kind: string } }>()
@@ -184,4 +179,10 @@ test('a day whose split lists someone who left can still be changed, by hand and
   const shown = JSON.parse(api.sent[0]).messages[1].content[0].text
   assert.match(shown, /"formerMembers":\[\{"id":"ben","name":"Ben"\}\]/)
   assert.match(String(JSON.parse(api.sent[0]).messages[0].content), /formerMembers have left the trip/)
+  // By hand (after the planner, because a member's own change is applied at once and moves the plan to version 2): Ben is in Day 3's second group, and the day is checked without refusing him as a stranger.
+  const manual = await api.post('mia', { kind: 'plan', base, request: { kind: 'manual', changes: [{ kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T08:45:00+08:00' }] } })
+  assert.equal(manual.statusCode, 202, manual.body)
+  const job = (await api.get('mia', '/jobs/' + manual.json<{ jobId: string }>().jobId)).json<{ status: string; error?: unknown }>()
+  assert.equal(job.status, 'succeeded', JSON.stringify(job))
+  assert.equal((await api.get('mia', '')).json<TripView>().accepted?.version, 2)
 })

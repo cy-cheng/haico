@@ -79,7 +79,8 @@ export type DecideAccess = { allowed: true } | { allowed: false; note: string }
  * An archived trip is read-only for everyone (see `archivedReason`).
  */
 export function decideAccess(view: Pick<TripView, 'trip' | 'members' | 'formerMembers'>, actor: string): DecideAccess {
-  if (applyPolicyOf(view) === 'organizer' && !isOrganizer(view, actor)) return { allowed: false, note: organizerOnlyNote(view) }
+  // The group is trusted as one: every member applies or keeps a change, whatever policy an older trip was stored with.
+  void view; void actor
   return { allowed: true }
 }
 

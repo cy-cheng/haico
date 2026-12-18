@@ -1,19 +1,57 @@
 import type { Candidate, Place, PlaceBranch, TripView } from '@waymark/contracts'
-import { distanceMeters } from '../links/maps.js'
+import { distanceMeters, similarNames } from '../links/maps.js'
 
 // One real place must be one candidate. Google can hand out the same building under two place IDs (the landmark and its visitor
 // entrance, "Taipei 101" twice), so a second place counts as the first when the name is the same and the two are a few steps apart.
 // Branches of a chain are far apart, so they stay separate.
 const sameBuildingMeters = 250
+// Google also names one site two ways ("Taipei 101" and "Taipei 101 Observatory", or one address under a temple and its recreation area).
+// Those count as one place when they are closer than this and either share an address or one name holds the other.
+const sameSiteMeters = 150
 
 export function normalizeName(value: string | undefined | null): string {
   return (value ?? '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
 }
 
+// What kind of place Google says this is, coarse enough to tell a mall, a shop or a station from the sight it is named after.
+const kinds: [string, RegExp][] = [
+  ['transit', /station|bus_stop|transit|subway|airport|ferry/],
+  ['shopping', /shopping_mall|department_store/],
+  ['store', /store|supermarket|market$/],
+  ['food', /restaurant|cafe|bakery|bar$|food/],
+  ['lodging', /lodging|hotel|hostel|resort/],
+]
+
+function kindOf(place: Place): string | null {
+  for (const type of [place.primaryType, ...(place.types ?? [])]) {
+    if (!type) continue
+    for (const [kind, pattern] of kinds) if (pattern.test(type)) return kind
+  }
+  return null
+}
+
+// What a longer name adds that marks another place (a shop of a chain, a mall, a station) and not another name for the same one.
+const otherPlaceWords = /店|門市|门市|分行|分店|商場|商场|購物|购物|百貨|百货|站|branch|store|shop|outlet|mall|station|hotel|cafe|restaurant/
+
+function holds(x: string, y: string): boolean {
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x]
+  return short.length >= 2 && long.includes(short) && !otherPlaceWords.test(long.replace(short, ''))
+}
+
 export function samePlace(a: Place, b: Place): boolean {
   if (a.id === b.id) return true
-  if (!a.coordinates || !b.coordinates || !normalizeName(a.name) || normalizeName(a.name) !== normalizeName(b.name)) return false
-  return distanceMeters(a.coordinates, b.coordinates) <= sameBuildingMeters
+  const x = normalizeName(a.name)
+  const y = normalizeName(b.name)
+  if (!a.coordinates || !b.coordinates || !x || !y) return false
+  const meters = distanceMeters(a.coordinates, b.coordinates)
+  if (x === y) return meters <= sameBuildingMeters
+  if (meters > sameSiteMeters) return false
+  const [kindA, kindB] = [kindOf(a), kindOf(b)]
+  if (kindA && kindB && kindA !== kindB) return false
+  // Shops and restaurants of one building share its address, so only a sight (or a place of unknown type) is the same by address alone.
+  const address = normalizeName(a.address)
+  if (address && address === normalizeName(b.address) && !kindA && !kindB) return true
+  return similarNames(a.name, b.name) && holds(x, y)
 }
 
 /** The candidate that already holds this place (same ID, or the same named place a few steps away), whatever its state. */

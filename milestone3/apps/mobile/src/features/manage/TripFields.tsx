@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
-import { View } from 'react-native'
-import { Heading, Input, Meta, p } from '../../ui/primitives'
+import { Pressable, Text, View } from 'react-native'
+import { Heading, Input, Meta, font, p } from '../../ui/primitives'
 import { formatOffset, utcOffsetMinutes } from '../../ui/timezones'
 import { describeRange, isRealDate } from './dates'
-import { deviceTimezone, type TripForm } from './create-trip'
+import { deviceTimezone, transportChoices, type TripForm } from './create-trip'
 import { DateRangeSheet, PickerField, TimeZoneSheet } from './pickers'
 import { card, Row } from './rows'
 
@@ -63,8 +63,21 @@ export function TripFields({ form, set, disabled, openDates, openZone, dateHint 
       {field('Cities', 'Cities, separated by commas', 'cities', { placeholder: 'e.g. Lisbon, Porto', maxLength: 400 })}
       {field('Stay', 'Where you are staying', 'stay', { placeholder: 'e.g. Hotel near the station', maxLength: 200 })}
       {field('Flights', 'Flights', 'flights', { placeholder: 'e.g. Arrive 10:30', maxLength: 200 })}
-      {field('Pace', 'Pace, separated by commas', 'pace', { placeholder: 'e.g. Relaxed, Foodie', maxLength: 400 }, true)}
+      {field('Pace', 'Pace, separated by commas', 'pace', { placeholder: 'e.g. Relaxed, Foodie', maxLength: 400 })}
+      <Row label="Travel" last top>
+        <View accessibilityRole="radiogroup" accessibilityLabel="How the group gets around" style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 8 }}>
+          {transportChoices.map(({ mode, label }) => {
+            const on = form.transport === mode
+            return <Pressable key={mode} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} accessibilityLabel={label} disabled={disabled}
+              onPress={() => set('transport')(mode)}
+              style={({ pressed }) => ({ minHeight: 36, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1.5, justifyContent: 'center',
+                borderColor: on ? p.ink : p.line2, backgroundColor: on ? p.hl : 'transparent', opacity: pressed ? 0.7 : 1 })}>
+              <Text style={[font('body', on ? 700 : 500), { fontSize: 13.5, color: p.ink }]}>{label}</Text>
+            </Pressable>
+          })}
+        </View>
+      </Row>
     </View>
-    <Meta color={p.soft}>Separate cities and pace words with commas. You can leave these empty.</Meta>
+    <Meta color={p.soft}>Separate cities and pace words with commas. You can leave these empty. Travel times between stops follow how you get around.</Meta>
   </>
 }

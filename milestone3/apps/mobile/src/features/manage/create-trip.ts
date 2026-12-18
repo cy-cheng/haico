@@ -1,4 +1,4 @@
-import type { ChannelInfo, NewTrip } from '@waymark/contracts'
+import type { ChannelInfo, NewTrip, TravelMode } from '@waymark/contracts'
 import { RequestError } from '../../platform/api'
 
 // The create-trip form, kept free of React so tests can run it. The rules mirror readNewTrip in apps/server/src/trip/lifecycle.ts:
@@ -7,9 +7,17 @@ import { RequestError } from '../../platform/api'
 export type TripForm = {
   name: string; firstDate: string; lastDate: string; timezone: string
   cities: string; stay: string; flights: string; pace: string
+  /** How the group gets around: a TravelMode. Plans time every leg for it. */
+  transport: TravelMode
 }
 
-export const emptyForm = (timezone: string): TripForm => ({ name: '', firstDate: '', lastDate: '', timezone, cities: '', stay: '', flights: '', pace: '' })
+export const emptyForm = (timezone: string): TripForm => ({ name: '', firstDate: '', lastDate: '', timezone, cities: '', stay: '', flights: '', pace: '', transport: 'transit' })
+
+/** The choices the trip form offers, in order, with the words it shows. A scooter counts as driving. */
+export const transportChoices: readonly { mode: TravelMode; label: string }[] = [
+  { mode: 'transit', label: 'Public transport' }, { mode: 'drive', label: 'Car or scooter' }, { mode: 'walk', label: 'Walking' }, { mode: 'bike', label: 'Bike' },
+]
+export const transportLabel = (mode: TravelMode | undefined) => transportChoices.find((item) => item.mode === (mode ?? 'transit'))?.label ?? 'Public transport'
 
 /** The device's time zone, or UTC where the runtime does not report one. */
 export function deviceTimezone(): string {
@@ -29,7 +37,7 @@ const list = (value: string) => value.split(/[,、\n]/).map((item) => item.trim(
 
 type Parsed = {
   name: string; firstDate: string; lastDate: string; timezone: string
-  cities: string[]; stay: string; flights: string; pace: string[]
+  cities: string[]; stay: string; flights: string; pace: string[]; transport: TravelMode
 }
 export type ParsedForm = { ok: true; value: Parsed } | { ok: false; message: string }
 
@@ -60,7 +68,7 @@ export function parseTripForm(form: TripForm): ParsedForm {
   if (cities.length > 20 || pace.length > 20) return fail('List at most 20 cities and 20 pace words.')
   if ([...cities, ...pace].some((item) => item.length > 80)) return fail('Keep each city or pace word to 80 characters or fewer.')
   if (stay.length > 200 || flights.length > 200) return fail('Keep the stay and flights notes to 200 characters or fewer.')
-  return { ok: true, value: { name, firstDate: form.firstDate.trim(), lastDate: form.lastDate.trim(), timezone, cities, stay, flights, pace } }
+  return { ok: true, value: { name, firstDate: form.firstDate.trim(), lastDate: form.lastDate.trim(), timezone, cities, stay, flights, pace, transport: form.transport ?? 'transit' } }
 }
 
 export type Built = { ok: true; trip: NewTrip } | { ok: false; message: string }
@@ -69,9 +77,11 @@ export type Built = { ok: true; trip: NewTrip } | { ok: false; message: string }
 export function buildNewTrip(form: TripForm, channelId: string): Built {
   const parsed = parseTripForm(form)
   if (!parsed.ok) return parsed
-  const { name, firstDate, lastDate, timezone, cities, pace, stay, flights } = parsed.value
+  const { name, firstDate, lastDate, timezone, cities, pace, stay, flights, transport } = parsed.value
   const trip: NewTrip = { name, channelId, timezone, firstDate, lastDate }
-  if (cities.length || pace.length || stay || flights) trip.details = { cities, stay: stay || null, flights: flights || null, pace }
+  if (cities.length || pace.length || stay || flights || transport !== 'transit') {
+    trip.details = { cities, stay: stay || null, flights: flights || null, pace, ...(transport !== 'transit' && { transport }) }
+  }
   return { ok: true, trip }
 }
 

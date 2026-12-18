@@ -13,6 +13,7 @@ export function formFromTrip(trip: TripInfo): TripForm {
   return {
     name: trip.name, firstDate: trip.firstDate, lastDate: trip.lastDate, timezone: trip.timezone,
     cities: joined(trip.details?.cities ?? []), stay: trip.details?.stay ?? '', flights: trip.details?.flights ?? '', pace: joined(trip.details?.pace ?? []),
+    transport: trip.details?.transport ?? 'transit',
   }
 }
 
@@ -35,6 +36,7 @@ export function buildTripPatch(trip: TripInfo, form: TripForm): PatchResult {
   if (!same(next.pace, trip.details?.pace ?? [])) details.pace = next.pace
   if ((next.stay || null) !== (trip.details?.stay ?? null)) details.stay = next.stay || null
   if ((next.flights || null) !== (trip.details?.flights ?? null)) details.flights = next.flights || null
+  if (next.transport !== (trip.details?.transport ?? 'transit')) details.transport = next.transport
   if (Object.keys(details).length) patch.details = details
   return { ok: true, patch: Object.keys(patch).length ? patch : null }
 }
@@ -94,8 +96,7 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 export function impactMessage(impact: PlanImpact): string {
   const parts: string[] = []
   if (impact.newVersion) {
-    parts.push(`${impact.reason} makes the accepted itinerary a new version.`)
-    parts.push(impact.confirmations > 0 ? `${plural(impact.confirmations, 'confirmation')} will be cleared, so everyone has to confirm again.` : 'Everyone will need to confirm it again.')
+    parts.push(`${impact.reason} moves every day of the itinerary, as a new version. The one before stays in the version history.`)
   } else {
     parts.push(`${impact.reason} makes the pending proposals out of date.`)
   }

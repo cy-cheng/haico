@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import type { Mode, RouteOption } from '@waymark/contracts'
+import type { Mode, RouteOption, TravelMode } from '@waymark/contracts'
 import { MapCanvas, type MapPin, type MapSegment } from '../../ui/MapCanvas'
 import {
   Button, Copy, ErrorText, Icon, IconButton, Mono, Title, categoryOf, font, modeColors, modeIcon, openExternal, p, stroke,
@@ -9,6 +9,7 @@ import { ScreenHeader } from '../../ui/nav'
 import { useWide, wide } from '../../ui/layout'
 import { LegChips } from './ItineraryList'
 import { durationText, fareText, modeLabels, type Segment } from './model'
+import { startModes, travelOfModes } from './travel-modes'
 import { Sheet, SheetDone } from './Sheet'
 
 // Transport (#9, Transit.dc.html): route strip, radio rows with collapsible steps, Google Maps + Use, mode filter sheet.
@@ -18,12 +19,23 @@ const dashes: Record<Mode, string | undefined> = { rail: undefined, bus: '10 7',
 const filterLabel = (mode: Mode) => mode === 'rail' ? 'Rail' : modeLabels[mode]
 const mainMode = (option: RouteOption): Mode => option.steps.find((step) => step.mode !== 'walk')?.mode ?? option.steps[0]?.mode ?? 'walk'
 
-export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExternal }: {
+const mapsMode = (modes: readonly Mode[]) => modes.length === 1 && modes[0] === 'drive' ? 'driving' : modes.length === 1 && modes[0] === 'walk' ? 'walking'
+  : modes.length === 1 && modes[0] === 'bike' ? 'bicycling' : 'transit'
+
+export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExternal, travel, shared, onShared, onTravel }: {
   segment: Segment; busy: boolean; onLoad(modes: Mode[]): Promise<RouteOption[]>; onUse(option: RouteOption): void
+  /** The trip's travel mode, `TripInfo.details.transport`. */ travel?: TravelMode
+  /** The filter last chosen on any leg in this session; every leg opens with it, so a choice is not made again leg by leg. */
+  shared?: readonly Mode[] | null
+  onShared?(modes: Mode[]): void
+  /** Switches how the whole trip travels (the `set_travel` command): every leg, not only this one. */
+  onTravel?(travel: TravelMode): void
   onBack(): void
   /** Opens an https link (Google Maps). Defaults to the system browser. */ onExternal?(url: string): void
 }) {
-  const [modes, setModes] = useState<Mode[]>(['rail', 'bus'])
+  const [modes, setModes] = useState<Mode[]>(() => shared?.length ? [...shared] : startModes(travel))
+  // On by default: a group that drives wants every leg by car, not this one only.
+  const [everyLeg, setEveryLeg] = useState(true)
   const [filter, setFilter] = useState<Mode[] | null>(null)
   const [options, setOptions] = useState<RouteOption[] | null>(null)
   const [loading, setLoading] = useState(true)
@@ -52,9 +64,15 @@ export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExtern
   const fromLabel = segment.fromLabel ?? segment.title.split(' → ')[0] ?? segment.title
   const toLabel = segment.toLabel ?? segment.title.split(' → ')[1] ?? ''
   const route = chosen ? mainMode(chosen) : null
-  const maps = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(fromLabel)}&destination=${encodeURIComponent(toLabel)}&travelmode=transit`
+  const maps = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(fromLabel)}&destination=${encodeURIComponent(toLabel)}&travelmode=${mapsMode(modes)}`
   const closeFilter = () => {
-    if (filter && (filter.length !== modes.length || filter.some((mode) => !modes.includes(mode)))) setModes(allModes.filter((mode) => filter.includes(mode)))
+    if (filter && (filter.length !== modes.length || filter.some((mode) => !modes.includes(mode)))) {
+      const next = allModes.filter((mode) => filter.includes(mode))
+      setModes(next)
+      onShared?.(next)
+      const whole = travelOfModes(next)
+      if (everyLeg && whole && whole !== (travel ?? 'transit')) onTravel?.(whole)
+    }
     setFilter(null)
   }
   const openLink = (url: string) => onExternal ? onExternal(url) : void openExternal(url).catch(() => undefined)
@@ -140,6 +158,17 @@ export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExtern
           </Pressable>
         })}
       </View>
+      {!!onTravel && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: everyLeg }} accessibilityLabel="Use for every leg of the trip"
+        onPress={() => setEveryLeg((value) => !value)}
+        style={({ pressed }) => ({ marginTop: 14, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, opacity: pressed ? 0.7 : 1 })}>
+        <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: p.ink, backgroundColor: everyLeg ? p.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+          {everyLeg && <Icon name="check" size={13} color={p.onaccent} strokeWidth={3.4} />}
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[font('body', 700), { fontSize: 14, color: p.ink }]}>Use for every leg of the trip</Text>
+          <Text style={[font('body', 400), { fontSize: 12.5, color: p.muted }]}>Car, walking, bike or public transport becomes the trip's way of getting around, and every travel time is worked out again.</Text>
+        </View>
+      </Pressable>}
       <SheetDone style={{ marginTop: 14 }} />
     </Sheet>
   const filterButton = <IconButton icon="filter" variant="outline" size={44} iconSize={20} badge={modes.length} accessibilityLabel={`Filter transport, ${modes.length} modes`} onPress={() => setFilter(modes)} />

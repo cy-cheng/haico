@@ -103,3 +103,12 @@ test('the day choices show each day with its free window', () => {
   assert.deepEqual(dayOptions(view).map((option) => option.detail), dates.map((date) => gaps(date).length ? `Free ${gaps(date)[0]}` : 'No free time'))
   assert.deepEqual(dayOptions(empty()).map((option) => option.detail), [undefined, undefined, undefined])
 })
+
+test('with suggestions on, the quick buttons end with Find places for the selected day, and by default they are unchanged', () => {
+  const view = { trip: { firstDate: '2026-11-20', lastDate: '2026-11-22' }, accepted: null } as never
+  assert.deepEqual(quickPrompts(view, '2026-11-21').map((prompt) => prompt.label), ['Plan our 3 days'])
+  assert.deepEqual(quickPrompts(view, '2026-11-21', true).at(-1), { label: 'Find places for Day 2', text: 'Find places for Day 2', suggest: true, context: { date: '2026-11-21' } })
+  assert.deepEqual(quickPrompts(view, 'nope', true).at(-1), { label: 'Find places to visit', text: 'Find places to visit', suggest: true })
+  const oneDay = { trip: { firstDate: '2026-11-20', lastDate: '2026-11-20' }, accepted: null } as never
+  assert.deepEqual(quickPrompts(oneDay, '2026-11-20', true).at(-1), { label: 'Find places to visit', text: 'Find places to visit', suggest: true })
+})

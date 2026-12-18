@@ -9,7 +9,7 @@ import { useConfirm } from '../../ui/confirm'
 import type { PressState } from '../../ui/hover'
 import { collectionSummary, readsNotice, scopeChoices } from './collection'
 import { buildTripPatch, dateChange, dateChangeHint, formFromTrip, impactMessage, planImpact, updateErrorMessage } from './trip-edit'
-import type { TripForm } from './create-trip'
+import { transportLabel, type TripForm } from './create-trip'
 import { card, Pill, Row } from './rows'
 import { DangerZone, DeleteSheet, MembersCard, OrganizerCard, TransferSheet, type AccessActions } from './AccessCards'
 import { TripFields, useTripPickers, zoneText } from './TripFields'
@@ -106,6 +106,7 @@ export function ManageScreen({ view, actor, busy, adminBusy = busy, writesOff, a
         </Row>
         <Row label="Stay">{details?.stay ? <Copy size={15} weight={500} style={common.grow}>{details.stay}</Copy> : <Missing />}</Row>
         <Row label="Flights">{details?.flights ? <Copy size={15} weight={500} style={common.grow}>{details.flights}</Copy> : <Missing />}</Row>
+        <Row label="Travel"><Copy size={15} weight={500} style={common.grow}>{transportLabel(details?.transport)}</Copy></Row>
         <Row label="Pace" last>
           {details?.pace.length ? <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {details.pace.map((pace, index) => index === 0
@@ -196,9 +197,6 @@ export function ManageScreen({ view, actor, busy, adminBusy = busy, writesOff, a
           </View>
           <View style={common.grow}>
             <Copy size={14} weight={700}>{`v${accepted.version} · Saved`}</Copy>
-            <View accessible accessibilityLabel={`${accepted.confirmedBy.length} of ${view.members.length} confirmed`}>
-              <Mono size={12} weight={400} color={p.soft} style={{ marginTop: 2 }}>{accepted.confirmedBy.length} / {view.members.length}</Mono>
-            </View>
           </View>
         </View>}
         {canStart && <View style={{ gap: 8 }}>

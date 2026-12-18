@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AppState, BackHandler, Linking, Platform, Share, StatusBar, Text, View } from 'react-native'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context'
-import type { ApplyPolicy, AsyncCommand, ExitCommand, Itinerary, Member, Mode, NewTrip, PlanContext, PlanRequest, PlanningOption, Proposal, StopIssue, SyncCommand, TripInfo, TripView } from '@waymark/contracts'
+import type { ApplyPolicy, AsyncCommand, ExitCommand, Itinerary, Member, Mode, NewTrip, PlanContext, PlanRequest, PlanningOption, Proposal, StopIssue, SyncCommand, TravelMode, TripInfo, TripPatch, TripView } from '@waymark/contracts'
 import { actionKey, createApiClient, inviteBase, RequestError, type Destination, type NewTripTarget, type WaymarkClient } from './src/platform/api'
 import {
   beginLogin, beginWebLogin, clearPendingLink, clearSession, finishLogin, loadPendingLink, loadSession, msUntilExpiry, revokeSession, saveSession,
@@ -22,6 +22,8 @@ import { ChatHeader, ChatScreen, votesLine, type ChatContext, type ChatEntry, ty
 import { firstChangedDate, wantsFullDraft } from './src/features/chat/diff'
 import { editHint, withCurrentHints } from './src/features/chat/proposals'
 import { baseOf, isStaleBase, sendOnLatest } from './src/features/chat/resend'
+import { suggestCommand } from './src/features/suggest/suggestions'
+import type { SuggestActions } from './src/features/suggest/SuggestUi'
 import { dateFromText, dayContext, dayLabel, dayOptions, pollInstruction, pollTarget, quickPrompts, windowLabel, type QuickPrompt, type Window } from './src/features/chat/prompts'
 import { CreateTripScreen } from './src/features/manage/CreateTripScreen'
 import { ManageScreen } from './src/features/manage/ManageScreen'
@@ -188,6 +190,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   const inflight = useRef(new Set<string>())
   const [clarify, setClarify] = useState<Clarification | null>(null)
   const [context, setContext] = useState<ChatContext | null>(null)
+  // The transport filter last chosen on a leg, shared by every leg for this session (null: each leg starts from the trip's own mode).
+  const [legFilter, setLegFilter] = useState<Mode[] | null>(null)
   const [editing, setEditing] = useState('')
   // Changing a proposal with AI ends with that proposal: once it is applied, kept or replaced, later messages are new requests.
   useEffect(() => { if (editing && view && !view.pending.some((entry) => entry.id === editing)) setEditing('') }, [view, editing])
@@ -743,7 +747,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     const local = view ? withCurrentHints(chat, view.pending.map((entry) => entry.id), editing) : chat
     if (!sharedOn || !view || !member) return local
     const thread = buildThread({
-      entries: shared.entries, viewerId: member.id, people: view, proposals: knownProposals, unavailable: unreadable, claimed, echoes, picks,
+      entries: shared.entries, viewerId: member.id, people: view, trip: view, proposals: knownProposals, unavailable: unreadable, claimed, echoes, picks,
       before: (entry) => entry.status === 'pending' ? view.accepted?.itinerary ?? null : entry.base.planVersion > 0 ? baseMap[entry.base.planVersion] ?? null : null,
       detail: (option) => optionDetail(view, option),
     })
@@ -792,7 +796,9 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           if (target?.entryId) setChat((old) => old.map((entry) => entry.kind === 'choice' && entry.id === target.entryId ? { ...entry, jobIds: [...(entry.jobIds ?? []), accepted] } : entry))
           void syncChat(tripId)
         }
-        for (let pass = 0; pass < 40 && active.current; pass += 1) {
+        // A web search takes longer than a plan: keep checking for about four minutes.
+        const passes = cmd.kind === 'suggest' ? 130 : 40
+        for (let pass = 0; pass < passes && active.current; pass += 1) {
           const job = await client.job(tripId, jobId)
           if (!active.current) return
           if (job.status === 'cancelled') throw new Error('The trip server cancelled this request.')
@@ -806,7 +812,12 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
             if (target && preview) await pause(Math.max(0, startedAt + steps.length * 650 - Date.now()))
             if (!active.current) return
             const fresh = await refresh(tripId)
-            if (result.kind === 'proposal') {
+            if (result.kind === 'proposal' && result.applied) {
+              // A member's own change is made at once for the group: no proposal to review, just say it is saved and how to undo it.
+              setClarify(null)
+              setEditing('')
+              setNotice(`Saved as version ${fresh.accepted?.version ?? ''}. Version history can bring back the one before.`)
+            } else if (result.kind === 'proposal') {
               setClarify(null)
               setEditing('')
               if (target) {
@@ -826,10 +837,16 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
             } else if (result.kind === 'answer') {
               // Nothing to change: the AI's note, and no proposal to review. On a server the conversation shows it itself, except under a
               // saved-poll card of this device that already owns this job.
+              // A new travel mode is started from a leg or the trip form: the person stays there and sees a notice.
+              if (cmd.kind === 'set_travel') { setNotice(result.notes[0] ?? result.title ?? 'Travel times updated.'); return }
               setClarify(null)
               setEditing('')
               if (!target) { setTab('chat'); setStack([]) }
-              if (!sharedOn || target?.entryId) setChat((old) => [...old, { kind: 'nothing', id: `nothing-${jobId}`, notes: result.notes }])
+              if (!sharedOn || target?.entryId) setChat((old) => [...old, { kind: 'nothing', id: `nothing-${jobId}`, notes: result.notes, ...(result.title && { title: result.title }) }])
+            } else if (result.kind === 'suggestions') {
+              // The new places are already in the refreshed trip (Suggested by AI); the thread has the note and the names.
+              const added = result.candidateIds.length
+              setNotice(added ? `Waymark suggested ${added} ${added === 1 ? 'place' : 'places'}. Keep the ones you like.` : result.note || 'Waymark found no new places.')
             } else if (result.kind === 'clarify') {
               const asked = jobId
               setTab('chat')
@@ -852,7 +869,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         if (sharedOn && jobId && active.current) await syncChat(tripId)
         if (target && active.current) setWorking(null)
       }
-    }, cmd.kind === 'retry_import' ? 'Re-analyzing source…' : 'Preparing your preview…')
+    }, cmd.kind === 'retry_import' ? 'Re-analyzing source…' : cmd.kind === 'suggest' ? 'Finding places…' : cmd.kind === 'set_travel' ? 'Updating travel times…' : 'Preparing your preview…')
   }
 
   function plan(request: PlanRequest, replacesProposalId?: string, target?: ChatTarget): Promise<boolean> {
@@ -862,6 +879,18 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       view, replaces: replacesProposalId, request, error: () => lastError.current, reload: () => refresh(tripId),
       send: (snapshot, replaces) => work({ kind: 'plan', base: baseOf(snapshot), request, replacesProposalId: replaces }, target),
     })
+  }
+
+  /** How the whole trip gets around: every leg switches and is timed again on the server (`set_travel`). */
+  function setTravel(travel: TravelMode): Promise<boolean> {
+    if (!view) return Promise.resolve(false)
+    return work({ kind: 'set_travel', travel })
+  }
+
+  /** Suggest places: Waymark searches the web and adds what it finds as suggestions. `day` is the trip day the person is looking at, if any. */
+  function suggestPlaces(text: string, day?: string | null): Promise<boolean> {
+    if (!view) return Promise.resolve(false)
+    return work(suggestCommand(text, day, dateRange(view.trip.firstDate, view.trip.lastDate)))
   }
 
   /**
@@ -883,7 +912,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
 
   /** A quick button under the first AI message: a whole-trip draft, or a day (and free window) taken from the trip's own plan. */
   function quick(prompt: QuickPrompt) {
-    if (prompt.context) askFrom(prompt.context.date, null, prompt.text, prompt.context.window)
+    if (prompt.suggest) void suggestPlaces('', prompt.context?.date)
+    else if (prompt.context) askFrom(prompt.context.date, null, prompt.text, prompt.context.window)
     else sendChat(prompt.text, { context: undefined, editing: '', clarify: null })
   }
 
@@ -1110,9 +1140,10 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
     return client.routes(tripId, version, from, to, modes)
   }, [client, tripId, version, from, to])
 
-  /** "Restore this version": a manual plan that opens as a proposal. A refusal is explained in words that say what to do next. */
+  /** "Restore this version": a manual plan, made at once; back on Trip afterwards. A refusal is explained in words that say what to do next. */
   async function restoreVersion(version: number) {
     const done = await plan({ kind: 'manual', changes: [{ kind: 'restore_version', version }] })
+    if (done && active.current) { setStack([]); setTab('trip') }
     if (!done && lastError.current && !readOnly) {
       const text = restoreFailure(lastError.current, version)
       if (lastError.current instanceof RequestError) setFailure({ message: text.message, hint: text.hint })
@@ -1139,9 +1170,6 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
 
   function renderScreen(snapshot: TripView, actor: string) {
     const accepted = snapshot.accepted
-    // Under the organizer-only apply policy a member sees who can apply instead of the buttons.
-    const access = decideAccess(snapshot, actor)
-    const decideNote = access.allowed ? undefined : access.note
     if (screen?.kind === 'memory') return <MemoryScreen view={snapshot} busy={locked} onPlace={showPlace} onRetry={features.reanalyze ? (sourceId) => work({ kind: 'retry_import', sourceId }) : undefined} onExternal={secureExternal}
       onResolve={features.placeLookup ? (candidateId, placeId) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'resolve', candidateId, placeId } }) : undefined}
       onSearch={(query) => client.search(tripId, query)}
@@ -1188,7 +1216,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           setStack((current) => current.filter((entry) => !(entry.kind === 'proposal' && entry.id === screen.id)))
         }
       })
-      return <ProposalScreen key={proposal.id} proposal={proposal} view={snapshot} busy={locked} decideNote={decideNote} onPlace={showPlace}
+      return <ProposalScreen key={proposal.id} proposal={proposal} view={snapshot} busy={locked} onPlace={showPlace}
         onApply={() => decide('apply')} onReject={() => decide('reject')} onEdit={features.planning ? () => {
           selectTab('chat')
           setContext(null)
@@ -1198,20 +1226,26 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         } : undefined} />
     }
     if (screen?.kind === 'transport') return <TransportScreen key={`${screen.segment.from}/${screen.segment.to}`} segment={screen.segment}
-      busy={locked} onLoad={loadRoutes} onUse={(option) => plan({ kind: 'manual', changes: [{
+      busy={locked} onLoad={loadRoutes} onUse={(option) => void plan({ kind: 'manual', changes: [{
         kind: 'choose_route', fromStopId: screen.segment.from, toStopId: screen.segment.to, optionId: option.id,
-      }] })} onBack={back} onExternal={secureExternal} />
-    if (tab === 'map') return <MapScreen view={snapshot} busy={locked} onPlace={showPlace} onAsk={features.planning ? (text) => askFrom(date, 'Map', text) : undefined}
+      }] }).then((done) => { if (done && active.current) back() })} onBack={back} onExternal={secureExternal} travel={snapshot.trip.details?.transport}
+      shared={legFilter} onShared={setLegFilter} onTravel={writeBlock ? undefined : (travel) => { setLegFilter(null); void setTravel(travel) }} />
+    // Keep is a Want vote (the place becomes the group's); Not interested skips it. Suggest places needs the server's web search.
+    const suggest: SuggestActions = {
+      onKeep: (id) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'vote', candidateId: id, value: 'check' } }),
+      onSkip: (id) => excludePlace(id),
+      ...(features.suggestions && { onSuggest: (text: string) => void suggestPlaces(text, tab === 'trip' ? date : null) }),
+    }
+    if (tab === 'map') return <MapScreen view={snapshot} busy={locked} suggest={suggest} onPlace={showPlace} onAsk={features.planning ? (text) => askFrom(date, 'Map', text) : undefined}
       onRemove={(id) => excludePlace(id)} selection={mapSelection} onSelection={setMapSelection}
       onEdit={(edit) => command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit })} onSearch={(query) => client.search(tripId, query)} placeSearch={features.placeLookup}
       renderDetails={(id, sheet) => {
         const entry = snapshot.memory.candidates.find((candidate) => candidate.id === id)
         return entry ? placeDetails(entry, sheet) : null
       }} />
-    if (tab === 'trip') return <TripScreen view={snapshot} date={date} onDate={(day) => { setDate(day); setDateChosen(true) }} mode={tripMode} onMode={setTripMode} actor={actor} busy={locked} onPlace={showPlace}
+    if (tab === 'trip') return <TripScreen view={snapshot} suggest={suggest} date={date} onDate={(day) => { setDate(day); setDateChosen(true) }} mode={tripMode} onMode={setTripMode} actor={actor} busy={locked} onPlace={showPlace}
       readOnlyReason={writeBlock} issues={issues} onClearIssues={() => setIssues(null)} onHistory={() => push({ kind: 'history' })}
       onTransport={features.routes ? (value) => push({ kind: 'transport', segment: value }) : undefined} onAsk={features.planning ? (value, text, window) => askFrom(value, 'Trip', text, window) : undefined} onProposal={showProposal}
-      onConfirm={() => { if (accepted) void command({ kind: accepted.confirmedBy.includes(actor) ? 'unconfirm' : 'confirm', planVersion: accepted.version }) }}
       // Inline Apply / Keep original on the Trip bar (#6): stay on Trip, on this day.
       onDecide={(proposalId, action) => void command({ kind: 'decide', proposalId, action }, async (next) => {
         recordDecision(proposalId, action, next.accepted?.version ?? (view?.accepted?.version ?? 0) + (action === 'apply' ? 1 : 0))
@@ -1224,13 +1258,20 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       // The edit form shows a refusal (e.g. TRIP_DAYS_IN_USE) itself, so this calls the client directly and lets errors through.
       onUpdateTrip={async (patch) => {
         if (writeBlock) throw new Error(writeBlock)
-        let next: TripView
-        try {
-          next = await client.command(tripId, { kind: 'update_trip', ...patch } as SyncCommand, actionKey())
-        } catch (err) {
-          throw refusalOf(err)
+        // A new way of getting around changes every leg, so it goes through set_travel; the other details are saved as they are.
+        const { transport, ...rest } = patch.details ?? {}
+        const others: TripPatch = { ...patch, ...(patch.details && { details: rest }) }
+        if (others.details && !Object.keys(others.details).length) delete others.details
+        if (Object.keys(others).length) {
+          let next: TripView
+          try {
+            next = await client.command(tripId, { kind: 'update_trip', ...others } as SyncCommand, actionKey())
+          } catch (err) {
+            throw refusalOf(err)
+          }
+          if (active.current) { setView(next); remember(next) }
         }
-        if (active.current) { setView(next); remember(next) }
+        if (transport) { setLegFilter(null); void setTravel(transport) }
       }}
       onConnect={onConnectPreview} onSignIn={onSignIn} onExit={exit} exitLabel={disconnectLabel} onResetDemo={onResetDemo}
       connection={shownConnection}
@@ -1250,7 +1291,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         if (accepted) void task(async () => shareCalendar(await client.calendar(tripId, accepted.version), `waymark-v${accepted.version}.ics`), 'Preparing calendar…')
       }} />
     return <ChatScreen offline={preview} readOnly={readOnly ? 'You are offline. Chat needs a connection.' : archived ? 'This trip is archived. Chat is read only.' : undefined}
-      readOnlyPlaceholder={readOnly ? 'Offline' : 'Archived'} decideNote={decideNote} planning={features.planning} context={context} view={snapshot} busy={locked} conversation={conversation} clarify={openQuestion}
+      readOnlyPlaceholder={readOnly ? 'Offline' : 'Archived'} planning={features.planning} suggestions={features.suggestions && features.planning} context={context} view={snapshot} busy={locked} conversation={conversation} clarify={openQuestion}
       history={sharedOn ? { loading: chatNet.loading, error: chatNet.error, onRetry: () => { setChatNet((old) => ({ ...old, loading: true, error: '' })); void syncChat(snapshot.trip.id) },
         earlier: shared.hasMore, loadingEarlier: chatNet.earlier, onEarlier: () => void loadEarlier() } : undefined}
       date={date} refreshing={refreshing} onRefresh={() => void reloadTrip()} onQuick={quick} onDayPick={pickDay}

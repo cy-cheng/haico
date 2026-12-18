@@ -47,7 +47,7 @@ function server(t: TestContext, file = ':memory:') {
   return { db, app, close, post, get, plan }
 }
 
-test('a replacement compares its final schedule with the accepted itinerary and preserves its sources', async t => {
+test('a member\u2019s manual edit is applied at once as the next version, replacing a pending proposal and keeping its sources', async t => {
   const api = server(t)
   const first = await api.get('')
   const original = first.json<TripView>()
@@ -58,7 +58,10 @@ test('a replacement compares its final schedule with the accepted itinerary and 
   ], 'p7')
   const job = await api.plan(request, 'edit')
   assert.ok(job.status === 'succeeded' && job.result.kind === 'proposal')
+  // The group acts as one: no Apply press is needed for a member's own change.
+  assert.equal(job.result.applied, true)
   const proposal = (await api.get('/proposals/' + job.result.proposalId)).json<Proposal>()
+  assert.equal(proposal.status, 'accepted')
   assert.equal(proposal.differences.length, 3)
   const changes = proposal.differences.join('\n')
   assert.match(changes, /Remove Chiang Kai-shek Memorial Hall/)
@@ -66,9 +69,10 @@ test('a replacement compares its final schedule with the accepted itinerary and 
   assert.match(changes, /Change Longshan Temple/)
   assert.doesNotMatch(changes, /departure/)
   const view = (await api.get('')).json<TripView>()
-  assert.deepEqual(view.accepted, original.accepted)
+  assert.deepEqual(view.accepted, { version: 2, itinerary: proposal.preview, confirmedBy: [] })
+  assert.equal(original.accepted?.version, 1)
   assert.equal(view.memory.revision, original.memory.revision)
-  assert.deepEqual(view.pending.map(p => p.id), [proposal.id])
+  assert.deepEqual(view.pending, [])
   assert.equal((await api.get('/proposals/p7')).json<Proposal>().status, 'stale')
   const appSources = view.memory.sources.filter(source => source.origin === 'app')
   assert.equal(appSources.length, 1)
@@ -79,31 +83,32 @@ test('a replacement compares its final schedule with the accepted itinerary and 
   assert.match(appSources[0].text, /Add Bopiliao Historic Block/)
   assert.doesNotMatch(appSources[0].text, /[{}"]|retime_day|remove_stop/)
   for (const sourceId of ['m3', 'm1', 'm2', 'ky1', appSources[0].id]) assert.ok(proposal.sourceIds.includes(sourceId))
+  // Applying it again is refused: it is already decided.
   const sync = { kind: 'decide', proposalId: proposal.id, action: 'apply' }
   assert.equal((await api.post(sync, 'edit')).json().error.code, 'KEY_REUSED')
-  const applied = await api.post(sync, 'apply')
-  assert.equal(applied.statusCode, 200)
-  assert.deepEqual(applied.json<TripView>().accepted, { version: 2, itinerary: proposal.preview, confirmedBy: [] })
+  assert.equal((await api.post(sync, 'apply')).json().error.code, 'ALREADY_DECIDED')
   assert.deepEqual(await api.plan(request, 'edit'), job)
-  assert.equal((await api.post(request, 'apply')).json().error.code, 'KEY_REUSED')
+  assert.equal((await api.post(manual([{ kind: 'remove_stop', stopId: 's1' }]), 'edit')).json().error.code, 'KEY_REUSED')
   const stale = await api.post(request, 'another-attempt')
   assert.equal(stale.statusCode, 409)
   assert.deepEqual(stale.json().error.current, { planVersion: 2, memoryRevision: 4 })
 })
 
-test('editing out an intermediate stop still discloses the direct travel leg removed by the first edit', async t => {
+test('a second edit builds on the version the first one made, and its differences are against that version', async t => {
   const api = server(t)
   const first = await api.plan(manual([{ kind: 'add_stop', date: '2026-11-22', candidateId: 'bopiliao',
     start: '2026-11-22T11:35:00+08:00', end: '2026-11-22T11:45:00+08:00' }]), 'intermediate')
-  assert.ok(first.status === 'succeeded' && first.result.kind === 'proposal')
+  assert.ok(first.status === 'succeeded' && first.result.kind === 'proposal' && first.result.applied)
   const proposal = (await api.get('/proposals/' + first.result.proposalId)).json<Proposal>()
   const intermediate = proposal.preview.days[2].stops.find(stop => stop.candidateId === 'bopiliao')
   assert.ok(intermediate)
-  const edited = await api.plan(manual([{ kind: 'remove_stop', stopId: intermediate.id }], proposal.id), 'undo-stop')
-  assert.ok(edited.status === 'succeeded' && edited.result.kind === 'proposal')
+  // The first edit is already version 2, so the next one is based on it and has nothing to replace.
+  const edited = await api.plan({ ...manual([{ kind: 'remove_stop', stopId: intermediate.id }]), base: { planVersion: 2, memoryRevision: 4 } }, 'undo-stop')
+  assert.ok(edited.status === 'succeeded' && edited.result.kind === 'proposal' && edited.result.applied)
   const final = (await api.get('/proposals/' + edited.result.proposalId)).json<Proposal>()
-  assert.equal(final.differences.length, 1)
-  assert.match(final.differences[0], /direct travel leg from Chiang Kai-shek Memorial Hall to Ximending/)
+  assert.equal(final.base.planVersion, 2)
+  assert.equal((await api.get('')).json<TripView>().accepted?.version, 3)
+  assert.deepEqual(final.differences, ['Day 3 · Remove Bopiliao Historic Block'])
 })
 
 test('an infeasible edit keeps its predecessor pending and its failed job survives a restart', async t => {

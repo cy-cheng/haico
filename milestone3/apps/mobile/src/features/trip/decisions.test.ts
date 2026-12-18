@@ -1,27 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { RequestError } from '../../platform/api'
-import { applyPrompt, confirmationSummary, discardPrompt, keepOriginalPrompt, restoreFailure } from './decisions'
+import { appliedByName, applyHint, discardPrompt, keepOriginalPrompt, restoreFailure } from './decisions'
 
 const plan = (confirmedBy: string[]) => ({ version: 3, itinerary: { days: [] }, confirmedBy })
 const proposal = { id: 'p1', base: { planVersion: 3, memoryRevision: 1 } }
 
-test('applying asks only when confirmations would be cleared', () => {
-  assert.equal(applyPrompt({ accepted: null, pending: [] }, proposal), null)
-  assert.equal(applyPrompt({ accepted: plan([]), pending: [] }, proposal), null)
-  const prompt = applyPrompt({ accepted: plan(['a', 'b']), pending: [] }, proposal)
-  assert.deepEqual(prompt, {
-    title: 'Apply this change?', confirmLabel: 'Apply',
-    message: 'Applying makes version 4. 2 confirmations will be cleared, so everyone has to confirm again.',
-  })
-  assert.match(applyPrompt({ accepted: plan(['a']), pending: [] }, proposal)!.message, /1 confirmation will be cleared/)
+test('applying is one tap for the group and says how to undo it', () => {
+  assert.equal(applyHint({ accepted: plan([]) }, proposal),
+    'Applying makes version 4 for the whole group. Changed your mind? Restore an earlier version from the history.')
 })
 
-test('other pending proposals are named, this one is not counted', () => {
-  const pending = [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }] as never
-  assert.match(applyPrompt({ accepted: plan(['a']), pending }, proposal)!.message, /2 other pending proposals will go out of date\.$/)
-  const single = [{ id: 'p1' }, { id: 'p2' }] as never
-  assert.match(applyPrompt({ accepted: plan(['a']), pending: single }, proposal)!.message, /1 other pending proposal will go out of date\./)
+test('who applied a version comes from the history, by name', () => {
+  const view = { members: [{ id: 'a', name: 'Mia' }], formerMembers: [{ id: 'z', name: 'Zed' }] } as never
+  const history = (acceptedBy?: string) => [{ version: 3, acceptedBy, differences: [], confirmedBy: [], current: true }] as never
+  assert.equal(appliedByName(view, history('a'), 3), 'Mia')
+  assert.equal(appliedByName(view, history('z'), 3), 'Zed (left)')
+  assert.equal(appliedByName(view, history('nobody'), 3), null, 'an id nobody knows is not shown as a name')
+  assert.equal(appliedByName(view, history(), 3), null, 'a version from before history was recorded')
+  assert.equal(appliedByName(view, history('a'), 2), null)
+  assert.equal(appliedByName(view, null, 3), null, 'the history has not loaded')
 })
 
 test('keeping the original says it is final', () => {
@@ -35,20 +33,6 @@ test('keeping the original says it is final', () => {
 test('discarding counts the edits', () => {
   assert.equal(discardPrompt(1).message, '1 change to this day will be lost.')
   assert.equal(discardPrompt(3).message, '3 changes to this day will be lost.')
-})
-
-const members = [{ id: 'mia', name: 'Mia' }, { id: 'alex', name: 'Alex' }, { id: 'ben', name: 'Ben' }, { id: 'yuki', name: 'Yuki' }, { id: 'kai', name: 'Kai' }]
-
-test('confirmations name who has confirmed and who has not', () => {
-  assert.equal(confirmationSummary(members, []).line, 'Waiting for Mia, Alex, Ben +2 more')
-  const some = confirmationSummary(members, ['alex', 'mia'])
-  assert.deepEqual(some.confirmed.map((member) => member.name), ['Mia', 'Alex'], 'in member-list order')
-  assert.deepEqual(some.waiting.map((member) => member.name), ['Ben', 'Yuki', 'Kai'])
-  assert.equal(some.line, 'Mia, Alex confirmed · waiting for Ben, Yuki +1 more')
-  assert.equal(confirmationSummary(members, members.map((member) => member.id)).line, 'Everyone has confirmed')
-  assert.equal(confirmationSummary(members.slice(0, 2), ['mia']).line, 'Mia confirmed · waiting for Alex')
-  assert.equal(confirmationSummary([], []).line, '')
-  assert.deepEqual(confirmationSummary(members, ['gone']).confirmed, [], 'a member who left is not counted')
 })
 
 test('a refused restore says why and what to do', () => {

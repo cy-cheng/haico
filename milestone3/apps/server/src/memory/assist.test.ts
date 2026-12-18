@@ -40,19 +40,29 @@ test('a request is read into one action, and only saved places can be changed or
   assert.equal(validate({ ...none, action: 'dance' }).ok, false)
 })
 
+test('asking Waymark to find or recommend places is "suggest", with what to look for kept as the member wrote it', () => {
+  const none = { places: [], targetId: null, instruction: null, answer: null }
+  const validate = interpretValidator([], { text: 'Day 2 下午空著有什麼好去的', repliedText: null, hasLinks: false })
+  assert.deepEqual(validate({ ...none, action: 'suggest', instruction: 'Day 2 下午可以去的地方' }), { ok: true, value: { action: 'suggest', instruction: 'Day 2 下午可以去的地方' } })
+  assert.deepEqual(validate({ ...none, action: 'suggest' }), { ok: true, value: { action: 'suggest', instruction: 'Day 2 下午空著有什麼好去的' } }, 'the words stand in for a missing restatement')
+  assert.ok(interpretSchema.properties.action.enum.includes('suggest'))
+  assert.match(interpretInstruction, /"suggest"[\s\S]*save_places[\s\S]*"question"/)
+})
+
 test('a search that names a landmark looks the landmark up and lists what is around it, closest first', async () => {
   const at = (lat: number, lng: number) => ({ lat, lng })
-  const place = (id: string, coordinates: { lat: number; lng: number }): Place => ({ id, name: id, coordinates })
+  const place = (id: string, coordinates: { lat: number; lng: number }, name = id): Place => ({ id, name, coordinates })
   const calls: string[] = []
   const places = {
     searchPlaces: async (_trip: string, query: string) => { calls.push('search ' + query); return [place('taipei-101', at(25.0339, 121.5645))] },
     searchNear: async (_trip: string, query: string, near: { lat: number; lng: number }, radius?: number) => {
       calls.push(`near ${query} ${near.lat},${near.lng} ${radius}`)
-      return query === 'Starbucks' ? [place('far', at(25.05, 121.55)), place('close', at(25.0340, 121.5646))] : [place('taipei-101', at(25.0339, 121.5645))]
+      return query === 'Starbucks' ? [place('far', at(25.05, 121.55), 'Starbucks Far Branch'), place('close', at(25.0340, 121.5646), 'Starbucks Close Branch')] : [place('taipei-101', at(25.0339, 121.5645))]
     },
     facts: async () => { throw new Error('unused') },
   }
   const found = await searchSpec(places, 't', { label: 'Starbucks', city: null, near: 'Taipei 101', note: null }, { center: null, city: 'Taipei' })
+  // Branches of the chain the message names: the one nearest the landmark comes first.
   assert.deepEqual(found.options.map(item => item.id), ['close', 'far'])
   // The trip's city is added only when the landmark does not already name it ("Taipei 101" does).
   assert.deepEqual(calls, ['search Taipei 101', 'near Starbucks 25.0339,121.5645 1500'])

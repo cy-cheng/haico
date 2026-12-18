@@ -53,7 +53,8 @@ const capabilities = { transcription: Boolean(memoryAdapters.transcription), dis
 const facts = memoryAdapters.places
   ? (tripId: string) => { const places = memoryAdapters.places!(recordProviderAttempts(db)(tripId, null)); return (placeId: string, date: string, zone: string) => places.facts(placeId, date, zone) }
   : undefined
-const built = buildServer(db, { config, queue, memory, routes, facts, demoSessions: sessions, channelAccess, capabilities })
+const travelRoutes = routesFactory ? (tripId: string, jobId: string) => routesFactory(recordProviderAttempts(db)(tripId, jobId)) : undefined
+const built = buildServer(db, { config, queue, memory, routes, facts, demoSessions: sessions, channelAccess, capabilities, travelRoutes })
 const server = built.app
 server.addHook('onClose', async () => {
   await queue.stop()

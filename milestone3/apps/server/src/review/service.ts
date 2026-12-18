@@ -4,7 +4,7 @@ import { migrate, readTrip, saveTrip, transaction } from '../db/index.js'
 import { pauseCollection, startCollection, type JobCanceller } from '../memory/collect.js'
 import { applyMemoryEdit } from '../memory/edit.js'
 import { applyAdmin, deleteTrip, refuseWhenArchived } from '../trip/admin.js'
-import { isOrganizer, requireOrganizer } from '../trip/roles.js'
+import { requireOrganizer } from '../trip/roles.js'
 import { applyUpdateTrip } from '../trip/update.js'
 
 export class TripError extends Error {
@@ -138,17 +138,17 @@ export function pendingProposal(db: DatabaseSync, view: TripView, id: string): P
   return proposal
 }
 
-function decide(db: DatabaseSync, view: TripView, id: string, action: 'apply' | 'reject', memberId: string): void {
-  // Under the `organizer` apply policy the choice is the organizer's, either way: a member who could dismiss a change could stall the trip as
-  // well as one who could apply it. Members still comment in the chat and in Discord.
-  if (view.trip.applyPolicy === 'organizer' && !isOrganizer(view, memberId)) {
-    throw new TripError(403, 'ORGANIZER_ONLY', 'In this trip only the organizer can apply a change or keep the original.')
-  }
+// The group is trusted as one: any member applies a change or keeps the original, and nobody waits for the others (user study: waiting
+// for everyone's confirmation made changes feel stuck). A trip stored with the old `organizer` policy is treated the same way.
+export function decide(db: DatabaseSync, view: TripView, id: string, action: 'apply' | 'reject', memberId: string): void {
   const proposal = pendingProposal(db, view, id)
   if (action === 'apply') {
     requireBase(view, proposal.base)
     archiveAccepted(db, view)
     view.accepted = { version: proposal.base.planVersion + 1, itinerary: proposal.preview, confirmedBy: [] }
+    if (proposal.travel) {
+      view.trip = { ...view.trip, details: { cities: [], stay: null, flights: null, pace: [], ...view.trip.details, transport: proposal.travel } }
+    }
     closeOutdatedProposals(db, view, id)
     archiveAccepted(db, view)
     recordVersionMeta(db, view.trip.id, view.accepted.version, { by: memberId, differences: proposal.differences })

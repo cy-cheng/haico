@@ -100,6 +100,15 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
     return { jobId: id }
   }
 
+  /** Makes a proposal the accepted itinerary (a new version) and puts every other pending one out of date. */
+  function acceptProposal(change: Proposal) {
+    change.status = 'accepted'
+    state.accepted = { version: current().planVersion + 1, itinerary: copy(change.preview), confirmedBy: [] }
+    versions.set(state.accepted.version, copy(state.accepted))
+    history.set(state.accepted.version, { acceptedAt: new Date().toISOString(), acceptedBy: actor.id, differences: [...change.differences] })
+    for (const other of proposals.values()) if (other.status === 'pending') other.status = 'stale'
+  }
+
   function makeProposal(preview: Itinerary, differences: string[], sourceIds: string[], id = `p-demo-${++sequence}`) {
     proposals.set(id, { id, base: current(), status: 'pending', preview, differences, warnings: [], sourceIds })
     return id
@@ -287,6 +296,8 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
           : selected ? afternoon(preview, selected, context) : day3 && request?.kind !== 'draft' ? seedDay3(preview) : [`Draft ${preview.days.length} days in Taipei City and New Taipei City`]
         const id = makeProposal(preview, differences, selected ? directions.find((option) => option.id === selected)?.sourceIds ?? [] : day3 ? ['m3'] : ['m1', 'm2'])
         if (replacing) replacing.status = 'stale'
+        // A member's own change is made at once for the group, as the server does.
+        if (request?.kind === 'manual') { acceptProposal(proposal(id)); return finish({ kind: 'proposal', proposalId: id, applied: true }) }
         return finish({ kind: 'proposal', proposalId: id })
       }
       case 'decide': {
@@ -296,13 +307,7 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
           fail(409, 'STALE_BASE', 'This preview is out of date. The current version has been refreshed.')
         }
         if (command.action === 'reject') change.status = 'rejected'
-        else {
-          change.status = 'accepted'
-          state.accepted = { version: current().planVersion + 1, itinerary: copy(change.preview), confirmedBy: [] }
-          versions.set(state.accepted.version, copy(state.accepted))
-          history.set(state.accepted.version, { acceptedAt: new Date().toISOString(), acceptedBy: actor.id, differences: [...change.differences] })
-          for (const other of proposals.values()) if (other.status === 'pending') other.status = 'stale'
-        }
+        else acceptProposal(change)
         return snapshot()
       }
       case 'confirm':

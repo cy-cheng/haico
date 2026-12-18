@@ -89,6 +89,11 @@ export function checkPreview({ view, base, request, facts, sourceIds, allowNoCha
       fail(`${day.date} must stay as it is: the request is only about ${context.date}. Another day may change only by losing a place that moves to ${context.date}, or gaining one that moves away from it.`)
       continue
     }
+    // A first plan for one day leaves the other days empty: the members asked about that day only.
+    if (!base && context && day.date !== context.date && stopsOf(day).length > 0) {
+      fail(`Leave ${day.date} with no stops: the request is only about ${context.date}. Plan the other days when the members ask for them.`)
+      continue
+    }
     for (const stop of stopsOf(day)) {
       const candidate = view.memory.candidates.find(item => item.id === stop.candidateId)
       if (!candidate || candidate.state !== 'resolved') fail(`Stop ${stop.id} uses "${stop.candidateId}", which is not a resolved candidate of this trip.`)

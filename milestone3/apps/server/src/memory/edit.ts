@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Candidate, MemoryEdit, Source, TripView } from '@waymark/contracts'
 import { TripError } from '../review/service.js'
 import { tagFromPlace } from '../places/categories.js'
+import { rememberAlias } from './aliases.js'
 import { knownPlace } from './scope.js'
 import { branchOf, findByPlace, mergeCandidates, recordCorrection } from './same.js'
 
@@ -83,6 +84,8 @@ export function applyMemoryEdit(db: DatabaseSync, view: TripView, memberId: stri
         tagFromPlace(candidate, place)
         return
       }
+      // What the member called it is how they will say it again.
+      rememberAlias(db, view.trip.id, place, candidate.label)
       // Another candidate already holds this place: the two become one (their sources, votes and notes together), not two cards for it.
       const same = findByPlace(view.memory.candidates, place, candidate)
       const kept = same ? mergeCandidates(view, same, candidate) : null

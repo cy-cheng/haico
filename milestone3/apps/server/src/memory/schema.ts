@@ -24,3 +24,16 @@ export const memoryMigration: Migration = {
     ) STRICT;
   `,
 }
+
+// The words a member used for a place ("士林官邸") next to the name Google gave it ("Chiang Kai-Shek Shilin Residence"), so the same
+// words in the next message find the place already saved instead of searching again. Kept per place ID, so a merge or a switch of
+// branch does not lose them.
+export const memoryAliasMigration: Migration = {
+  id: 'memory-aliases-v1',
+  sql: `
+    CREATE TABLE memory_aliases (
+      trip_id TEXT NOT NULL, place_id TEXT NOT NULL, alias TEXT NOT NULL,
+      PRIMARY KEY (trip_id, place_id, alias)
+    ) STRICT;
+  `,
+}

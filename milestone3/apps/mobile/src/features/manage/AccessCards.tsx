@@ -4,7 +4,7 @@ import type { ApplyPolicy, Member, TripView } from '@waymark/contracts'
 import { Avatar, Button, Copy, ErrorText, Heading, Icon, Input, Meta, Notice, common, font, memberColor, p, stroke } from '../../ui/primitives'
 import { useConfirm } from '../../ui/confirm'
 import { Sheet, SheetCloseButton, useSheetClose } from '../trip/Sheet'
-import { applyPolicyLabels, applyPolicyOf, isArchived, isOrganizer, organizerIdOf, otherMembers, roleLabel, roleOf } from '../trip/people'
+import { isArchived, isOrganizer, organizerIdOf, otherMembers, roleLabel, roleOf } from '../trip/people'
 import { deleteNameMatches, leaveBlock, leaveBlockText } from './exit'
 import { card, Pill } from './rows'
 
@@ -67,11 +67,10 @@ export function MembersCard({ view, actor, writesOff, sending, onRemoveMember, f
   </View>
 }
 
-/** Who may apply changes, the invite link and the organizer role: the organizer's controls, explained to everyone else. */
-export function OrganizerCard({ view, actor, writesOff, sending, onApplyPolicy, onRotateInvite, onTransfer, onOpenTransfer }: Props & { onOpenTransfer(): void }) {
+/** The invite link and the organizer role: the organizer's controls, explained to everyone else. */
+export function OrganizerCard({ view, actor, writesOff, sending, onRotateInvite, onTransfer, onOpenTransfer }: Props & { onOpenTransfer(): void }) {
   const confirm = useConfirm()
   const organizer = isOrganizer(view, actor)
-  const policy = applyPolicyOf(view)
   const boss = organizerOf(view)
   const off = sending || !!writesOff
   async function rotate() {
@@ -82,46 +81,20 @@ export function OrganizerCard({ view, actor, writesOff, sending, onApplyPolicy, 
     })
     if (ok) onRotateInvite?.()
   }
-  const choices: { policy: ApplyPolicy; title: string; detail: string }[] = [
-    { policy: 'anyone', title: 'Anyone in the trip', detail: 'Any member can apply a change or keep the original.' },
-    { policy: 'organizer', title: 'Only the organizer', detail: 'Members can still confirm, vote and chat. Only the organizer applies or keeps changes.' },
-  ]
   if (!organizer) {
     return <View style={[card, { padding: 14, gap: 10 }]}>
       <View style={{ gap: 2 }}>
-        <Copy size={14} weight={700}>Who can apply changes</Copy>
-        <Copy size={14} color={p.soft}>{applyPolicyLabels[policy]}.</Copy>
+        <Copy size={14} weight={700}>Changing the plan</Copy>
+        <Copy size={14} color={p.soft}>Everyone in the trip can change the plan for the group. Any version can be brought back from the history.</Copy>
       </View>
       <Notice tone="info" icon="blocked" accessibilityLabel="Organizer only controls">
         <Text style={[font('body', 400), { fontSize: 13, lineHeight: 18, color: p.ink }]}>
-          {boss ? `Only the organizer, ${boss.name}, can` : 'Only the organizer can'} remove members, change the invite link, hand over the organizer role, change who applies changes, and archive or delete the trip.
+          {boss ? `Only the organizer, ${boss.name}, can` : 'Only the organizer can'} remove members, change the invite link, hand over the organizer role, and archive or delete the trip.
         </Text>
       </Notice>
     </View>
   }
   return <View style={[card, { padding: 14, gap: 14 }]}>
-    <View style={{ gap: 6 }}>
-      <Copy size={14} weight={700}>Who can apply changes</Copy>
-      <View accessibilityRole="radiogroup" style={{ gap: 6 }}>
-        {choices.map((choice) => {
-          const on = policy === choice.policy
-          return <Pressable key={choice.policy} accessibilityRole="radio" accessibilityState={{ selected: on, disabled: off }} accessibilityLabel={`${choice.title}. ${choice.detail}`}
-            disabled={off} onPress={() => { if (!on) onApplyPolicy?.(choice.policy) }}
-            style={({ pressed }) => ({
-              minHeight: 52, paddingVertical: 8, paddingHorizontal: on ? 11.5 : 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 10,
-              borderWidth: on ? 2 : 1, borderColor: on ? p.ink : p.line2, backgroundColor: on ? p.hl : p.card, opacity: off && !on ? 0.5 : pressed ? 0.75 : 1,
-            })}>
-            <View style={{ width: 18, height: 18, borderRadius: 9, borderWidth: stroke, borderColor: p.ink, alignItems: 'center', justifyContent: 'center', backgroundColor: p.card }}>
-              {on && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: p.accent }} />}
-            </View>
-            <View style={common.grow}>
-              <Copy size={14.5} weight={700}>{choice.title}</Copy>
-              <Meta>{choice.detail}</Meta>
-            </View>
-          </Pressable>
-        })}
-      </View>
-    </View>
     <View style={{ gap: 6 }}>
       <Copy size={14} weight={700}>Invite link</Copy>
       <Meta>Changing it stops every link shared before. Removing a member changes it too.</Meta>

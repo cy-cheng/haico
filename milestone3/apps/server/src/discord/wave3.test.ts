@@ -48,18 +48,14 @@ function world(t: TestContext) {
   return { ...server, db, trips, adapter, address, edits, admin, click, refusal }
 }
 
-test('under the organizer policy a member’s Apply click is refused with a short note, the organizer’s works, and the card says so', async t => {
+test('under the organizer policy any member’s Apply or Keep original click still works: the group acts as one, and the card has no restriction', async t => {
   const w = world(t)
   await w.admin(mia, { kind: 'update_trip', applyPolicy: 'organizer' })
   const card = await w.adapter.refresh(alexActor, w.address)
-  assert.match(card.embeds[0].footer!.text, /Only the organizer can apply/)
-  const refused = await w.refusal(w.click(alexActor))
-  assert.deepEqual([refused.status, refused.code, refused.note.title], [403, 'ORGANIZER_ONLY', 'Only the organizer can do this'])
-  assert.match(String(refused.note.description), /organizer/)
-  assert.equal((await w.refusal(w.click(alexActor, 'reject'))).code, 'ORGANIZER_ONLY')
-  assert.equal((await w.trips.view(mia, 'taipei')).pending.length, 1, 'neither click changed the proposal')
-  assert.equal(await w.click(mia), true)
+  assert.doesNotMatch(card.embeds[0].footer!.text, /organizer/i)
+  assert.equal(await w.click(alexActor), true)
   assert.equal((await w.trips.view(mia, 'taipei')).accepted?.version, 2)
+  assert.equal((await w.trips.view(mia, 'taipei')).pending.length, 0)
 })
 
 test('cards of a trip that was archived, deleted or left behind answer with a short reason instead of acting', async t => {

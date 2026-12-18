@@ -53,7 +53,7 @@ function start(t: TestContext, features: { search?: boolean; routes?: boolean } 
 test('capabilities need no session and match what the server registered', async t => {
   const off = start(t)
   assert.deepEqual(await off.anonymous.capabilities(), {
-    planner: false, routes: false, placeSearch: false, imports: false, summaries: false, transcription: false, discordBot: false, discordLogin: false,
+    planner: false, routes: false, placeSearch: false, imports: false, summaries: false, suggestions: false, transcription: false, discordBot: false, discordLogin: false,
   })
   const on = start(t, { search: true, routes: true })
   const caps = await on.anonymous.capabilities()
