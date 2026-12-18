@@ -5,6 +5,8 @@ import {
 } from './review-cards.js'
 import { resemblesQuery } from '../links/maps.js'
 import { readableMentions } from '../memory/mentions.js'
+import { requestScope } from '../planner/day-scope.js'
+import { tripDates } from '../planner/time.js'
 
 // The #18, #11, #22, #12 and #19 cards. Like #20 and #21 they are pure: a trip snapshot (and a little card state) in, a message out.
 // Button IDs are `wm:{card}:{action}:{tripId}:{target}`. The trip, candidate, summary and job a card shows are looked up from the
@@ -739,11 +741,15 @@ export function buildGenerateCard(view: TripView, state: GenerateState, appOrigi
   switch (state.kind) {
     case 'working': {
       const places = view.memory.candidates.filter(candidate => candidate.state !== 'excluded').length
+      // The day the group asked for ("Alex 幫我們排第一天吧"), as the planner will read it; otherwise the whole trip.
+      const scope = requestScope(view, { kind: 'draft' })
+      const days = tripDates(view.trip.firstDate, view.trip.lastDate)
+      const build = scope ? `Plan Day ${days.indexOf(scope.date) + 1}` : `Build ${tripDays(view)}-day plan`
       const steps: ['done' | 'busy' | 'waiting', string][] = state.status === 'queued'
         ? [['busy', `Read ${plural(state.summaryMessages ?? view.memory.sources.length, 'message')}`], ['waiting', `Match ${plural(places, 'place')}`],
-          ['waiting', `Build ${tripDays(view)}-day plan`], ['waiting', 'Check hours & travel time']]
+          ['waiting', build], ['waiting', 'Check hours & travel time']]
         : [['done', `Read ${plural(state.summaryMessages ?? view.memory.sources.length, 'message')}`], ['done', `Match ${plural(places, 'place')}`],
-          ['busy', `Build ${tripDays(view)}-day plan`], ['waiting', 'Check hours & travel time']]
+          ['busy', build], ['waiting', 'Check hours & travel time']]
       return card({
         title: 'Working', color: colors.pending,
         description: lines([`Requested by ${nameOf(view, state.by)}`, '', ...steps.map(([step, text]) => `${stepIcon(step)} ${text}`)]),

@@ -97,3 +97,54 @@ test('a first plan for one day must leave the other days empty', () => {
   const kept = validate(output({ kind: 'drafted', sourceIds: [], days: [day('2026-11-20', [first]), day('2026-11-21', []), day('2026-11-22', [])] }))
   assert.ok(!errors(kept).some(message => /Leave/.test(message)), JSON.stringify(errors(kept)))
 })
+
+test('a draft without words (Generate plan) plans the one day the group last asked for in the chat', async () => {
+  const { scopeAskedInChat } = await import('./day-scope.js')
+  const dates = ['2027-05-15', '2027-05-16']
+  // Newest first. The user study: the group said "Alex 幫我們排第一天吧", then pressed Generate plan on the summary.
+  assert.deepEqual(scopeAskedInChat(['Alex 幫我們排第一天吧', '第一天從台北開過去，我想排蘭陽博物館、烏石港'], dates), { date: '2027-05-15' })
+  assert.deepEqual(scopeAskedInChat(['can you plan day 2 for us?'], dates), { date: '2027-05-16' })
+  assert.deepEqual(scopeAskedInChat(['先規劃最後一天'], dates), { date: '2027-05-16' })
+  // A day mentioned without asking to plan it does not narrow anything.
+  assert.equal(scopeAskedInChat(['第一天從台北開過去，我想排蘭陽博物館、烏石港'], dates), undefined)
+  assert.equal(scopeAskedInChat(['第二天我想去冬山河'], dates), undefined)
+  // The newest ask wins, and asking for the whole trip clears an older one-day ask.
+  assert.equal(scopeAskedInChat(['幫我排整趟', '排第一天'], dates), undefined)
+  assert.equal(scopeAskedInChat(['幫我們排兩天的行程', '排第一天'], dates), undefined)
+  assert.deepEqual(scopeAskedInChat(['排第二天就好', '幫我排整趟'], dates), { date: '2027-05-16' })
+  assert.equal(scopeAskedInChat(['排第一天'], ['2027-05-15']), undefined, 'a one-day trip needs no scope')
+})
+
+test('the request scope prefers the request\'s own words, and reads the chat only for a draft without words', async () => {
+  const { requestScope } = await import('./day-scope.js')
+  const view = {
+    trip: { firstDate: '2027-05-15', lastDate: '2027-05-16' }, members: [{ id: 'alex' }, { id: 'ben' }],
+    memory: { sources: [
+      { id: 's1', origin: 'discord', authorId: 'ben', at: '2027-05-01T10:00:00Z', text: 'Alex 幫我們排第一天吧' },
+      { id: 's2', origin: 'discord', authorId: 'bot', at: '2027-05-01T10:01:00Z', text: '排第二天' },
+      { id: 'r', origin: 'discord', authorId: 'alex', at: '2027-05-01T10:02:00Z', text: '@Waymark plan the whole trip' },
+    ] },
+  } as never
+  const earlier = { ...(view as { memory: { sources: { id: string }[] } }), memory: { sources: (view as { memory: { sources: { id: string }[] } }).memory.sources.filter(source => source.id !== 'r') } } as never
+  assert.deepEqual(requestScope(earlier, { kind: 'draft' }), { date: '2027-05-15' }, 'a non-member (the bot) is not the group asking')
+  assert.equal(requestScope(view, { kind: 'draft' }), undefined, 'a newer ask for the whole trip wins')
+  assert.equal(requestScope(view, { kind: 'draft' }, 'r'), undefined, 'the request\'s own words ask for the whole trip')
+  assert.equal(requestScope(view, { kind: 'draft', instruction: 'make a plan' }), undefined, 'words that name no day are taken as they are')
+  assert.equal(requestScope(view, { kind: 'revise' }), undefined)
+  assert.deepEqual(requestScope(view, { kind: 'revise', instruction: '改第二天' }), { date: '2027-05-16' })
+  assert.deepEqual(requestScope(view, { kind: 'draft', context: { date: '2027-05-16' } }), { date: '2027-05-16' })
+})
+
+test('a day the member asks to leave alone is not the day the request is about', async () => {
+  const { scopeOf } = await import('./day-scope.js')
+  const dates = ['2027-05-15', '2027-05-16']
+  // The user study: "…其他維持原本，不要動第二天" was scoped to Day 2 and the planner asked which day was meant.
+  assert.equal(scopeOf(['照 Mia 說的改：拉麵改成 19:30 到。其他維持原本，不要動第二天。'], dates), undefined)
+  assert.deepEqual(scopeOf(['這次只排第一天，第二天先不要排'], dates), { date: '2027-05-15' })
+  assert.deepEqual(scopeOf(['plan day 1, don\'t touch day 2'], dates), { date: '2027-05-15' })
+  assert.deepEqual(scopeOf(['改第一天，第二天維持原樣'], dates), { date: '2027-05-15' })
+  assert.deepEqual(scopeOf(['leave day 2 as it is and add a café to day 1'], dates), { date: '2027-05-15' })
+  // Words about how to plan a day still name it.
+  assert.deepEqual(scopeOf(['第一天不要排太滿'], dates), { date: '2027-05-15' })
+  assert.deepEqual(scopeOf(['第二天不要太早出門'], dates), { date: '2027-05-16' })
+})

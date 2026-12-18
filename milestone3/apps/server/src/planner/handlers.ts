@@ -17,7 +17,7 @@ import { instruction, renderInput } from './prompt.js'
 import { outputSchema } from './schema.js'
 import { localDate, tripDates, validInstant } from './time.js'
 import { estimateTravel, tripTravel } from './travel.js'
-import { inferContext } from './day-scope.js'
+import { requestScope } from './day-scope.js'
 import { withStudyFixture, type StudyFixtures } from './study-fixtures.js'
 import { createPlanValidator, type Planned } from './validate.js'
 
@@ -154,9 +154,9 @@ export function createPlannerHandlers(deps: PlannerDeps): {
     const planned = { ...view, memory }
 
     // A request that names one day ("plan Day 1", "排第二天") changes only that day, also when it came from Discord or typed words.
+    // A draft that came without words (Generate plan in Discord) takes the scope the group last asked for in the chat ("Alex 幫我們排第一天吧").
     if (!command.request.context) {
-      const words = memory.sources.find(source => source.id === job.meta.requestSourceId)?.text
-      const inferred = inferContext([command.request.instruction, words], tripDates(view.trip.firstDate, view.trip.lastDate))
+      const inferred = requestScope({ ...view, memory }, command.request, job.meta.requestSourceId)
       if (inferred) command = { ...command, request: { ...command.request, context: inferred } as PlanCommand['request'] }
     }
     const context = command.request.context

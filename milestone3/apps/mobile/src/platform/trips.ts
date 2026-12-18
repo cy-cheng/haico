@@ -87,10 +87,7 @@ export function timeZoneNote(trip: Pick<TripInfo, 'firstDate' | 'timezone'>, dev
 }
 
 /** What the Trip tab asks for attention to: proposals waiting for a decision, and an accepted plan the person has not confirmed yet. */
-export function reviewCues(view: Pick<TripView, 'pending' | 'accepted' | 'members' | 'trip'>, actor: string, now: number): { pending: number; confirm: boolean } {
-  const pending = view.pending.filter((proposal) => proposal.status === 'pending').length
-  const accepted = view.accepted
-  const confirm = !!accepted && view.members.some((member) => member.id === actor) && !accepted.confirmedBy.includes(actor)
-    && !isPastTrip(view.trip, now) && accepted.itinerary.days.some((day) => day.stops.length > 0 || !!day.split)
-  return { pending, confirm }
+export function reviewCues(view: Pick<TripView, 'pending'>): { pending: number } {
+  // The group is trusted as one, so nothing waits for this person's confirmation: only AI proposals nobody has applied yet.
+  return { pending: view.pending.filter((proposal) => proposal.status === 'pending').length }
 }

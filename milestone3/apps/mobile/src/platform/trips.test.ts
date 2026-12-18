@@ -46,25 +46,12 @@ test('a zone that matches now but not on the trip\'s first day still gets the no
 const view = data as unknown as TripView
 const members = view.members
 
-test('the Trip tab cues count waiting proposals and a plan the person has not confirmed', () => {
-  const now = at('2026-11-01T00:00:00Z')
+test('the Trip tab cue counts only the AI proposals still waiting, never a confirmation', () => {
   const accepted = view.accepted!
-  const base = { ...view, accepted: { ...accepted, confirmedBy: [] as string[] }, pending: [] }
-  assert.deepEqual(reviewCues(base, members[0]!.id, now), { pending: 0, confirm: true })
-  assert.deepEqual(reviewCues({ ...base, accepted: { ...accepted, confirmedBy: [members[0]!.id] } }, members[0]!.id, now), { pending: 0, confirm: false })
-  assert.equal(reviewCues({ ...base, accepted: { ...accepted, confirmedBy: [members[1]!.id] } }, members[0]!.id, now).confirm, true)
   const pending = [{ ...(view.pending[0] ?? { id: 'p', base: { planVersion: 1, memoryRevision: 1 }, preview: accepted.itinerary, differences: [], warnings: [], sourceIds: [] }), status: 'pending' as const },
     { id: 'old', base: { planVersion: 1, memoryRevision: 1 }, status: 'stale' as const, preview: accepted.itinerary, differences: [], warnings: [], sourceIds: [] }]
-  assert.equal(reviewCues({ ...base, pending }, members[0]!.id, now).pending, 1)
-})
-
-test('there is nothing to confirm without a plan, for a non-member, or once the trip is over', () => {
-  const now = at('2026-11-01T00:00:00Z')
-  const accepted = { ...view.accepted!, confirmedBy: [] as string[] }
-  assert.equal(reviewCues({ ...view, accepted: null }, members[0]!.id, now).confirm, false)
-  assert.equal(reviewCues({ ...view, accepted }, 'stranger', now).confirm, false)
-  assert.equal(reviewCues({ ...view, accepted }, members[0]!.id, at('2027-01-01T00:00:00Z')).confirm, false)
-  assert.equal(reviewCues({ ...view, accepted: { ...accepted, itinerary: { days: [] } } }, members[0]!.id, now).confirm, false)
+  assert.deepEqual(reviewCues({ ...view, pending }), { pending: 1 })
+  assert.deepEqual(reviewCues({ ...view, pending: [] }), { pending: 0 })
 })
 
 test('archived trips are listed last, whatever their dates, in the same order among themselves', () => {

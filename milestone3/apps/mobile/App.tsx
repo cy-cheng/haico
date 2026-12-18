@@ -1315,10 +1315,10 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   const contentRail = !isWide ? common.rail : screen?.kind === 'memory' ? { ...wideContentRail, maxWidth: 1100, paddingHorizontal: 16 } : wideContentRail
   const banner = isWide ? wideBanner : [common.rail, { paddingHorizontal: 16 }]
   // The Trip tab asks for attention: a count of changes waiting for review, and a dot while the plan still needs this person's confirmation.
-  const cues = view && member ? reviewCues(view, member.id, Date.now()) : { pending: 0, confirm: false }
+  const cues = view && member ? reviewCues(view) : { pending: 0 }
   const navTabs = tabs.map((item): TabItem<Tab> => item.id !== 'trip' ? item : {
-    ...item, badge: cues.pending, dot: cues.confirm,
-    attention: [cues.pending ? `${cues.pending} ${cues.pending === 1 ? 'change' : 'changes'} waiting for review` : '', cues.confirm ? 'needs your confirmation' : ''].filter(Boolean).join(', '),
+    ...item, badge: cues.pending,
+    attention: cues.pending ? `${cues.pending} ${cues.pending === 1 ? 'change' : 'changes'} waiting for review` : '',
   })
   const zoneNote = view ? timeZoneNote(view.trip, deviceTimeZone(), Date.now()) : null
   return <View style={{ flex: 1, flexDirection: isWide ? 'row' : 'column' }}>

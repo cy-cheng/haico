@@ -1,3 +1,4 @@
+import { requestScope } from '../planner/day-scope.js'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AsyncCommand, ChatEntry, ChatPage, TripView } from '@waymark/contracts'
 import { migrate, type Migration } from '../db/index.js'
@@ -95,10 +96,12 @@ export function planSteps(view: TripView, command: Extract<AsyncCommand, { kind:
   const places = view.memory.candidates.filter(candidate => candidate.state === 'resolved').length
   const request = command.request.kind === 'manual' ? null : command.request
   const days = tripDates(view.trip.firstDate, view.trip.lastDate)
-  const index = request?.context ? days.indexOf(request.context.date) : -1
+  // The day the planner will plan: the request's own, the one its words name, or the one the group asked for in the chat.
+  const scope = request ? requestScope(view, request) : undefined
+  const index = scope ? days.indexOf(scope.date) : -1
   return [
     `Read ${messages} ${messages === 1 ? 'message' : 'messages'}`, `Match ${places} ${places === 1 ? 'place' : 'places'}`,
-    request?.kind === 'draft' ? `Build ${days.length}-day plan` : index >= 0 ? `Plan Day ${index + 1}` : 'Update the plan',
+    index >= 0 ? `Plan Day ${index + 1}` : request?.kind === 'draft' ? `Build ${days.length}-day plan` : 'Update the plan',
     'Check hours & travel time',
   ]
 }

@@ -58,7 +58,7 @@ test('a place already on the shortlist is not suggested again, and nothing found
   const existing = readTrip(db0, 'taipei')!.memory.candidates.find(candidate => candidate.place)!
   const { db, result } = run({ places: [{ name: existing.place!.name, city: null, reason: 'Again' }], note: '' }, { [existing.place!.name]: [existing.place!] })
   const outcome = await result
-  assert.deepEqual(outcome, { kind: 'suggestions', candidateIds: [], note: 'No new places were found.' })
+  assert.deepEqual(outcome, { kind: 'suggestions', candidateIds: [], note: `No new places were found. ${existing.place!.name} is already on the list or skipped.` })
   assert.equal(readTrip(db, 'taipei')!.memory.candidates.filter(candidate => candidate.suggested).length, 0)
 })
 
@@ -68,4 +68,22 @@ test('the answer check drops links from the text and asks for a reason', () => {
   assert.ok(!bad.ok)
   const good = check({ places: [{ name: 'X [site](https://x.y)', city: null, reason: 'Nice https://spam.example view' }], note: 'n' })
   assert.ok(good.ok && good.value.places[0].name === 'X site' && good.value.places[0].reason === 'Nice view')
+})
+
+test('a suggestion Google lists under its other name is still found, and one found under neither name is named in the note', async () => {
+  // The user study: "推薦奈良町附近的咖啡廳" answered "I looked for cafés…" with no names, because Google knew the cafés by their Japanese names.
+  const answer = { note: '找了奈良町附近的咖啡廳。', places: [
+    { name: 'Naramachi Coffee', otherName: 'ならまち珈琲', city: '奈良', reason: 'Chloe 想坐一小時。' },
+    { name: 'Nowhere Cafe', otherName: '', city: '奈良', reason: '找不到。' },
+  ] }
+  const { db, result } = run(answer, { 'Naramachi Coffee 奈良': [], 'ならまち珈琲 奈良': [place('g-nara', 'ならまち珈琲')] })
+  const outcome = await result
+  const added = readTrip(db, 'taipei')!.memory.candidates.filter(candidate => candidate.suggested)
+  assert.deepEqual(added.map(candidate => candidate.place?.id), ['g-nara'])
+  assert.equal(outcome.kind === 'suggestions' && outcome.note, '找了奈良町附近的咖啡廳。', 'a search that added places keeps its own note')
+
+  const none = run({ note: '找了奈良町附近的咖啡廳。', places: [{ name: 'Nowhere Cafe', otherName: '', city: '奈良', reason: '找不到。' }] }, {})
+  const empty = await none.result
+  assert.ok(empty.kind === 'suggestions' && empty.candidateIds.length === 0)
+  assert.match(empty.kind === 'suggestions' ? empty.note : '', /Nowhere Cafe could not be found on Google Maps/)
 })
