@@ -63,7 +63,7 @@ export function fareText(fare: RouteOption['fare'] | null | undefined) {
 }
 
 export const modeLabels: Record<Mode | 'transit', string> = {
-  rail: 'Train', bus: 'Bus', walk: 'Walk', taxi: 'Taxi', bike: 'Bike', drive: 'Drive', transit: 'Transit',
+  rail: 'Train', bus: 'Bus', walk: 'Walk', taxi: 'Taxi', bike: 'Bike', drive: 'Drive', scooter: 'Scooter', transit: 'Transit',
 }
 
 /** Main mode of a leg: the chosen route's first non-walking step, else the leg's own mode. */

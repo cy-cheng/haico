@@ -32,7 +32,7 @@ test('set_travel switches every leg of the plan and of pending proposals to the 
   assert.equal(view.accepted!.version, seeded.accepted!.version, 'stops did not move, so the version stays')
   assert.deepEqual(view.accepted!.confirmedBy, ['alex'], 'and so do its confirmations')
   const legs = legsOf(view.accepted!.itinerary)
-  assert.ok(legs.length > 0 && legs.every(leg => leg.mode === 'drive' && !leg.route), JSON.stringify(legs))
+  assert.ok(legs.length > 0 && legs.every(leg => leg.mode === 'drive' && leg.auto && leg.route?.steps.every(step => step.mode === 'drive')), JSON.stringify(legs))
   assert.ok(legs.some(leg => leg.minutes === 9))
   assert.ok(asked.length > 0 && asked.every(modes => modes.length === 1 && modes[0] === 'drive'))
   for (const proposal of view.pending) assert.ok(legsOf(proposal.preview).every(leg => leg.route || leg.mode === 'drive'))

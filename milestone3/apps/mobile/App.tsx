@@ -40,6 +40,7 @@ import { ArchivedBanner, OfflineBanner, TimeZoneStrip } from './src/ui/status'
 import { ProposalScreen, TransportScreen, TripScreen, type Segment } from './src/features/trip/TripScreen'
 import { HistoryScreen, VersionScreen } from './src/features/trip/HistoryScreen'
 import { restoreFailure } from './src/features/trip/decisions'
+import { legOf } from './src/features/trip/travel-modes'
 import { applyPolicyOf, archivedReason, decideAccess, isArchived, isOrganizer, personLabel, roleFailure } from './src/features/trip/people'
 import { afterExit, deleteNameMatches, exitNotice, lostTrip, type ExitKind } from './src/features/manage/exit'
 import {
@@ -191,7 +192,6 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
   const [clarify, setClarify] = useState<Clarification | null>(null)
   const [context, setContext] = useState<ChatContext | null>(null)
   // The transport filter last chosen on a leg, shared by every leg for this session (null: each leg starts from the trip's own mode).
-  const [legFilter, setLegFilter] = useState<Mode[] | null>(null)
   const [editing, setEditing] = useState('')
   // Changing a proposal with AI ends with that proposal: once it is applied, kept or replaced, later messages are new requests.
   useEffect(() => { if (editing && view && !view.pending.some((entry) => entry.id === editing)) setEditing('') }, [view, editing])
@@ -1229,7 +1229,8 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
       busy={locked} onLoad={loadRoutes} onUse={(option) => void plan({ kind: 'manual', changes: [{
         kind: 'choose_route', fromStopId: screen.segment.from, toStopId: screen.segment.to, optionId: option.id,
       }] }).then((done) => { if (done && active.current) back() })} onBack={back} onExternal={secureExternal} travel={snapshot.trip.details?.transport}
-      shared={legFilter} onShared={setLegFilter} onTravel={writeBlock ? undefined : (travel) => { setLegFilter(null); void setTravel(travel) }} />
+      current={legOf(snapshot.accepted?.itinerary, screen.segment.from, screen.segment.to)}
+      onTravel={writeBlock ? undefined : (travel) => void setTravel(travel).then((done) => { if (done && active.current) back() })} />
     // Keep is a Want vote (the place becomes the group's); Not interested skips it. Suggest places needs the server's web search.
     const suggest: SuggestActions = {
       onKeep: (id) => void command({ kind: 'edit_memory', memoryRevision: snapshot.memory.revision, edit: { kind: 'vote', candidateId: id, value: 'check' } }),
@@ -1271,7 +1272,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           }
           if (active.current) { setView(next); remember(next) }
         }
-        if (transport) { setLegFilter(null); void setTravel(transport) }
+        if (transport) void setTravel(transport)
       }}
       onConnect={onConnectPreview} onSignIn={onSignIn} onExit={exit} exitLabel={disconnectLabel} onResetDemo={onResetDemo}
       connection={shownConnection}

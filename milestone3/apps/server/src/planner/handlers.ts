@@ -247,7 +247,7 @@ export function createPlannerHandlers(deps: PlannerDeps): {
   }
 }
 
-const travelNames = { transit: 'public transport', drive: 'car', walk: 'walking', bike: 'bike' } as const
+const travelNames = { transit: 'public transport', drive: 'car', scooter: 'scooter', walk: 'walking', bike: 'bike' } as const
 // The proposal line for a new travel mode. Like every difference it is English; the apps show it as it is.
 export const travelDifference = (from: keyof typeof travelNames, to: keyof typeof travelNames) =>
   `Travel between stops by ${travelNames[to]} (was ${travelNames[from]}); travel times follow it`

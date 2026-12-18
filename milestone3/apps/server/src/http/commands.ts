@@ -1,7 +1,7 @@
-import type { Branch, Command, Day, ManualChange, MemoryEdit, PlanContext, PlanRequest, Reaction, ReadScope, SplitBranchDraft, SummaryRange } from '@waymark/contracts'
+import type { Branch, Command, Day, ManualChange, MemoryEdit, PlanContext, PlanRequest, Reaction, ReadScope, SplitBranchDraft, SummaryRange, TravelMode } from '@waymark/contracts'
 import type { ManualPlanCommand } from '../review/manual-jobs.js'
 import { TripError } from '../review/service.js'
-import { readTripPatch } from '../trip/lifecycle.js'
+import { readTripPatch, travelModes } from '../trip/lifecycle.js'
 
 function invalid(message: string): never {
   throw new TripError(422, 'INVALID_INPUT', message)
@@ -270,8 +270,8 @@ export function readCommand(value: unknown, features: CommandFeatures = {}): Com
       return { kind: cmd.kind, range: range(cmd.range) }
     case 'set_travel':
       only(cmd, ['kind', 'travel'])
-      if (!['transit', 'drive', 'walk', 'bike'].includes(cmd.travel as string)) invalid('travel must be transit, drive, walk or bike.')
-      return { kind: 'set_travel', travel: cmd.travel as 'transit' | 'drive' | 'walk' | 'bike' }
+      if (!travelModes.includes(cmd.travel as TravelMode)) invalid('travel must be transit, drive, scooter, walk or bike.')
+      return { kind: 'set_travel', travel: cmd.travel as TravelMode }
     case 'suggest': {
       only(cmd, ['kind', 'text', 'date'])
       const text = cmd.text === undefined ? undefined : string(cmd.text, 'text', 500)

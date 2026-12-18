@@ -43,6 +43,9 @@ const sampleRoutes: RouteOption[] = [
     { mode: 'bus', label: 'Take the local bus', minutes: 24 },
     { mode: 'walk', label: 'Walk to the next stop', minutes: 7 },
   ] },
+  { id: 'demo-walk', minutes: 38, fare: null, transfers: null, steps: [{ mode: 'walk', label: 'Walk', minutes: 38 }] },
+  { id: 'demo-scooter', minutes: 11, fare: null, transfers: null, steps: [{ mode: 'scooter', label: 'Ride', minutes: 11 }] },
+  { id: 'demo-drive', minutes: 14, fare: null, transfers: null, steps: [{ mode: 'drive', label: 'Drive', minutes: 14 }] },
 ]
 
 const baseFixture = (source: TripView, moved: (text: string) => string): TripView => {
@@ -204,7 +207,11 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
         const leg = preview.days.flatMap((day) => [...day.legs, ...(day.split?.branches.flatMap((branch) => branch.legs) ?? [])])
           .find((entry) => entry.fromStopId === change.fromStopId && entry.toStopId === change.toStopId)
         if (!leg) fail(422, 'INVALID_INPUT', 'That transport segment is no longer in the itinerary.')
-        if (leg) Object.assign(leg, { mode: 'transit', route, minutes: route.minutes })
+        if (leg) {
+          const moving = route.steps.find((step) => step.mode !== 'walk')?.mode
+          Object.assign(leg, { mode: moving === 'rail' || moving === 'bus' ? 'transit' : moving ?? 'walk', route, minutes: route.minutes })
+          delete leg.auto
+        }
         differences.push(`Use the ${route.steps.some((step) => step.mode === 'rail') ? 'rail' : 'bus'} route (${route.minutes} min)`)
       }
     }

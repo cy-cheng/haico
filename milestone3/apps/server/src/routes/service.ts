@@ -4,7 +4,7 @@ import { ProviderError } from '../model/provider.js'
 import { getAccepted, TripError } from '../review/service.js'
 import { boundOptionId, saveRouteOptions } from './store.js'
 
-export const allModes: readonly Mode[] = ['walk', 'rail', 'bus', 'taxi', 'bike', 'drive']
+export const allModes: readonly Mode[] = ['walk', 'rail', 'bus', 'taxi', 'bike', 'drive', 'scooter']
 export const defaultModes: readonly Mode[] = ['rail', 'bus']
 
 export type RouteService = {

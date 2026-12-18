@@ -1,4 +1,4 @@
-import type { Day, Itinerary, Leg, Mode, RoutesPort, Stop, TravelMode, TripView, Warning } from '@waymark/contracts'
+import type { Day, Itinerary, Leg, Mode, RouteOption, RoutesPort, Stop, TravelMode, TripView, Warning } from '@waymark/contracts'
 import { canonical } from '../jobs/canonical.js'
 import type { MemberLanguage } from './language.js'
 import { planMessages } from './messages.js'
@@ -11,14 +11,33 @@ const lookupConcurrency = 4
 const MINUTE = 60_000
 // A walking-only answer longer than this is not trusted as the travel time: transit was wanted and is missing from the answer.
 const maxWalkOnlyMinutes = 30
+// With public transport a short walk is taken when it is nearly as fast as the bus or train: nobody waits for a bus to save three minutes.
+const shortWalkMinutes = 15
+const walkSlackMinutes = 5
 
 type Located = { day: Day; leg: Leg; from: Stop; to: Stop }
 
 // The Routes modes asked for each travel mode, and the mode a leg is shown with before its route is known.
 export function routeModes(travel: TravelMode): Mode[] {
-  return travel === 'drive' ? ['drive'] : travel === 'walk' ? ['walk'] : travel === 'bike' ? ['bike'] : ['rail', 'bus', 'walk']
+  return travel === 'transit' ? ['rail', 'bus', 'walk'] : [travel]
 }
 export const legMode = (travel: TravelMode): Leg['mode'] => travel === 'transit' ? 'transit' : travel
+
+// The mode a leg is shown with for a route: what moves the group, or walking when nothing else does.
+export function routeLegMode(option: RouteOption): Leg['mode'] {
+  const modes = option.steps.map(step => step.mode)
+  if (modes.includes('rail') || modes.includes('bus')) return 'transit'
+  return modes.find(mode => mode !== 'walk') ?? modes[0] ?? 'transit'
+}
+
+/** The route Waymark picks for a leg: the fastest, except that with public transport a short walk wins when it is about as fast. */
+export function pickRoute(options: readonly RouteOption[], travel: TravelMode): RouteOption | null {
+  const timed = options.filter(option => option.minutes !== null)
+  const fastest = timed.reduce<RouteOption | null>((best, option) => !best || option.minutes! < best.minutes! ? option : best, null)
+  if (!fastest || travel !== 'transit') return fastest
+  const walk = timed.filter(option => option.steps.every(step => step.mode === 'walk')).sort((a, b) => a.minutes! - b.minutes!)[0]
+  return walk && walk.minutes! <= shortWalkMinutes && walk.minutes! <= fastest.minutes! + walkSlackMinutes ? walk : fastest
+}
 
 export const tripTravel = (view: TripView): TravelMode => view.trip.details?.transport ?? 'transit'
 
@@ -33,7 +52,7 @@ export function routeFits(route: NonNullable<Leg['route']>, travel: TravelMode):
 
 const legsOf = (day: Day) => [...day.legs, ...(day.split?.branches.flatMap(branch => branch.legs) ?? [])]
 type Basis = 'typical_week' | 'web' | null
-type Fastest = { minutes: number; basis: Basis }
+type Fastest = { minutes: number; basis: Basis; option: RouteOption }
 
 // Runs `work` over `items` with at most `limit` at a time. The results keep the order of the items. The first failure stops the rest from starting.
 export async function mapLimit<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
@@ -64,8 +83,8 @@ export async function estimateTravel(
     const earlier = base?.days.find(item => item.date === day.date)
     if (!retimeAll && earlier && canonical(earlier) === canonical(day)) continue
     for (const leg of legsOf(day)) {
-      // A new travel mode drops the routes chosen for the old one; a route that already fits stays, since a member picked it.
-      if (leg.route && retimeAll && !routeFits(leg.route, travel)) delete leg.route
+      // A new travel mode picks Waymark's routes again and drops a member's that no longer fits; one that still fits stays.
+      if (leg.route && retimeAll && (leg.auto || !routeFits(leg.route, travel))) { delete leg.route; delete leg.auto }
       if (leg.route) continue
       if (retimeAll) leg.minutes = null
       if (leg.minutes === null) leg.mode = legMode(travel)
@@ -94,33 +113,33 @@ export async function estimateTravel(
     const fromPlace = placeOf(from)
     const toPlace = placeOf(to)
     if (!fromPlace || !toPlace || fromPlace === toPlace) return null
-    let minutes: number | null = null
-    let basis: Basis = null
-    let walkingOnly = true
+    let options: RouteOption[]
     try {
-      const options = await routes.options(fromPlace, toPlace, from.end, routeModes(travel))
-      for (const option of options) {
-        if (option.minutes === null) continue
-        if (option.steps.length === 0 || option.steps.some(step => step.mode !== 'walk')) walkingOnly = false
-        // An option marked estimated without a basis (older data) is a typical-week one.
-        if (minutes === null || option.minutes < minutes) { minutes = option.minutes; basis = option.basis ?? (option.estimated ? 'typical_week' : null) }
-      }
+      options = await routes.options(fromPlace, toPlace, from.end, routeModes(travel))
     } catch {
       return null
     }
+    const walkingOnly = options.every(option => option.minutes === null || (option.steps.length > 0 && option.steps.every(step => step.mode === 'walk')))
+    const option = pickRoute(options, travel)
     // Transit was asked for. When only walking came back, the transit answer is missing (no transit planned for that time, or that request
     // failed), and a long walk says nothing about the real travel time: the leg stays unknown instead of being warned about.
-    if (minutes === null || (travel === 'transit' && walkingOnly && minutes > maxWalkOnlyMinutes)) return null
-    return { minutes, basis }
+    if (!option || (travel === 'transit' && walkingOnly && option.minutes! > maxWalkOnlyMinutes)) return null
+    // An option marked estimated without a basis (older data) is a typical-week one.
+    return { minutes: option.minutes!, basis: option.basis ?? (option.estimated ? 'typical_week' : null), option }
   })
   signal?.throwIfAborted()
   let fromWeb = 0
   for (const [index, { day, leg, from, to }] of lookups.entries()) {
     const fastest = found[index]
     if (!fastest) continue
-    const { minutes, basis } = fastest
+    const { minutes, basis, option } = fastest
     if (basis === 'web') fromWeb++
+    // The leg shows the way Waymark picked (walk, train, scooter…), and a member opens it to see or pick another.
+    leg.route = structuredClone(option)
+    leg.auto = true
+    leg.mode = routeLegMode(option)
     const gap = Math.floor((Date.parse(to.start) - Date.parse(from.end)) / MINUTE)
+    // A leg longer than the gap keeps its route, so the member sees how long it really takes, but no minutes: the plan has no room for them.
     if (gap >= minutes) leg.minutes = minutes
     else {
       warnings.push({ code: 'TRAVEL_TIGHT', stopId: to.id,

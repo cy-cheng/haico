@@ -4,6 +4,7 @@ import { appendChat } from '../chat/index.js'
 import { readTrip, saveTrip } from '../db/index.js'
 import { canonical } from '../jobs/canonical.js'
 import { JobFailure, type JobContext, type JobHandler } from '../jobs/queue.js'
+import { travelModes } from '../trip/lifecycle.js'
 import { archiveAccepted, TripError } from '../review/service.js'
 import { refuseWhenArchived } from '../trip/admin.js'
 import { membersLanguage } from './language.js'
@@ -16,7 +17,7 @@ import { estimateTravel, tripTravel } from './travel.js'
 export type TravelPayload = { kind: 'set_travel'; travel: TravelMode }
 
 const names: Record<TravelMode, { en: string; zh: string }> = {
-  transit: { en: 'public transport', zh: '大眾運輸' }, drive: { en: 'car', zh: '開車或騎車' }, walk: { en: 'walking', zh: '走路' }, bike: { en: 'bike', zh: '腳踏車' },
+  transit: { en: 'public transport', zh: '大眾運輸' }, drive: { en: 'car', zh: '開車' }, scooter: { en: 'scooter', zh: '騎機車' }, walk: { en: 'walking', zh: '走路' }, bike: { en: 'bike', zh: '腳踏車' },
 }
 
 export function travelHandler(deps: { db: DatabaseSync; routes?: (tripId: string, jobId: string) => RoutesPort | undefined }): JobHandler<TravelPayload> {
@@ -26,7 +27,7 @@ export function travelHandler(deps: { db: DatabaseSync; routes?: (tripId: string
     validate({ db: tx, tripId, payload }) {
       const view = readTrip(tx, tripId)
       if (!view) throw new TripError(404, 'NOT_FOUND', 'Trip not found.')
-      if (!['transit', 'drive', 'walk', 'bike'].includes(payload.travel)) throw new TripError(422, 'INVALID_INPUT', 'Choose transit, drive, walk or bike.')
+      if (!travelModes.includes(payload.travel)) throw new TripError(422, 'INVALID_INPUT', 'Choose transit, drive, scooter, walk or bike.')
     },
     async run(ctx: JobContext<TravelPayload>): Promise<Outcome> {
       const { job, signal } = ctx

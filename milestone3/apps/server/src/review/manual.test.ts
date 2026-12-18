@@ -24,12 +24,16 @@ test('retiming a branch stop allows for the known journey back to the meetup', (
   assert.equal(itinerary.days[2].split!.branches[0].stops[0].end, local('14:30'))
 })
 
-test('adding an intermediate stop drops the old direct leg, preserving the accepted itinerary', () => {
+test('adding an intermediate stop drops the old direct leg and gives the new stop a leg each side, preserving the accepted itinerary', () => {
   const itinerary = view.accepted!.itinerary
   const result = manualPreview(view, itinerary, [{
     kind: 'add_stop', date: '2026-11-22', candidateId: 'bopiliao', start: local('11:35'), end: local('11:45'),
   }])
-  assert.deepEqual(result.preview.days[2].legs, [])
+  const day = result.preview.days[2]
+  const added = day.stops.find(stop => stop.candidateId === 'bopiliao')!
+  const old = itinerary.days[2].legs[0]
+  assert.ok(!day.legs.some(leg => leg.fromStopId === old.fromStopId && leg.toStopId === old.toStopId), 'the old direct leg goes')
+  assert.deepEqual(day.legs.map(leg => [leg.fromStopId === added.id || leg.toStopId === added.id, leg.minutes, !!leg.route]), [[true, null, false], [true, null, false]])
   assert.deepEqual(result.preview.days[2].split, itinerary.days[2].split)
   assert.equal(itinerary.days[2].legs.length, 1)
 })

@@ -65,7 +65,8 @@ export function manualDifferences(view: TripView, accepted: Itinerary, preview: 
         differences.push(describe.leg(trip, day.date, names.get(from.candidateId) ?? from.candidateId, names.get(to.candidateId) ?? to.candidateId))
       }
     }
-    // A chosen route is a change to a leg, in the whole group's stops or on a branch.
+    // A chosen route is a change to a leg, in the whole group's stops or on a branch. The way Waymark picked for a leg itself is not: every new
+    // leg gets one, and listing them would bury the real changes.
     const legsOf = (item: Day) => [...item.legs, ...(item.split?.branches.flatMap(branch => branch.legs) ?? [])]
     const earlier = new Map(legsOf(original).map(leg => [leg.fromStopId + '>' + leg.toStopId, leg.route?.id]))
     const stops = new Map(stopsOf(day).map(stop => [stop.id, stop]))
@@ -74,7 +75,7 @@ export function manualDifferences(view: TripView, accepted: Itinerary, preview: 
       return stop ? names.get(stop.candidateId) ?? stop.candidateId : id
     }
     for (const leg of legsOf(day)) {
-      if (!leg.route || leg.route.id === earlier.get(leg.fromStopId + '>' + leg.toStopId)) continue
+      if (!leg.route || leg.auto || leg.route.id === earlier.get(leg.fromStopId + '>' + leg.toStopId)) continue
       const minutes = leg.route.minutes === null ? 'unknown time' : `${leg.route.minutes} min`
       differences.push(describe.route(trip, day.date, `Use ${leg.route.steps.map(step => step.mode).join(' + ') || leg.mode} (${minutes}) from ${named(leg.fromStopId)} to ${named(leg.toStopId)}`))
     }

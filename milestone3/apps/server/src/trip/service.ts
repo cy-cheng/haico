@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type {
   AcceptedPlan, Actor, AsyncCommand, ChatPage, Command, ExitCommand, Job, JobRef, NewTrip, Outcome, Proposal, Source, SyncCommand, TripExit, TripInfo, TripPort, TripView,
   VersionSummary,
+  RoutesPort,
 } from '@waymark/contracts'
 import { findMember } from '../auth/store.js'
 import type { ChannelAccess } from '../auth/discord.js'
@@ -10,7 +11,7 @@ import { readTrip, saveTrip, transaction } from '../db/index.js'
 import type { JobQueue } from '../jobs/queue.js'
 import { toCalendar } from '../review/calendar.js'
 import type { FactsLookup } from '../planner/facts.js'
-import { getJob, prefetchManualFacts, runManualJob, type ManualPlanCommand } from '../review/manual-jobs.js'
+import { getJob, prefetchManualFacts, prefetchManualTravel, runManualJob, type ManualPlanCommand } from '../review/manual-jobs.js'
 import { getAccepted, getProposal, listVersions, memberTrip, pendingProposal, requireBase, runCommand, runExit, TripError } from '../review/service.js'
 import { localDate } from '../planner/time.js'
 import { appendChat, listChat, planSteps, type NewChatEntry } from '../chat/index.js'
@@ -55,6 +56,8 @@ export type TripServiceDeps = {
   // Looks up opening hours for the places a manual change adds or moves, so they can come back as proposal warnings. Without it manual changes
   // get no hours check. Takes the trip so the call is recorded against it.
   facts?: (tripId: string) => FactsLookup | undefined
+  // Routes for the legs a manual change makes, in the trip's travel mode. Without it those legs stay blank until a member picks a way.
+  routes?: (tripId: string) => RoutesPort | undefined
 }
 
 function person(db: DatabaseSync, memberId: string) {
@@ -64,7 +67,7 @@ function person(db: DatabaseSync, memberId: string) {
 }
 
 // The in-process implementation of the parts of TripPort that exist today. Every method checks membership itself.
-export function createTripService({ db, queue, channelAccess, now = Date.now, facts }: TripServiceDeps): LocalTripPort {
+export function createTripService({ db, queue, channelAccess, now = Date.now, facts, routes }: TripServiceDeps): LocalTripPort {
   // What a member's request says, as the planner reads it and the app shows it as a source: their own words, never the command's JSON.
   function requestText(view: TripView, command: BackgroundCommand): string {
     if (command.kind === 'plan') return command.request.kind === 'manual' ? '' : planRequestText(view, command.request)
@@ -102,7 +105,7 @@ export function createTripService({ db, queue, channelAccess, now = Date.now, fa
     let answers: string | undefined
     let clarify: Extract<Outcome, { kind: 'clarify' }> | null = null
     if (command.kind === 'set_travel') {
-      const label = { transit: 'public transport', drive: 'car or scooter', walk: 'walking', bike: 'bike' }[command.travel]
+      const label = { transit: 'public transport', drive: 'car', scooter: 'scooter', walk: 'walking', bike: 'bike' }[command.travel]
       return [
         { kind: 'message', memberId, jobId, text: `Travel by ${label} for the whole trip.` },
         { kind: 'status', jobId, state: 'working', steps: ['Switching every leg', 'Working out travel times'] },
@@ -226,7 +229,9 @@ export function createTripService({ db, queue, channelAccess, now = Date.now, fa
       if (command.kind === 'plan' && command.request.kind === 'manual') {
         const lookup = facts?.(tripId)
         const hours = lookup ? await prefetchManualFacts(db, tripId, actor.memberId, key, command as ManualPlanCommand, lookup, now()) : undefined
-        return runManualJob(db, tripId, actor.memberId, key, command as ManualPlanCommand, hours)
+        const ways = routes?.(tripId)
+        const travel = ways ? await prefetchManualTravel(db, tripId, actor.memberId, key, command as ManualPlanCommand, ways) : undefined
+        return runManualJob(db, tripId, actor.memberId, key, command as ManualPlanCommand, hours, travel)
       }
       if (['plan', 'summarize', 'retry_import', 'answer', 'suggest', 'set_travel'].includes(command.kind)) {
         return background(actor.memberId, tripId, command as BackgroundCommand, key, discordSource)

@@ -1,3 +1,4 @@
+import { routeLegMode } from '../planner/travel.js'
 import { randomUUID } from 'node:crypto'
 import type { AcceptedPlan, Branch, Day, Itinerary, Leg, ManualChange, Member, Mode, RouteOption, SplitBranchDraft, Stop, StopIssue, TripView } from '@waymark/contracts'
 import { isoWithOffset, localClock, localDate, offsetFor } from '../planner/time.js'
@@ -138,12 +139,6 @@ function pathsOf(day: Day): Path[] {
   return paths
 }
 
-function routeMode(option: RouteOption): Leg['mode'] {
-  const modes = option.steps.map(step => step.mode)
-  if (modes.includes('rail') || modes.includes('bus')) return 'transit'
-  return modes.find(mode => mode !== 'walk') ?? modes[0] ?? 'transit'
-}
-
 // Keeps a leg only where its two stops are still next to each other, and gives every other neighbouring pair an unknown one.
 export function relinkLegs(day: Day): void {
   const pairs = day.stops.slice(1).map((stop, index) => [day.stops[index], stop] as const)
@@ -218,7 +213,9 @@ function chooseRoute(view: TripView, preview: Itinerary, change: Extract<ManualC
       }
       leg.route = structuredClone(found.option)
       leg.minutes = found.option.minutes
-      leg.mode = routeMode(found.option)
+      leg.mode = routeLegMode(found.option)
+      // A member's choice: a new travel mode keeps it while it fits.
+      delete leg.auto
       const label = (stop: Stop) => view.memory.candidates.find(item => item.id === stop.candidateId)?.label ?? stop.candidateId
       const minutes = found.option.minutes === null ? 'unknown time' : `${found.option.minutes} min`
       return { day, difference: describe.route(view.trip, day.date, `Use ${found.option.steps.map(step => step.mode).join(' + ') || leg.mode} (${minutes}) from ${label(path.stops[index])} to ${label(path.stops[index + 1])}`) }
@@ -250,14 +247,12 @@ function resolvedCandidate(view: TripView, candidateId: string, ref: Ref = {}) {
   return candidate
 }
 
-// Puts a whole-group stop on a day in time order. The day's legs lose a direct leg the new stop now sits in the middle of.
+// Puts a whole-group stop on a day in time order. The direct leg the new stop now sits in the middle of goes, and the new stop gets a leg
+// on each side (unknown until Waymark looks it up or a member picks a way), so the itinerary shows how to get there.
 function insertStop(day: Day, stop: Stop): void {
   day.stops.push(stop)
   day.stops.sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
-  const position = day.stops.indexOf(stop)
-  const before = day.stops[position - 1]?.id
-  const after = day.stops[position + 1]?.id
-  day.legs = day.legs.filter(leg => leg.fromStopId !== before || leg.toStopId !== after)
+  relinkLegs(day)
 }
 
 type SplitSpec = {

@@ -138,7 +138,8 @@ export function buildServer(db: DatabaseSync, deps: ServerDeps): WaymarkServer {
     appendChat(db, event.tripId, { kind: 'status', jobId: event.jobId, state: 'failed',
       error: { code: error.code ?? 'INTERNAL', message: error.message ?? 'The planning request failed.' } }, now)
   })
-  const trips: WaymarkServer['trips'] = Object.assign(createTripService({ db, queue, channelAccess, now, facts: deps.facts }), deps.memory?.port)
+  const trips: WaymarkServer['trips'] = Object.assign(createTripService({ db, queue, channelAccess, now, facts: deps.facts,
+    routes: deps.travelRoutes ? tripId => deps.travelRoutes!(tripId, 'manual-edit') : undefined }), deps.memory?.port)
   const runHooks: RunHooks = { before: new Set(), after: new Set() }
   const runCommand = trips.run
   trips.run = (async (actor: Actor, tripId: string, command: { kind: string }, ...rest: unknown[]) => {

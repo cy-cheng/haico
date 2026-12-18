@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import type { Mode, RouteOption, TravelMode } from '@waymark/contracts'
+import type { Leg, Mode, RouteOption, TravelMode } from '@waymark/contracts'
 import { MapCanvas, type MapPin, type MapSegment } from '../../ui/MapCanvas'
 import {
   Button, Copy, ErrorText, Icon, IconButton, Mono, Title, categoryOf, font, modeColors, modeIcon, openExternal, p, stroke,
@@ -9,178 +9,181 @@ import { ScreenHeader } from '../../ui/nav'
 import { useWide, wide } from '../../ui/layout'
 import { LegChips } from './ItineraryList'
 import { durationText, fareText, modeLabels, type Segment } from './model'
-import { startModes, travelOfModes } from './travel-modes'
-import { Sheet, SheetDone } from './Sheet'
+import { allWayModes, groupByWay, legWay, mapsMode, wayIcon, wayLabel, wayOf, ways, type Way } from './travel-modes'
 
-// Transport (#9, Transit.dc.html): route strip, radio rows with collapsible steps, Google Maps + Use, mode filter sheet.
+// Transport (#9, Transit.dc.html). A leg is travelled one way, the one Waymark picked or a member chose; the screen shows that way first and,
+// below it, every other way to go (walk, public transport, scooter, car, bike), each with its fastest route. Picking one is one tap, and
+// "use for the whole trip" turns it into the trip's travel mode. There is no filter to set first.
 
-const allModes: readonly Mode[] = ['rail', 'bus', 'walk', 'taxi', 'bike', 'drive']
-const dashes: Record<Mode, string | undefined> = { rail: undefined, bus: '10 7', walk: '1 9', taxi: '10 7', bike: '1 9', drive: '10 7' }
-const filterLabel = (mode: Mode) => mode === 'rail' ? 'Rail' : modeLabels[mode]
+const dashes: Record<Mode, string | undefined> = { rail: undefined, bus: '10 7', walk: '1 9', taxi: '10 7', bike: '1 9', drive: '10 7', scooter: '6 6' }
 const mainMode = (option: RouteOption): Mode => option.steps.find((step) => step.mode !== 'walk')?.mode ?? option.steps[0]?.mode ?? 'walk'
+const fareOf = (option: RouteOption) => fareText(option.fare) ?? (option.steps.every((step) => step.mode === 'walk') ? 'Free' : null)
 
-const mapsMode = (modes: readonly Mode[]) => modes.length === 1 && modes[0] === 'drive' ? 'driving' : modes.length === 1 && modes[0] === 'walk' ? 'walking'
-  : modes.length === 1 && modes[0] === 'bike' ? 'bicycling' : 'transit'
-
-export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExternal, travel, shared, onShared, onTravel }: {
-  segment: Segment; busy: boolean; onLoad(modes: Mode[]): Promise<RouteOption[]>; onUse(option: RouteOption): void
+export function TransportScreen({ segment, busy, current, travel, onLoad, onUse, onTravel, onBack, onExternal }: {
+  segment: Segment; busy: boolean
+  /** The leg as the plan has it now: its route (Waymark's pick or a member's) and minutes. */ current?: Leg | null
+  onLoad(modes: Mode[]): Promise<RouteOption[]>; onUse(option: RouteOption): void
   /** The trip's travel mode, `TripInfo.details.transport`. */ travel?: TravelMode
-  /** The filter last chosen on any leg in this session; every leg opens with it, so a choice is not made again leg by leg. */
-  shared?: readonly Mode[] | null
-  onShared?(modes: Mode[]): void
   /** Switches how the whole trip travels (the `set_travel` command): every leg, not only this one. */
   onTravel?(travel: TravelMode): void
   onBack(): void
   /** Opens an https link (Google Maps). Defaults to the system browser. */ onExternal?(url: string): void
 }) {
-  const [modes, setModes] = useState<Mode[]>(() => shared?.length ? [...shared] : startModes(travel))
-  // On by default: a group that drives wants every leg by car, not this one only.
-  const [everyLeg, setEveryLeg] = useState(true)
-  const [filter, setFilter] = useState<Mode[] | null>(null)
   const [options, setOptions] = useState<RouteOption[] | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [repeat, setRepeat] = useState(0)
   const [pick, setPick] = useState<string | null>(null)
-  const [open, setOpen] = useState<Record<string, boolean>>({})
+  const [open, setOpen] = useState<Way | null>(null)
+  const [nowOpen, setNowOpen] = useState(false)
   const isWide = useWide()
   useEffect(() => {
     let live = true
     setOptions(null)
     setError('')
-    if (!modes.length) { setOptions([]); setLoading(false); return }
     setLoading(true)
-    onLoad(modes).then((results) => {
-      if (!live) return
-      setOptions(results)
-      // The first option is the recommended one: pre-select it and show its steps.
-      setPick((current) => results.some((option) => option.id === current) ? current : results[0]?.id ?? null)
-      if (results[0]) setOpen((current) => Object.keys(current).length ? current : { [results[0].id]: true })
-    }).catch((err) => { if (live) setError(err instanceof Error ? err.message : 'Could not load transport.') })
+    onLoad(allWayModes).then((results) => { if (live) setOptions(results) })
+      .catch((err) => { if (live) setError(err instanceof Error ? err.message : 'Could not load transport.') })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
-  }, [modes, repeat, onLoad])
+  }, [repeat, onLoad])
+  const groups = options ? groupByWay(options) : []
+  const missing = options ? ways.filter(({ way }) => !groups.some((group) => group.way === way)) : []
   const chosen = options?.find((option) => option.id === pick) ?? null
+  // The way the leg is travelled now, only once it has a route: a leg with none has no way yet, whatever mode it is drawn with.
+  const nowWay = current?.route ? legWay(current) : null
+  const tripWay = travel ?? 'transit'
+  const chosenWay = chosen ? wayOf(chosen) : null
   const fromLabel = segment.fromLabel ?? segment.title.split(' → ')[0] ?? segment.title
   const toLabel = segment.toLabel ?? segment.title.split(' → ')[1] ?? ''
-  const route = chosen ? mainMode(chosen) : null
-  const maps = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(fromLabel)}&destination=${encodeURIComponent(toLabel)}&travelmode=${mapsMode(modes)}`
-  const closeFilter = () => {
-    if (filter && (filter.length !== modes.length || filter.some((mode) => !modes.includes(mode)))) {
-      const next = allModes.filter((mode) => filter.includes(mode))
-      setModes(next)
-      onShared?.(next)
-      const whole = travelOfModes(next)
-      if (everyLeg && whole && whole !== (travel ?? 'transit')) onTravel?.(whole)
-    }
-    setFilter(null)
-  }
+  const shown = chosen ?? current?.route ?? null
+  const route = shown ? mainMode(shown) : null
+  const maps = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(fromLabel)}&destination=${encodeURIComponent(toLabel)}&travelmode=${mapsMode(chosenWay ?? nowWay)}`
   const openLink = (url: string) => onExternal ? onExternal(url) : void openExternal(url).catch(() => undefined)
-  const results = <>
-    {loading && <Copy muted>Looking up transport options…</Copy>}
+  const choose = (option: RouteOption) => { setPick(option.id); setOpen(wayOf(option)) }
+
+  const now = <View style={{ gap: 8 }}>
+    <Mono size={11} color={p.muted} letterSpacing={0.6}>NOW</Mono>
+    <View style={{ borderWidth: stroke, borderColor: p.ink, borderRadius: 14, backgroundColor: p.card, overflow: 'hidden' }}>
+      {current?.route ? <>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: nowOpen }}
+          accessibilityLabel={`Now: ${wayLabel(nowWay ?? 'transit')}, ${durationText(current.route.minutes)}. ${nowOpen ? 'Hide' : 'Show'} the steps`}
+          onPress={() => setNowOpen((value) => !value)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, minHeight: 64 }}>
+          <WayBadge way={nowWay ?? 'transit'} />
+          <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+              <Text style={[font('body', 700), { fontSize: 15, color: p.ink }]}>{wayLabel(nowWay ?? 'transit')}</Text>
+              <Mono size={17}>{durationText(current.route.minutes)}</Mono>
+              {!!fareOf(current.route) && <Text style={[font('body', 400), { fontSize: 13, color: p.soft }]}>{fareOf(current.route)}</Text>}
+            </View>
+            <LegChips legs={current.route.steps} />
+            <Text style={[font('body', 400), { fontSize: 12.5, color: p.muted }]}>
+              {current.auto ? 'Picked by Waymark: the fastest way for how the trip travels' : 'Chosen by someone in the group'}
+            </Text>
+            {current.minutes === null && current.route.minutes !== null && <Text style={[font('body', 700), { fontSize: 12.5, color: p.warnInk }]}>
+              Takes longer than the time the plan leaves for it</Text>}
+          </View>
+          <Icon name={nowOpen ? 'chevronUp' : 'chevronDown'} size={20} color={p.soft} strokeWidth={2.2} />
+        </Pressable>
+        {nowOpen && <Steps option={current.route} />}
+      </> : <View style={{ padding: 14, gap: 4 }}>
+        <Text style={[font('body', 700), { fontSize: 15, color: p.ink }]}>No way picked yet</Text>
+        <Copy muted size={13}>{current?.minutes != null ? `About ${durationText(current.minutes)}. ` : ''}Pick one of the ways below.</Copy>
+      </View>}
+    </View>
+  </View>
+
+  const list = <View style={{ gap: 10 }}>
+    <Mono size={11} color={p.muted} letterSpacing={0.6}>{current?.route ? 'OTHER WAYS TO GO' : 'WAYS TO GO'}</Mono>
+    {loading && <Copy muted>Looking up every way to go…</Copy>}
     {!!error && <View style={{ gap: 6 }}><ErrorText message={error} /><Button label="Retry transport" onPress={() => setRepeat((value) => value + 1)} style={{ alignSelf: 'flex-start' }} /></View>}
     {!loading && !error && options?.length === 0 && <View style={{
-      minHeight: 120, borderWidth: stroke, borderStyle: 'dashed', borderColor: p.line2, borderRadius: 14,
+      minHeight: 100, borderWidth: stroke, borderStyle: 'dashed', borderColor: p.line2, borderRadius: 14,
       flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     }}>
       <Icon name="blocked" size={20} color={p.muted} />
-      <Text style={[font('body', 400), { fontSize: 14, color: p.muted }]}>No matching routes</Text>
+      <Text style={[font('body', 400), { fontSize: 14, color: p.muted }]}>No routes found</Text>
     </View>}
-    {options?.map((option, index) => {
-      const selected = option.id === pick
-      const expanded = !!open[option.id]
-      const fare = fareText(option.fare) ?? (option.steps.every((step) => step.mode === 'walk') ? 'Free' : 'Fare not available')
-      const transfers = option.transfers === null ? 'Transfers ?' : option.transfers > 0 ? `Transfers ${option.transfers}` : ''
-      return <View key={option.id} style={{
-        borderWidth: selected ? 2 : 1, borderColor: selected ? p.ink : p.line2, borderRadius: 14, backgroundColor: selected ? p.hl : p.card, overflow: 'hidden',
+    {groups.map(({ way, options: found }) => {
+      const best = found[0]
+      const picked = found.some((option) => option.id === pick)
+      const expanded = open === way
+      const notes = [way === nowWay ? 'The way now' : null, way === tripWay ? 'How the trip travels' : null, found.length > 1 ? `${found.length} routes` : null]
+        .filter((note): note is string => !!note)
+      return <View key={way} style={{
+        borderWidth: picked ? 2 : 1, borderColor: picked ? p.ink : p.line2, borderRadius: 14, backgroundColor: picked ? p.hl : p.card, overflow: 'hidden',
       }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 76 }}>
-          <Pressable accessibilityRole="radio" accessibilityState={{ checked: selected }}
-            accessibilityLabel={`${durationText(option.minutes)}, ${fare}${transfers ? `, ${transfers}` : ''}${index === 0 ? ', recommended' : ''}`}
-            onPress={() => setPick(option.id)} style={{ width: 52, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' }}>
-            <View style={{ width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: p.ink, backgroundColor: selected ? p.accent : p.card, alignItems: 'center', justifyContent: 'center' }}>
-              {selected && <Icon name="check" size={14} color={p.onaccent} strokeWidth={3.4} />}
+        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 64 }}>
+          <Pressable accessibilityRole="radio" accessibilityState={{ checked: picked }}
+            accessibilityLabel={`${wayLabel(way)}, ${durationText(best.minutes)}${way === nowWay ? ', the way now' : ''}`}
+            onPress={() => choose(picked && chosen ? chosen : best)} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 12, paddingVertical: 10 }}>
+            <WayBadge way={way} />
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                <Text style={[font('body', 700), { fontSize: 15, color: p.ink }]}>{wayLabel(way)}</Text>
+                <Mono size={16}>{durationText(best.minutes)}</Mono>
+                {!!fareOf(best) && <Text style={[font('body', 400), { fontSize: 13, color: p.soft }]}>{fareOf(best)}</Text>}
+              </View>
+              {!!notes.length && <Text style={[font('body', 400), { fontSize: 12.5, color: p.muted }]}>{notes.join(' · ')}</Text>}
             </View>
-          </Pressable>
-          <Pressable accessible={false} onPress={() => setPick(option.id)} style={{ flex: 1, minWidth: 0, gap: 7, paddingVertical: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-              <Mono size={19}>{durationText(option.minutes)}</Mono>
-              <Text style={[font('body', 400), { fontSize: 13, color: p.soft }]}>{fare}</Text>
-              {!!transfers && <Mono size={12} weight={400} color={p.muted}>{transfers}</Mono>}
-              {index === 0 && <Icon name="spark" size={15} color={modeColors.rail} strokeWidth={2.2} style={{ alignSelf: 'center' }} />}
-            </View>
-            <LegChips legs={option.steps} />
-            {option.estimated && <EstimateNote option={option} onExternal={openLink} />}
           </Pressable>
           <IconButton icon={expanded ? 'chevronUp' : 'chevronDown'} variant="ghost" size={44} iconSize={22} strokeWidth={2.2}
-            accessibilityLabel={expanded ? 'Hide route details' : 'Show route details'} accessibilityState={{ expanded }}
-            onPress={() => setOpen((current) => ({ ...current, [option.id]: !expanded }))} />
+            accessibilityLabel={expanded ? `Hide ${wayLabel(way)} routes` : `Show ${wayLabel(way)} routes`} accessibilityState={{ expanded }}
+            onPress={() => setOpen(expanded ? null : way)} />
         </View>
-        {expanded && <View style={{ paddingTop: 12, paddingRight: 14, paddingBottom: 4, paddingLeft: 16, borderTopWidth: 1, borderColor: p.line, backgroundColor: p.card }}>
-          {option.steps.map((step, position) => <View key={position} style={{ flexDirection: 'row', gap: 12 }}>
-            <View style={{ width: 24, alignItems: 'center' }}>
-              <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: modeColors[step.mode], alignItems: 'center', justifyContent: 'center' }}>
-                <Icon name={modeIcon(step.mode)} size={13} color={p.onaccent} strokeWidth={2.2} />
-              </View>
-              <View style={{ flex: 1, width: 2, backgroundColor: position === option.steps.length - 1 ? 'transparent' : p.rail }} />
+        {/* One route: its steps. Several (trains and buses): a choice among them, the picked one with its steps. */}
+        {expanded && found.length === 1 && <Steps option={best} />}
+        {expanded && found.length > 1 && <View style={{ borderTopWidth: 1, borderColor: p.line, backgroundColor: p.card }}>
+          {found.map((option, index) => {
+            const selected = option.id === pick
+            const transfers = option.transfers === null ? '' : option.transfers > 0 ? `Transfers ${option.transfers}` : ''
+            return <View key={option.id} style={{ borderTopWidth: index ? 1 : 0, borderColor: p.line }}>
+              <Pressable accessibilityRole="radio" accessibilityState={{ checked: selected }}
+                accessibilityLabel={`${durationText(option.minutes)}${fareOf(option) ? `, ${fareOf(option)}` : ''}${transfers ? `, ${transfers}` : ''}`}
+                onPress={() => setPick(option.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10 }}>
+                <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: p.ink, backgroundColor: selected ? p.accent : p.card, alignItems: 'center', justifyContent: 'center' }}>
+                  {selected && <Icon name="check" size={12} color={p.onaccent} strokeWidth={3.4} />}
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                    <Mono size={15}>{durationText(option.minutes)}</Mono>
+                    {!!transfers && <Mono size={12} weight={400} color={p.muted}>{transfers}</Mono>}
+                  </View>
+                  <LegChips legs={option.steps} />
+                  {option.estimated && <EstimateNote option={option} onExternal={openLink} />}
+                </View>
+              </Pressable>
+              {selected && <Steps option={option} />}
             </View>
-            <View style={{ flex: 1, minWidth: 0, paddingTop: 2, paddingBottom: 14, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-              <Text style={[font('body', 700), { flex: 1, fontSize: 14.5, color: p.ink }]}>{step.label}</Text>
-              <Mono size={12} weight={400} color={p.soft}>{step.minutes == null ? modeLabels[step.mode] : durationText(step.minutes)}</Mono>
-            </View>
-          </View>)}
+          })}
         </View>}
       </View>
     })}
-  </>
+    {!loading && !error && !!options?.length && missing.length > 0 && <Copy muted size={13}>
+      {`No route by ${missing.map(({ label }) => label.toLowerCase()).join(', ')} here.`}</Copy>}
+    {!!chosen && !!chosenWay && chosenWay !== tripWay && !!onTravel && <View style={{ gap: 4, paddingTop: 4 }}>
+      <Button label={`${wayLabel(chosenWay)} for the whole trip`} icon={wayIcon(chosenWay) === 'rail' ? 'train' : modeIcon(wayIcon(chosenWay))}
+        accessibilityLabel={`Use ${wayLabel(chosenWay).toLowerCase()} for every leg of the trip`} disabled={busy}
+        onPress={() => onTravel(chosenWay)} style={{ alignSelf: 'flex-start' }} />
+      <Copy muted size={12.5}>Every leg of the trip is worked out again this way. A way someone chose that still fits stays.</Copy>
+    </View>}
+  </View>
+
+  const results = <>{now}{list}</>
   const actions = <>
     <Button grow height={46} label="Google Maps" icon="external" accessibilityLabel="Open in Google Maps"
       onPress={() => openLink(maps)} />
-    <Button grow height={46} kind="primary" label="Use" accessibilityLabel="Use this route" disabled={busy || !chosen} onPress={() => { if (chosen) onUse(chosen) }} />
+    <Button grow height={46} kind="primary" label="Use for this leg" accessibilityLabel="Use this route for this leg" disabled={busy || !chosen} onPress={() => { if (chosen) onUse(chosen) }} />
   </>
-  const filterSheet = filter && <Sheet onClose={closeFilter} closeLabel="Close filter">
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {allModes.map((mode) => {
-          const on = filter.includes(mode)
-          return <Pressable key={mode} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={filterLabel(mode)}
-            onPress={() => setFilter((current) => current && (current.includes(mode) ? current.filter((entry) => entry !== mode) : [...current, mode]))}
-            style={({ pressed }) => ({
-              flexBasis: '30%', flexGrow: 1, height: 84, borderRadius: 14, borderWidth: on ? 2 : 1, borderColor: on ? p.ink : p.line2,
-              backgroundColor: on ? p.hl : p.bg, alignItems: 'center', justifyContent: 'center', gap: 8, opacity: pressed ? 0.75 : 1,
-            })}>
-            <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: modeColors[mode], alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name={modeIcon(mode)} size={19} color={p.onaccent} strokeWidth={2.1} />
-            </View>
-            <Text style={[font('body', 700), { fontSize: 14, color: p.ink }]}>{filterLabel(mode)}</Text>
-            {on && <View style={{ position: 'absolute', right: 8, top: 8, width: 18, height: 18, borderRadius: 9, backgroundColor: p.accent, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="check" size={11} color={p.onaccent} strokeWidth={3.6} />
-            </View>}
-          </Pressable>
-        })}
-      </View>
-      {!!onTravel && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: everyLeg }} accessibilityLabel="Use for every leg of the trip"
-        onPress={() => setEveryLeg((value) => !value)}
-        style={({ pressed }) => ({ marginTop: 14, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, opacity: pressed ? 0.7 : 1 })}>
-        <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: p.ink, backgroundColor: everyLeg ? p.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-          {everyLeg && <Icon name="check" size={13} color={p.onaccent} strokeWidth={3.4} />}
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={[font('body', 700), { fontSize: 14, color: p.ink }]}>Use for every leg of the trip</Text>
-          <Text style={[font('body', 400), { fontSize: 12.5, color: p.muted }]}>Car, walking, bike or public transport becomes the trip's way of getting around, and every travel time is worked out again.</Text>
-        </View>
-      </Pressable>}
-      <SheetDone style={{ marginTop: 14 }} />
-    </Sheet>
-  const filterButton = <IconButton icon="filter" variant="outline" size={44} iconSize={20} badge={modes.length} accessibilityLabel={`Filter transport, ${modes.length} modes`} onPress={() => setFilter(modes)} />
 
-  // Wide: the route options on the left, the route map and the Google Maps / Use buttons on the right.
+  // Wide: the ways on the left, the route map and the Google Maps / Use buttons on the right.
   if (isWide) return <View style={{ flex: 1, width: '100%' }}>
     <View style={{ width: '100%', maxWidth: wide.content + 32, alignSelf: 'center', paddingHorizontal: 8 }}>
-      <ScreenHeader title={`${fromLabel} → ${toLabel}`} onBack={onBack} backLabel="Back to itinerary" right={filterButton} />
+      <ScreenHeader title={`${fromLabel} → ${toLabel}`} onBack={onBack} backLabel="Back to itinerary" />
     </View>
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ width: '100%', maxWidth: wide.content + 32, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 40 }}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 24 }}>
-        <View style={{ flex: 1, minWidth: 0, gap: 12 }}>{results}</View>
+        <View style={{ flex: 1, minWidth: 0, gap: 18 }}>{results}</View>
         <View style={{ width: 380, gap: 12 }}>
           <View style={{ height: 320, borderWidth: stroke, borderColor: p.ink, borderRadius: 16, overflow: 'hidden', backgroundColor: p.mapbg }}>
             <RouteMap segment={segment} route={route} fromLabel={fromLabel} toLabel={toLabel} />
@@ -189,20 +192,18 @@ export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExtern
         </View>
       </View>
     </ScrollView>
-    {filterSheet}
   </View>
 
   return <View style={{ flex: 1, width: '100%', maxWidth: 660, alignSelf: 'center' }}>
-    <View style={{ height: 56, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <View style={{ height: 56, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }}>
       <IconButton icon="chevronLeft" variant="ghost" size={44} iconSize={24} strokeWidth={2.2} accessibilityLabel="Back to itinerary" onPress={onBack} />
-      {filterButton}
     </View>
 
-    <View style={{ height: 180, borderTopWidth: stroke, borderBottomWidth: stroke, borderColor: p.ink, overflow: 'hidden', backgroundColor: p.mapbg }}>
+    <View style={{ height: 160, borderTopWidth: stroke, borderBottomWidth: stroke, borderColor: p.ink, overflow: 'hidden', backgroundColor: p.mapbg }}>
       <RouteMap segment={segment} route={route} fromLabel={fromLabel} toLabel={toLabel} insets={{ top: -8, bottom: -16 }} />
     </View>
 
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12, gap: 12 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12, gap: 18 }}>
       <Title size={21}>{`${fromLabel} → ${toLabel}`}</Title>
       {results}
     </ScrollView>
@@ -210,8 +211,32 @@ export function TransportScreen({ segment, busy, onLoad, onUse, onBack, onExtern
     <View style={{ paddingTop: 10, paddingHorizontal: 16, paddingBottom: 16, flexDirection: 'row', gap: 8, borderTopWidth: 1, borderColor: p.line, backgroundColor: p.bg }}>
       {actions}
     </View>
+  </View>
+}
 
-    {filterSheet}
+/** A way's icon on its colour. */
+function WayBadge({ way }: { way: Way }) {
+  const icon = wayIcon(way)
+  return <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: modeColors[icon], alignItems: 'center', justifyContent: 'center' }}>
+    <Icon name={modeIcon(icon)} size={19} color={p.onaccent} strokeWidth={2.1} />
+  </View>
+}
+
+/** A route's steps, one per line, joined by a rail. */
+function Steps({ option }: { option: RouteOption }) {
+  return <View style={{ paddingTop: 12, paddingRight: 14, paddingBottom: 4, paddingLeft: 16, borderTopWidth: 1, borderColor: p.line, backgroundColor: p.card }}>
+    {option.steps.map((step, position) => <View key={position} style={{ flexDirection: 'row', gap: 12 }}>
+      <View style={{ width: 24, alignItems: 'center' }}>
+        <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: modeColors[step.mode], alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name={modeIcon(step.mode)} size={13} color={p.onaccent} strokeWidth={2.2} />
+        </View>
+        <View style={{ flex: 1, width: 2, backgroundColor: position === option.steps.length - 1 ? 'transparent' : p.rail }} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, paddingTop: 2, paddingBottom: 14, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+        <Text style={[font('body', 700), { flex: 1, fontSize: 14.5, color: p.ink }]}>{step.label}</Text>
+        <Mono size={12} weight={400} color={p.soft}>{step.minutes == null ? modeLabels[step.mode] : durationText(step.minutes)}</Mono>
+      </View>
+    </View>)}
   </View>
 }
 

@@ -64,7 +64,7 @@ export function checkDates(firstDate: string, lastDate: string): void {
   if ((Date.parse(lastDate) - Date.parse(firstDate)) / 86_400_000 >= maxSpanDays) invalid('A trip can span at most 90 days.')
 }
 
-const travelModes: readonly TravelMode[] = ['transit', 'drive', 'walk', 'bike']
+export const travelModes: readonly TravelMode[] = ['transit', 'drive', 'scooter', 'walk', 'bike']
 
 function readDetails(value: unknown, partial: boolean): Partial<NonNullable<TripInfo['details']>> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) invalid('Invalid details.')

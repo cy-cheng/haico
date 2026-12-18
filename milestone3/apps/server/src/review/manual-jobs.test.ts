@@ -194,3 +194,32 @@ test('the command boundary validates nested manual inputs before recording a job
   assert.deepEqual(stale.json().error.current, base)
   assert.equal(api.db.prepare('SELECT count(*) AS n FROM review_jobs').get()?.n, 0)
 })
+
+test('a stop added by hand gets a way to get there and on, looked up before the change is saved', async () => {
+  // The user study: adding a café by hand saved a version whose legs to and from the café were blank.
+  const { prefetchManualTravel, runManualJob } = await import('./manual-jobs.js')
+  const { setupServer } = await import('../http/setup.js')
+  const db = openDatabase(':memory:')
+  seedDemo(db)
+  setupServer(db)
+  const view = readTrip(db, 'taipei')!
+  const day2 = (time: string) => `2026-11-21T${time}:00+08:00`
+  const command = {
+    kind: 'plan' as const, base: { planVersion: view.accepted!.version, memoryRevision: view.memory.revision },
+    request: { kind: 'manual' as const, changes: [{ kind: 'add_stop' as const, date: '2026-11-21', candidateId: 'bopiliao', start: day2('14:00'), end: day2('14:40') }] },
+  }
+  const asked: string[] = []
+  const routes = { async options(_from: string, _to: string, _at: string, modes: readonly string[]) {
+    asked.push(modes.join(','))
+    return [{ id: 'walk', minutes: 6, fare: null, transfers: null, steps: [{ mode: 'walk' as const, label: 'Walk', minutes: 6 }] }]
+  } }
+  const travel = await prefetchManualTravel(db, 'taipei', 'alex', 'add-1', command, routes)
+  assert.ok(travel?.size, 'the new legs were looked up')
+  assert.ok(asked.every(modes => modes === 'rail,bus,walk'), 'in the trip\'s travel mode')
+  runManualJob(db, 'taipei', 'alex', 'add-1', command, new Map(), travel)
+  const after = readTrip(db, 'taipei')!
+  const day = after.accepted!.itinerary.days.find(item => item.date === '2026-11-21')!
+  const added = [...day.stops, ...(day.split?.branches.flatMap(branch => branch.stops) ?? [])].find(stop => stop.candidateId === 'bopiliao')!
+  const legs = [...day.legs, ...(day.split?.branches.flatMap(branch => branch.legs) ?? [])].filter(leg => leg.toStopId === added.id || leg.fromStopId === added.id)
+  assert.ok(legs.length > 0 && legs.every(leg => leg.auto && leg.route?.id === 'walk' && leg.mode === 'walk'), JSON.stringify(legs))
+})

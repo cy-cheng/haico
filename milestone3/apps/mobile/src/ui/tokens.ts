@@ -108,7 +108,7 @@ export function reactionCounts(votes: readonly { value: Reaction }[]): Record<Re
 
 /** Transport mode colours (Transit.dc.html MODE). */
 export const modeColors = {
-  rail: '#3a62d6', bus: '#0b6b61', walk: '#6b7a71', taxi: '#c98512', bike: '#6f3a8f', drive: '#23201b', transit: '#3a62d6',
+  rail: '#3a62d6', bus: '#0b6b61', walk: '#6b7a71', taxi: '#c98512', bike: '#6f3a8f', drive: '#23201b', scooter: '#a4481a', transit: '#3a62d6',
 } as const
 
 /** Font family names registered by useWaymarkFonts (one family per weight, so never set fontWeight with them). */

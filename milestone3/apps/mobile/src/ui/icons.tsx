@@ -63,6 +63,7 @@ export const iconPaths = {
   bus: `M8 6v6M15 6v6M2 12h19.6M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3M9 18h5${circle(7, 18, 2)}${circle(16, 18, 2)}`,
   taxi: 'M10 2h4M21 8l-2 2-1.5-3.7A2 2 0 0 0 15.6 5H8.4a2 2 0 0 0-1.9 1.3L5 10 3 8M7 14h.01M17 14h.01M5 10h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2ZM5 18v2M19 18v2',
   bike: `${circle(18.5, 17.5, 3.5)}${circle(5.5, 17.5, 3.5)}${circle(15, 5, 1)}M12 17.5V14l-3-3 4-3 2 3h2`,
+  scooter: `${circle(5, 17, 3)}${circle(19, 17, 3)}M8 17h7l3-10M15 7h4M5 14l2.5-4H12`,
   drive: `M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2M9 17h6${circle(7, 17, 2)}${circle(17, 17, 2)}`,
 } as const
 
@@ -70,7 +71,7 @@ export type IconName = keyof typeof iconPaths
 
 /** Icon for a transport mode from the contract (`transit` draws the train). */
 export const modeIcon = (mode: string): IconName =>
-  mode === 'rail' || mode === 'transit' ? 'train' : mode === 'walk' || mode === 'bus' || mode === 'taxi' || mode === 'bike' || mode === 'drive' ? mode : 'train'
+  mode === 'rail' || mode === 'transit' ? 'train' : mode === 'walk' || mode === 'bus' || mode === 'taxi' || mode === 'bike' || mode === 'drive' || mode === 'scooter' ? mode : 'train'
 
 export type IconProps = Omit<SvgProps, 'color'> & {
   name: IconName; size?: number; color?: string; strokeWidth?: number; fill?: string

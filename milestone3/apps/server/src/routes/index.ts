@@ -20,7 +20,7 @@ const requestTimeoutMs = 10_000
 /** Google's computeRoutes has no taxi mode, so `taxi` always yields an empty list. */
 export const unsupportedModes: readonly Mode[] = ['taxi']
 
-type Plan = { key: string; travelMode: 'WALK' | 'BICYCLE' | 'DRIVE' | 'TRANSIT'; transit?: ('RAIL' | 'BUS')[] }
+type Plan = { key: string; travelMode: 'WALK' | 'BICYCLE' | 'DRIVE' | 'TWO_WHEELER' | 'TRANSIT'; transit?: ('RAIL' | 'BUS')[] }
 
 function plan(modes: readonly Mode[]): Plan[] {
   const wanted = new Set(modes)
@@ -32,6 +32,8 @@ function plan(modes: readonly Mode[]): Plan[] {
   if (wanted.has('walk')) plans.push({ key: 'walk', travelMode: 'WALK' })
   if (wanted.has('bike')) plans.push({ key: 'bike', travelMode: 'BICYCLE' })
   if (wanted.has('drive')) plans.push({ key: 'drive', travelMode: 'DRIVE' })
+  // Google has two-wheeler routes in some countries only (Taiwan does, Japan does not); elsewhere it answers none.
+  if (wanted.has('scooter')) plans.push({ key: 'scooter', travelMode: 'TWO_WHEELER' })
   return plans
 }
 
@@ -50,7 +52,7 @@ export function createGoogleRoutes({ fetch, now = () => new Date(), observe }: {
       const departure = Date.parse(departAt)
       if (!fromPlaceId || !toPlaceId || !Number.isFinite(departure)) throw new RangeError('Expected two place IDs and an ISO departure time')
       const clock = now().getTime()
-      // TRANSIT accepts a departure 7 days back to 100 days ahead. DRIVE, WALK and BICYCLE reject a past time, so no time is sent.
+      // TRANSIT accepts a departure 7 days back to 100 days ahead. DRIVE, TWO_WHEELER, WALK and BICYCLE reject a past time, so no time is sent.
       // Outside that window transit is asked for the same weekday and time one to eight days from now and marked as estimated.
       const transitOpen = departure >= clock - 7 * DAY && departure <= clock + 100 * DAY
       const proxy = transitOpen ? departure : typicalWeekDeparture(departure, clock)
@@ -171,7 +173,7 @@ function travelMode(value: unknown): Mode | undefined {
     case 'WALK': return 'walk'
     case 'BICYCLE': return 'bike'
     case 'DRIVE': return 'drive'
-    case 'TWO_WHEELER': return 'drive'
+    case 'TWO_WHEELER': return 'scooter'
     default: return undefined
   }
 }
@@ -194,7 +196,7 @@ function transitLabel(details: Record<string, unknown>): string {
 }
 
 function genericLabel(mode: Mode): string {
-  return mode === 'walk' ? 'Walk' : mode === 'bike' ? 'Cycle' : mode === 'drive' ? 'Drive' : mode === 'bus' ? 'Bus' : mode === 'rail' ? 'Train' : 'Taxi'
+  return mode === 'walk' ? 'Walk' : mode === 'bike' ? 'Cycle' : mode === 'drive' ? 'Drive' : mode === 'scooter' ? 'Ride' : mode === 'bus' ? 'Bus' : mode === 'rail' ? 'Train' : 'Taxi'
 }
 
 function text(value: unknown): string | undefined {

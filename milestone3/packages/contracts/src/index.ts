@@ -92,10 +92,10 @@ export type MemoryEdit =
   | { kind: 'edit_note'; summaryId: Id; noteId: Id; text: string }
   | { kind: 'vote_option'; summaryId: Id; pollId: Id; optionId: Id | null }
 
-export type Mode = 'walk' | 'rail' | 'bus' | 'taxi' | 'bike' | 'drive'
+export type Mode = 'walk' | 'rail' | 'bus' | 'taxi' | 'bike' | 'drive' | 'scooter'
 // How the group gets between stops. Plans time every leg for it, and the Transport screen starts from it. Absent means `transit`.
-// A scooter or a car is `drive`.
-export type TravelMode = 'transit' | 'drive' | 'walk' | 'bike'
+// `scooter` is a motorbike or scooter (Google's two-wheeler routes, where Google has them).
+export type TravelMode = 'transit' | 'drive' | 'walk' | 'bike' | 'scooter'
 export type RouteOption = {
   id: Id; minutes: number | null; fare: { amount: number; currency: string } | null
   transfers: number | null; steps: { mode: Mode; label: string; minutes: number | null }[]
@@ -112,6 +112,9 @@ export type Stop = {
 }
 export type Leg = {
   fromStopId: Id; toStopId: Id; mode: Mode | 'transit'; minutes: number | null; route?: RouteOption
+  // True when Waymark picked `route` itself (the fastest way in the trip's travel mode); absent when a member chose it. A new travel
+  // mode picks again for Waymark's routes and keeps a member's when it still fits.
+  auto?: true
 }
 export type Branch = { memberIds: Id[]; stops: Stop[]; legs: Leg[] }
 export type Day = {

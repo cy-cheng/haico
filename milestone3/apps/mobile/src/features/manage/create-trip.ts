@@ -15,7 +15,7 @@ export const emptyForm = (timezone: string): TripForm => ({ name: '', firstDate:
 
 /** The choices the trip form offers, in order, with the words it shows. A scooter counts as driving. */
 export const transportChoices: readonly { mode: TravelMode; label: string }[] = [
-  { mode: 'transit', label: 'Public transport' }, { mode: 'drive', label: 'Car or scooter' }, { mode: 'walk', label: 'Walking' }, { mode: 'bike', label: 'Bike' },
+  { mode: 'transit', label: 'Public transport' }, { mode: 'drive', label: 'Car' }, { mode: 'scooter', label: 'Scooter' }, { mode: 'walk', label: 'Walking' }, { mode: 'bike', label: 'Bike' },
 ]
 export const transportLabel = (mode: TravelMode | undefined) => transportChoices.find((item) => item.mode === (mode ?? 'transit'))?.label ?? 'Public transport'
 

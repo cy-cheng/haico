@@ -21,7 +21,7 @@ export const outputSchema: Record<string, unknown> = {
     kind: { type: 'string', enum: ['patch', 'drafted', 'clarify', 'infeasible'] },
     // How the group gets between stops, set only when the request or a member changes it. null keeps trip.transport.
     // A nullable enum is written as anyOf: providers reject `enum` beside a type list ("Enum value 'transit' does not match declared type").
-    travel: { anyOf: [{ type: 'string', enum: ['transit', 'drive', 'walk', 'bike'] }, { type: 'null' }] },
+    travel: { anyOf: [{ type: 'string', enum: ['transit', 'drive', 'scooter', 'walk', 'bike'] }, { type: 'null' }] },
     changes: {
       type: 'array',
       items: {
@@ -117,8 +117,8 @@ export function readOutput(raw: unknown): Reader<ModelOutput> {
   const sourceIds = list(root.sourceIds, 'sourceIds')
   // Absent in older answers (and canned ones): the trip keeps its travel mode.
   let travel: TravelMode | null = null
-  if (root.travel === 'transit' || root.travel === 'drive' || root.travel === 'walk' || root.travel === 'bike') travel = root.travel
-  else if (root.travel !== null && root.travel !== undefined) errors.push('travel must be transit, drive, walk, bike or null.')
+  if (root.travel === 'transit' || root.travel === 'drive' || root.travel === 'scooter' || root.travel === 'walk' || root.travel === 'bike') travel = root.travel
+  else if (root.travel !== null && root.travel !== undefined) errors.push('travel must be transit, drive, scooter, walk, bike or null.')
   const warnings: Warning[] = []
   for (const [index, item] of (Array.isArray(root.warnings) ? root.warnings : []).entries()) {
     const warning = object(item)
