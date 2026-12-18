@@ -20,7 +20,8 @@ export const outputSchema: Record<string, unknown> = {
   properties: {
     kind: { type: 'string', enum: ['patch', 'drafted', 'clarify', 'infeasible'] },
     // How the group gets between stops, set only when the request or a member changes it. null keeps trip.transport.
-    travel: { type: ['string', 'null'], enum: ['transit', 'drive', 'walk', 'bike', null] },
+    // A nullable enum is written as anyOf: providers reject `enum` beside a type list ("Enum value 'transit' does not match declared type").
+    travel: { anyOf: [{ type: 'string', enum: ['transit', 'drive', 'walk', 'bike'] }, { type: 'null' }] },
     changes: {
       type: 'array',
       items: {
