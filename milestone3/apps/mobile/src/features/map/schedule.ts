@@ -6,7 +6,7 @@ export const noPlanYet = "There's no plan yet. Ask Waymark for a first plan, the
 export const firstPlanLabel = 'Ask Waymark for a first plan'
 
 /**
- * `days`: the Day buttons, with Start/End and "Preview addition". `no-plan`: the line and a button that starts the first-plan request
+ * `days`: the Day buttons, with Start/End and "Add to Day N". `no-plan`: the line and a button that starts the first-plan request
  * (`canAsk` is false when this server has no planner: the line stays, the button does not). `none`: nothing (a place with no location
  * that is not scheduled anywhere).
  */

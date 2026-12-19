@@ -443,7 +443,7 @@ test('Discord end to end: collect, import, vote, resolve, summarize, plan, revie
   assert.deepEqual(generate.replies, [])
   const working = bot.latest('Working')
   await bot.settle()
-  assert.equal(title(working), 'Draft itinerary')
+  assert.equal(title(working), 'Plan ready')
   const proposalCard = bot.latest(/^Change proposal/)
   assert.ok(buttonOf(proposalCard, 'Apply'))
   assert.equal((await http()).pending.length, 1)
@@ -1122,7 +1122,7 @@ test('a mention with words before any scope was chosen opens #18, with the answe
   await bot.say(mia, `<@${botId}> plan Taipei three days`)
   await bot.settle()
   assert.equal(scopeCards(), 1, 'the chosen card was edited; the other one is still open')
-  assert.ok(bot.latest(/^Draft itinerary|^Working|^Couldn/))
+  assert.ok(bot.latest(/^Plan ready|^Working|^Couldn/))
 })
 
 test('a change asked by mention while a draft is pending revises that draft, so one proposal is live and the old cards close', async t => {
@@ -1134,7 +1134,7 @@ test('a change asked by mention while a draft is pending revises that draft, so 
   await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
   await bot.settle()
   const first = bot.latest(/^Change proposal/)
-  const firstDraft = bot.latest('Draft itinerary')
+  const firstDraft = bot.latest('Plan ready')
   let pending = (await http()).pending.filter(proposal => proposal.status === 'pending')
   assert.equal(pending.length, 1)
   const firstId = pending[0].id
@@ -1150,18 +1150,20 @@ test('a change asked by mention while a draft is pending revises that draft, so 
   // The replaced card shrinks to one line with a link to the live one: no embed, no buttons.
   assert.deepEqual(first.body.embeds, [])
   assert.deepEqual(rows(first), [])
-  assert.equal(title(firstDraft), 'Draft replaced')
-  assert.ok(!rows(firstDraft).some(item => item.label === 'Edit'))
+  assert.equal(title(firstDraft), 'Draft replaced by a newer proposal')
+  assert.deepEqual(rows(firstDraft), [])
   const live = trip.current().fake.posted().filter(message => /^Change proposal/.test(title(message) ?? '') && rows(message).some(item => item.label === 'Apply'))
   assert.equal(live.length, 1)
-  assert.equal(first.body.content, `**Replaced by a newer proposal.** <https://discord.com/channels/${guildId}/${channelId}/${live[0].id}>`)
+  assert.equal(first.body.content, `**Replaced by a newer proposal.** Newest: <https://discord.com/channels/${guildId}/${channelId}/${live[0].id}>`)
 
   // Applying the live proposal closes its #19 card as well.
-  const secondDraft = trip.current().fake.posted().filter(message => title(message) === 'Draft itinerary').at(-1)!
-  assert.ok(rows(secondDraft).some(item => item.label === 'Edit'))
+  const secondDraft = trip.current().fake.posted().filter(message => title(message) === 'Plan ready').at(-1)!
+  // The live #19 has one link, to the live proposal card; the replaced one has none. No two cards lead to different proposals.
+  assert.deepEqual(rows(secondDraft).map(item => item.label), ['Go to proposal'])
+  assert.equal(rows(secondDraft)[0].url, `https://discord.com/channels/${guildId}/${channelId}/${live[0].id}`)
   await bot.press(alex, live[0], 'Apply')
   assert.equal(title(secondDraft), '✓ Draft applied · Itinerary v1')
-  assert.deepEqual(rows(secondDraft).map(item => item.label), ['View proposal', 'Open in app'])
+  assert.deepEqual(rows(secondDraft), [])
 })
 
 test('a plan asked by mention keeps the member\'s own words as the request source and sends them to the planner next to the restatement', async t => {
@@ -1348,15 +1350,27 @@ test('a trip created while the bot was away is welcomed when it connects', async
 
 // ---------------------------------------------------------------- versions applied and changed in the app
 
-// A draft made from the app (no Discord card for it): Tamsui is collected, then a plan job runs. Returns the pending proposal's ID.
-async function appDraft(trip: Awaited<ReturnType<typeof startTrip>>): Promise<string> {
+// A draft made from the app. The bot posts its #20 when the job ends, as it does for a draft asked for in Discord. With `card: false` the post
+// fails and the job is marked announced, so the proposal stays without a #20 (the case of an app-applied version that gets a #21 card).
+// Tamsui is collected, then a plan job runs. Returns the pending proposal's ID.
+async function appDraft(trip: Awaited<ReturnType<typeof startTrip>>, { card = true }: { card?: boolean } = {}): Promise<string> {
   const { bot, command, http } = trip
   assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'collect')).statusCode, 200)
   await bot.say(mia, 'Lunch at Tamsui Old Street?')
   await bot.settle()
+  if (!card) trip.discord.sendFails = true
   const planned = await command({ kind: 'plan', base: { planVersion: 0, memoryRevision: (await http()).memory.revision }, request: { kind: 'draft' } }, 'draft')
   assert.equal(planned.statusCode, 202, planned.body)
   await bot.settle()
+  if (!card) {
+    trip.discord.sendFails = false
+    const store = createDiscordStore(trip.db)
+    for (const row of trip.db.prepare("SELECT id FROM job_queue WHERE kind = 'plan.draft'").all()) {
+      store.claimJob(String(row.id))
+      store.markPosted(String(row.id))
+    }
+    for (let at = log.length - 1; at >= 0; at--) if (/could not announce job/.test(String((log[at] as unknown[])[0]))) log.splice(at, 1)
+  }
   const pending = (await http()).pending.filter(proposal => proposal.status === 'pending')
   assert.equal(pending.length, 1)
   return pending[0].id
@@ -1370,7 +1384,7 @@ const nameOf = (view: TripView, id: string) => view.members.find(member => membe
 test('a proposal applied in the app posts one version card with nothing to confirm; a retry, a restart and the old confirm command change nothing', async t => {
   const trip = await startTrip(t)
   const { command, http, discord } = trip
-  const proposalId = await appDraft(trip)
+  const proposalId = await appDraft(trip, { card: false })
   assert.deepEqual(trip.current().fake.posted().filter(message => /^Change proposal/.test(title(message) ?? '')), [], 'the app draft has no Discord card')
   const before = discord.order.length
 
@@ -1416,7 +1430,7 @@ test('a version applied in the app after the draft was posted in Discord redraws
   await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
   await bot.settle()
   const proposalCard = bot.latest(/^Change proposal/)
-  const draft = bot.latest('Draft itinerary')
+  const draft = bot.latest('Plan ready')
   const proposalId = (await trip.http()).pending[0].id
   const before = discord.order.length
 
@@ -1456,7 +1470,7 @@ test('a proposal applied with the Discord button posts nothing extra; Save & fin
   assert.equal(discord.order.length, before)
   assert.match(title(proposalCard)!, /^✓ Applied/)
   assert.equal(edits.filter(id => id === proposalCard.id).length, 1, 'the #20 is drawn once, by its button handler, not again by the app hook')
-  assert.match(proposalCard.body.embeds[0].description, /^\*\*Applied by alex\*\*\n/)
+  assert.match(proposalCard.body.embeds[0].description, /^\*\*Applied as version 1 by alex\*\*\n/)
   assert.deepEqual(rows(proposalCard).map(item => item.label), ['Save & finish', 'Open in app'])
 
   // A Confirm version button from a card posted before the group counted as one: nothing recorded, a private note, the card drawn again.
@@ -1474,7 +1488,7 @@ test('a proposal applied with the Discord button posts nothing extra; Save & fin
 test('a version card that cannot be posted never fails the app command, is logged, and is posted once when Discord works again', async t => {
   const trip = await startTrip(t)
   const { command, http, discord } = trip
-  const proposalId = await appDraft(trip)
+  const proposalId = await appDraft(trip, { card: false })
   const before = discord.order.length
   discord.sendFails = true
   const applied = await command({ kind: 'decide', proposalId, action: 'apply' }, 'apply', mia)
@@ -1511,7 +1525,7 @@ async function appChange(trip: Awaited<ReturnType<typeof startTrip>>, key: strin
 test('a change a member makes by hand in the app is applied at once and announced as one version card, once per version, even when the command is retried', async t => {
   const trip = await startTrip(t)
   const { command, http, discord } = trip
-  const proposalId = await appDraft(trip)
+  const proposalId = await appDraft(trip, { card: false })
   assert.equal((await command({ kind: 'decide', proposalId, action: 'apply' }, 'a1', mia)).statusCode, 200)
   await trip.current().connection.idle()
   const before = discord.order.length
@@ -1560,7 +1574,7 @@ function countEdits(run: Boot): Promise<string[]> {
 test('when a new version is made, the earlier version cards close to one line with no buttons, whichever door made it', async t => {
   const trip = await startTrip(t)
   const { bot, command, http, discord } = trip
-  const id1 = await appDraft(trip)
+  const id1 = await appDraft(trip, { card: false })
   assert.equal((await command({ kind: 'decide', proposalId: id1, action: 'apply' }, 'a1', mia)).statusCode, 200)
   await trip.current().connection.idle()
   const v1 = versionCardsIn(trip.current())[0]
@@ -1623,7 +1637,7 @@ test('a pending proposal whose #20 is in Discord closes at once when the app rem
   await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
   await bot.settle()
   const card = bot.latest(/^Change proposal/)
-  const draft = bot.latest('Draft itinerary')
+  const draft = bot.latest('Plan ready')
   const applyId = buttonOf(card, 'Apply').custom_id
   assert.ok(rows(card).some(item => item.label === 'Keep original'))
 
@@ -1638,8 +1652,8 @@ test('a pending proposal whose #20 is in Discord closes at once when the app rem
   assert.equal(card.body.content, `**Out of date:** the trip changed after this proposal. Mention <@${botId}> to ask again.`)
   assert.deepEqual(card.body.embeds, [])
   assert.deepEqual(rows(card), [])
-  assert.equal(title(draft), 'Draft replaced', 'the #19 closes with it')
-  assert.ok(!rows(draft).some(item => item.label === 'Edit'))
+  assert.equal(title(draft), 'Draft replaced by a newer proposal', 'the #19 closes with it')
+  assert.deepEqual(rows(draft), [])
 
   // Pressing the Apply of the old card (still in someone's client) is answered privately, without pointing at a version that does not exist.
   const click = interaction('button', applyId, { channelId, messageId: card.id }, alex)
@@ -1663,7 +1677,7 @@ test('a proposal kept in the app closes its #20 and #19 in Discord at once', asy
   await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
   await bot.settle()
   const card = bot.latest(/^Change proposal/)
-  const draft = bot.latest('Draft itinerary')
+  const draft = bot.latest('Plan ready')
   const proposalId = (await http()).pending[0].id
   assert.equal((await command({ kind: 'decide', proposalId, action: 'reject' }, 'keep', ben)).statusCode, 200)
   await trip.current().connection.idle()
@@ -1717,7 +1731,7 @@ test('"go back to the previous version" lists the earlier versions; pressing one
   assert.ok(restored.memory.sources.some(source => source.authorId === ben && /^Manual edit: Restore version 1/.test(source.text)), 'it ran as the member who pressed')
   const proposalCard = bot.latest(/^✓ Applied/)
   assert.match(title(proposalCard)!, /^✓ Applied · Itinerary v3/)
-  assert.match(proposalCard.body.embeds[0].description, new RegExp(`^\\*\\*Applied by ${nameOf(restored, ben)}\\*\\*\\n↩ \\*\\*Restores version 1\\*\\*`))
+  assert.match(proposalCard.body.embeds[0].description, new RegExp(`^\\*\\*Applied as version 3 by ${nameOf(restored, ben)}\\*\\*\\n↩ \\*\\*Restores version 1\\*\\*`))
   assert.deepEqual(rows(proposalCard).map(item => item.label), ['Save & finish', 'Open in app'])
   const posted = trip.current().fake.posted()
   assert.equal(posted.filter(message => /^✓ Applied/.test(title(message) ?? '')).length, 1, 'one card for the restore')
@@ -1751,7 +1765,7 @@ test('asking to restore while a draft is waiting applies the restore and closes 
   assert.deepEqual(log, [])
 })
 
-test('the #20 card shows the planner notes that matter first (a must-go left out by a tie), caps them, keeps them once applied, and the app-applied version card shows them too', async t => {
+test('the #20 card shows the warnings that matter first (a must-go left out by a tie), caps them, and drops them once applied', async t => {
   planWarnings = [
     { code: 'HOURS_UNKNOWN', message: 'Opening hours for Tamsui Old Street are unknown.', stopId: null },
     { code: 'TRAVEL_TIGHT', message: 'Only 5 minutes between two stops on Day 2.', stopId: null },
@@ -1762,23 +1776,28 @@ test('the #20 card shows the planner notes that matter first (a must-go left out
   ]
   t.after(() => { planWarnings = [] })
   const trip = await startTrip(t)
-  const { bot, command, http } = trip
+  const { bot, command } = trip
   assert.equal((await command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
   await bot.say(mia, 'Lunch at Tamsui Old Street?')
   await bot.settle()
   await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
   await bot.settle()
   const card = bot.latest(/^Change proposal/)
-  const noteLines = (message: Posted) => (message.body.embeds[0].description as string).split('\n').filter(line => line.startsWith('• ') && !/^• Day/.test(line))
   const text = card.body.embeds[0].description as string
-  assert.match(text, /\n\*\*Notes\*\*\n• Alex's must-go Taipei 101 was left out: it tied with Ben's pick and Day 2 had room for one\.\n/)
-  assert.equal(noteLines(card).length, 3)
-  assert.doesNotMatch(text, /Opening hours for Tamsui|Only 5 minutes/)
-  assert.match(text, /\n\+\d+ more notes in the app$/)
+  const warned = text.split('\n').filter(line => line.startsWith('⚠ '))
+  const noted = text.split('\n').filter(line => line.startsWith('• '))
+  // The left-out must-go and the tight travel are warnings, the must-go first; only the routine and plain remarks are notes, two at most.
+  assert.deepEqual(warned, [
+    "⚠ Alex's must-go Taipei 101 was left out: it tied with Ben's pick and Day 2 had room for one.",
+    '⚠ Only 5 minutes between two stops on Day 2.',
+  ])
+  assert.equal(noted.length, 2)
+  assert.doesNotMatch(text, /more notes|\*\*Notes/)
   assert.ok(text.length <= 4096)
+  assert.ok(text.split('\n').filter(line => /^`[−~+]`/.test(line)).length <= 4)
 
   await bot.press(alex, card, 'Apply')
-  assert.match(card.body.embeds[0].description, /\*\*Notes\*\*\n• Alex's must-go Taipei 101 was left out/)
+  assert.doesNotMatch(card.body.embeds[0].description, /Taipei 101|⚠/)
   assert.match(title(card)!, /^✓ Applied/)
   assert.deepEqual(log, [])
 })
@@ -1792,10 +1811,90 @@ test('the version card of a version applied in the app carries the planner notes
   ]
   t.after(() => { planWarnings = [] })
   const trip = await startTrip(t)
-  const proposalId = await appDraft(trip)
+  const proposalId = await appDraft(trip, { card: false })
   assert.equal((await trip.command({ kind: 'decide', proposalId, action: 'apply' }, 'a1', mia)).statusCode, 200)
   await trip.current().connection.idle()
   const text = versionCardsIn(trip.current())[0].body.embeds[0].description as string
   assert.match(text, /\n\n\*\*Notes\*\*\n• Alex's must-go Taipei 101 was left out because of a tie\.\n• Lunch is a little late\.\n\+\d+ more notes in the app$/)
+  assert.deepEqual(log, [])
+})
+
+// ---------------------------------------------------------------- one live proposal, one card, one link
+
+// The links to a proposal that a message of the channel carries, as the proposal IDs they point at.
+const proposalLinks = (run: Boot) => run.fake.posted().flatMap(message => rows(message).filter(item => /\/proposals\//.test(item.url ?? ''))
+  .map(item => String(item.url).split('/proposals/')[1]))
+
+test('a proposal asked for in the app gets its own card; a revision made in the app replaces it, and the old card points to the newest', async t => {
+  const trip = await startTrip(t)
+  const { http, command, bot } = trip
+  const firstId = await appDraft(trip)
+  // Nobody asked in Discord, so there is no #19; the proposal still has its card, with the buttons of the decision and one app link.
+  const first = bot.latest(/^Change proposal/)
+  assert.ok(!trip.current().fake.posted().some(message => title(message) === 'Plan ready'))
+  assert.deepEqual(rows(first).map(item => item.label), ['Apply', 'Change it', 'Keep original', 'Open in app'])
+  assert.deepEqual(proposalLinks(trip.current()), [firstId])
+
+  const view = await http()
+  const revised = await command({
+    kind: 'plan', base: { planVersion: 0, memoryRevision: view.memory.revision }, request: { kind: 'revise', instruction: 'Start Day 2 later' }, replacesProposalId: firstId,
+  }, 'revise-in-app')
+  assert.equal(revised.statusCode, 202, revised.body)
+  await bot.settle()
+  const pending = (await http()).pending.filter(proposal => proposal.status === 'pending')
+  assert.equal(pending.length, 1)
+  assert.notEqual(pending[0].id, firstId)
+  // The newest proposal has a card in the channel, and the old card sends people to it instead of showing a second look-alike link.
+  const live = trip.current().fake.posted().filter(message => /^Change proposal/.test(title(message) ?? '') && rows(message).some(item => item.label === 'Apply'))
+  assert.equal(live.length, 1)
+  assert.notEqual(live[0].id, first.id)
+  assert.equal(first.body.content, `**Replaced by a newer proposal.** Newest: <https://discord.com/channels/${guildId}/${channelId}/${live[0].id}>`)
+  assert.deepEqual(rows(first), [])
+  assert.deepEqual(proposalLinks(trip.current()), [pending[0].id], 'one link to a proposal in the whole channel, and it is the live one')
+  assert.deepEqual(log, [])
+})
+
+test('Change it on the proposal card asks for a revision; the new proposal gets the card, the old one is replaced, and #19 only points to the live card', async t => {
+  const trip = await startTrip(t)
+  const { http, bot } = trip
+  assert.equal((await trip.command({ kind: 'collect', scope: { mode: 'from_now' } }, 'c1')).statusCode, 200)
+  await bot.say(mia, 'Lunch at Tamsui Old Street?')
+  await bot.settle()
+  await bot.say(alex, `<@${botId}> plan day 2 lunch in Tamsui`)
+  await bot.settle()
+  const first = bot.latest(/^Change proposal/)
+  const firstDraft = bot.latest('Plan ready')
+  assert.deepEqual(rows(firstDraft).map(item => item.label), ['Go to proposal'])
+  assert.equal(rows(firstDraft)[0].url, `https://discord.com/channels/${guildId}/${channelId}/${first.id}`)
+
+  // Change it opens the dialog on the proposal card itself; the submit asks for the revision as the member who sent it.
+  const open = await bot.press(ben, first, 'Change it')
+  assert.equal(open.modals.length, 1)
+  assert.equal(open.modals[0].title, 'Edit plan')
+  const submit = interaction('modal', open.modals[0].custom_id, { channelId, messageId: first.id }, ben, { instruction: 'Start Day 2 later, at 10:00' })
+  trip.current().fake.emitter.emit('interactionCreate', submit.raw)
+  await trip.current().connection.idle()
+  await bot.settle()
+  const pending = (await http()).pending.filter(proposal => proposal.status === 'pending')
+  assert.equal(pending.length, 1, 'only one proposal is live')
+  const plans = trip.db.prepare("SELECT kind FROM job_queue WHERE kind LIKE 'plan%' ORDER BY created_at").all().map(row => row.kind)
+  assert.deepEqual(plans, ['plan.draft', 'plan.revise'])
+  const live = trip.current().fake.posted().filter(message => /^Change proposal/.test(title(message) ?? '') && rows(message).some(item => item.label === 'Apply'))
+  assert.equal(live.length, 1)
+  assert.equal(first.body.content, `**Replaced by a newer proposal.** Newest: <https://discord.com/channels/${guildId}/${channelId}/${live[0].id}>`)
+  // Each "Plan ready" card links to the card of its own proposal, and only the live one still does.
+  assert.equal(title(firstDraft), 'Draft replaced by a newer proposal')
+  assert.deepEqual(rows(firstDraft), [])
+  const readyNow = trip.current().fake.posted().filter(message => title(message) === 'Plan ready')
+  assert.equal(readyNow.length, 1)
+  assert.equal(rows(readyNow[0])[0].url, `https://discord.com/channels/${guildId}/${channelId}/${live[0].id}`)
+  assert.deepEqual(proposalLinks(trip.current()), [pending[0].id])
+
+  // Applying the live card collapses it to one short line, with the one app link, and closes the #19 with no link left.
+  await bot.press(alex, live[0], 'Apply')
+  assert.match(title(live[0])!, /^✓ Applied · Itinerary v1/)
+  assert.match(live[0].body.embeds[0].description, /^\*\*Applied as version 1 by alex\*\*\n[^\n]+$/)
+  assert.deepEqual(rows(live[0]).map(item => item.label), ['Save & finish', 'Open in app'])
+  assert.deepEqual(rows(readyNow[0]), [])
   assert.deepEqual(log, [])
 })

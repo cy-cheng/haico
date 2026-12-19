@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type {
-  AsyncCommand, GenerationInput, Itinerary, MemorySnapshot, ModelPort, Outcome, PlaceFacts, PlanningOption, PlanRequest, Proposal, RoutesPort,
+  AsyncCommand, GenerationInput, Itinerary, MemorySnapshot, ModelPort, Outcome, Place, PlaceFacts, PlanningOption, PlanRequest, Proposal, RoutesPort,
 } from '@waymark/contracts'
 import { appendChat } from '../chat/index.js'
 import { readTrip, saveTrip } from '../db/index.js'
@@ -20,6 +20,7 @@ import { estimateTravel, tripTravel } from './travel.js'
 import { requestScope } from './day-scope.js'
 import { withStudyFixture, type StudyFixtures } from './study-fixtures.js'
 import { createPlanValidator, type Planned } from './validate.js'
+import { editShortlist, findAdditions } from './shortlist.js'
 
 type PlanCommand = Omit<Extract<AsyncCommand, { kind: 'plan' }>, 'request'> & {
   request: Extract<PlanRequest, { kind: 'draft' | 'revise' }>
@@ -36,6 +37,8 @@ export type PlannerServices = {
   facts?: (placeId: string, date: string, timezone: string) => Promise<PlaceFacts>
   // Estimates the travel time of the legs a plan creates. Optional.
   routes?: RoutesPort
+  // Finds a place by name, for a place a member asks to put on the shortlist. Without it the place is added by name and waits for a match.
+  search?: (query: string) => Promise<Place[]>
 }
 
 export type PlannerDeps = {
@@ -204,12 +207,20 @@ export function createPlannerHandlers(deps: PlannerDeps): {
     const travelWarnings = await estimateTravel(planned, start, result.preview, services.routes, signal,
       membersLanguage(command.request, planned.memory.sources, planned.trip.timezone), result.travel ?? tripTravel(planned), result.travel !== undefined)
     const warnings = [...result.warnings, ...travelWarnings]
+    const language = membersLanguage(command.request, planned.memory.sources, planned.trip.timezone)
+    // Places to put on the shortlist are looked up before the write, like every network call.
+    const additions = await findAdditions(result.shortlist?.add ?? [], services.search, signal)
     return ctx.commit((): Outcome => {
       // The trip may have moved on while the model was thinking. Check again with the write.
       const current = memberTrip(db, job.tripId, job.memberId)
       requireBase(current, command.base)
       const replaced = command.replacesProposalId ? pendingProposal(db, current, command.replacesProposalId) : undefined
       if (replaced) requireBase(current, replaced.base)
+      // Shortlist changes the members asked for are made now: they are not part of a version. The new proposal is based on the memory
+      // as it is after them, so it can still be applied.
+      const listed = result.shortlist ? editShortlist(current, job.memberId, result.shortlist.remove, additions, language) : null
+      const base = listed ? { ...command.base, memoryRevision: current.memory.revision } : command.base
+      if (listed) warnings.unshift({ code: 'LIST_CHANGED', message: listed })
       const accepted = current.accepted?.itinerary ?? withoutStops(result.preview)
       const { differences, sourceIds } = manualDifferences(current, accepted, result.preview)
       if (result.travel) differences.unshift(travelDifference(tripTravel(current), result.travel))
@@ -222,15 +233,18 @@ export function createPlannerHandlers(deps: PlannerDeps): {
           current.pending = current.pending.filter(other => other.id !== replaced.id)
           saveTrip(db, current)
         }
+        if (listed) saveTrip(db, current)
         const notes = warnings.map(warning => warning.message).filter(Boolean)
-        const language = membersLanguage(command.request, planned.memory.sources, planned.trip.timezone)
         const answered = notes.length > 0 ? notes : [planMessages(language).nothingToChange]
-        appendChat(db, job.tripId, { kind: 'answer', jobId: job.id, notes: answered })
-        return { kind: 'answer', notes: answered }
+        // Only the shortlist changed: say so in the title, not "nothing to change".
+        const chinese = language.code === 'zh-Hant' || language.code === 'zh-Hans'
+        const title = listed ? (chinese ? '清單已更新' : language.code === 'ja' ? 'リストを更新しました' : 'Shortlist updated') : undefined
+        appendChat(db, job.tripId, { kind: 'answer', jobId: job.id, notes: answered, ...(title && { title }) })
+        return { kind: 'answer', notes: answered, ...(title && { title }) }
       }
       const proposal: Proposal = {
-        id: randomUUID(), status: 'pending', base: command.base, preview: result.preview, differences, warnings,
-        ...(result.travel && { travel: result.travel }),
+        id: randomUUID(), status: 'pending', base, preview: result.preview, differences, warnings,
+        ...(result.travel && { travel: result.travel }), ...(result.alternative && { alternative: result.alternative }),
         sourceIds: [...new Set([...result.sourceIds, ...sourceIds, ...(answer?.rootSourceId ? [answer.rootSourceId] : []),
           ...(job.meta.requestSourceId ? [job.meta.requestSourceId] : [])])],
       }

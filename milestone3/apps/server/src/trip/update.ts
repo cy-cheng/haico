@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Day, TripDetails, TripPatch, TripView } from '@waymark/contracts'
 import { archiveAccepted, recordVersionMeta, storeProposal, TripError } from '../review/service.js'
-import { checkDates } from './lifecycle.js'
-import { datesBetween, daysBetween, emptyDay, shiftItinerary } from './shift.js'
+import { checkDates, checkNights } from './lifecycle.js'
+import { addDays, datesBetween, daysBetween, emptyDay, shiftItinerary } from './shift.js'
 
 const hasStops = (day: Day) => day.stops.length > 0 || Boolean(day.split?.branches.some(branch => branch.stops.length > 0))
 
@@ -36,12 +36,24 @@ export function applyUpdateTrip(db: DatabaseSync, view: TripView, patch: TripPat
     }
   }
 
+  // Nights sent with this patch are in the new dates and must fit them. Nights already saved move with a moved trip, and one that falls
+  // outside shorter dates is dropped, because the stay of a night that is gone means nothing.
+  let details: TripDetails | undefined = patch.details
+    ? { cities: [], stay: null, flights: null, pace: [], ...before.details, ...patch.details } as TripDetails : before.details
+  if (details?.nights?.length) {
+    const sent = Boolean(patch.details && 'nights' in patch.details)
+    if (sent) checkNights(details.nights, firstDate, lastDate)
+    const nights = (sent ? details.nights : details.nights.map(night => ({ ...night, date: addDays(night.date, offset) })))
+      .filter(night => night.date >= firstDate && night.date < lastDate)
+    details = { ...details, nights }
+  }
+
   view.trip = {
     ...before,
     ...(patch.name !== undefined && { name: patch.name }),
     ...(patch.applyPolicy !== undefined && { applyPolicy: patch.applyPolicy }),
     firstDate, lastDate, timezone,
-    ...(patch.details && { details: { cities: [], stay: null, flights: null, pace: [], ...before.details, ...patch.details } as TripDetails }),
+    ...(details && { details }),
   }
 
   if (offset !== 0 || zoneChanged) {

@@ -9,7 +9,7 @@ import { useConfirm } from '../../ui/confirm'
 import type { PressState } from '../../ui/hover'
 import { collectionSummary, readsNotice, scopeChoices } from './collection'
 import { buildTripPatch, dateChange, dateChangeHint, formFromTrip, impactMessage, planImpact, updateErrorMessage } from './trip-edit'
-import { transportLabel, type TripForm } from './create-trip'
+import { transportLabel, withDates, type TextField, type TripForm } from './create-trip'
 import { card, Pill, Row } from './rows'
 import { DangerZone, DeleteSheet, MembersCard, OrganizerCard, TransferSheet, type AccessActions } from './AccessCards'
 import { TripFields, useTripPickers, zoneText } from './TripFields'
@@ -19,6 +19,8 @@ export { card, Row } from './rows'
 type PreviewScenario = 'standard' | 'no-summary' | 'empty'
 
 const monthDay = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
+/** A trip start or end as one line: the place, then its time when it has one ("Taipei Main Station · leave 08:00"). */
+const pointText = (point: { label: string; time: string | null }, word: string) => point.time ? `${point.label} · ${word} ${point.time}` : point.label
 
 /** Manage tab (#7, Manage.dc.html): trip basics, members, the Discord bot, Trip memory and export. */
 export function ManageScreen({ view, actor, busy, adminBusy = busy, writesOff, access, preview, connection, onMemory, onShare, onExport, onPause, onResume, onCollect, onUpdateTrip, onRefresh, onConnect, onSignIn, onExit, exitLabel = 'Disconnect test session', onResetDemo, onSwitchTrip }: {
@@ -57,8 +59,9 @@ export function ManageScreen({ view, actor, busy, adminBusy = busy, writesOff, a
   const baseTrip = useRef(view.trip)
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
-  const set = (field: keyof TripForm) => (value: string) => { setFormError(''); setForm((old) => old && { ...old, [field]: value }) }
-  const pickers = useTripPickers(form ?? formFromTrip(view.trip), set)
+  const set = (field: TextField) => (value: string) => { setFormError(''); setForm((old) => old && { ...old, [field]: value }) }
+  const setNight = (date: string, stay: string) => { setFormError(''); setForm((old) => old && { ...old, nights: { ...old.nights, [date]: stay } }) }
+  const pickers = useTripPickers(form ?? formFromTrip(view.trip), set, (first, last) => { setFormError(''); setForm((old) => old && withDates(old, first, last)) })
   const trip = view.trip
   const accepted = view.accepted
   const details = trip.details
@@ -104,7 +107,14 @@ export function ManageScreen({ view, actor, busy, adminBusy = busy, writesOff, a
             {details.cities.map((city) => <Pill key={city} label={city} border={p.ink} size={14} />)}
           </View> : <Missing />}
         </Row>
+        <Row label="Start from">{details?.start ? <Copy size={15} weight={500} style={common.grow}>{pointText(details.start, 'leave')}</Copy> : <Missing />}</Row>
+        <Row label="End at">{details?.end ? <Copy size={15} weight={500} style={common.grow}>{pointText(details.end, 'there by')}</Copy> : <Missing />}</Row>
         <Row label="Stay">{details?.stay ? <Copy size={15} weight={500} style={common.grow}>{details.stay}</Copy> : <Missing />}</Row>
+        {!!details?.nights?.length && <Row label="Nights" top>
+          <View style={{ flex: 1, paddingVertical: 12, gap: 4 }}>
+            {details.nights.map((night) => <Copy key={night.date} size={14} weight={500}>{`${monthDay(night.date)}  ${night.stay}`}</Copy>)}
+          </View>
+        </Row>}
         <Row label="Flights">{details?.flights ? <Copy size={15} weight={500} style={common.grow}>{details.flights}</Copy> : <Missing />}</Row>
         <Row label="Travel"><Copy size={15} weight={500} style={common.grow}>{transportLabel(details?.transport)}</Copy></Row>
         <Row label="Pace" last>
@@ -123,7 +133,7 @@ export function ManageScreen({ view, actor, busy, adminBusy = busy, writesOff, a
   )
   const editCard = form && (
     <View style={{ gap: 14 }}>
-      <TripFields form={form} set={set} disabled={saving} openDates={pickers.openDates} openZone={pickers.openZone} dateHint={dateChangeHint(change)} />
+      <TripFields form={form} set={set} setNight={setNight} disabled={saving} openDates={pickers.openDates} openZone={pickers.openZone} dateHint={dateChangeHint(change)} />
       {!!formError && <ErrorText message={formError} />}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button grow kind="primary" label={saving ? 'Saving…' : 'Save changes'} accessibilityLabel="Save trip changes" disabled={saving || busy} onPress={() => void save()} />

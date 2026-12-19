@@ -1,5 +1,6 @@
-import type { ChannelInfo, NewTrip, TravelMode } from '@waymark/contracts'
+import { tripDays, type ChannelInfo, type NewTrip, type NightStay, type TravelMode, type TripPoint } from '@waymark/contracts'
 import { RequestError } from '../../platform/api'
+import { addDays } from './dates'
 
 // The create-trip form, kept free of React so tests can run it. The rules mirror readNewTrip in apps/server/src/trip/lifecycle.ts:
 // the server decides, this only saves a round trip and says what is wrong in plain words.
@@ -7,11 +8,14 @@ import { RequestError } from '../../platform/api'
 export type TripForm = {
   name: string; firstDate: string; lastDate: string; timezone: string
   cities: string; stay: string; flights: string; pace: string
+  /** Where the group leaves from on the first day, with an optional "HH:MM" leave time. */ startLabel: string; startTime: string
+  /** Where the group splits up on the last day, with an optional "HH:MM" be-there-by time. */ endLabel: string; endTime: string
+  /** The stay of single nights, by the date the night starts on. A night that is not here uses `stay`. */ nights: Record<string, string>
   /** How the group gets around: a TravelMode. Plans time every leg for it. */
   transport: TravelMode
 }
 
-export const emptyForm = (timezone: string): TripForm => ({ name: '', firstDate: '', lastDate: '', timezone, cities: '', stay: '', flights: '', pace: '', transport: 'transit' })
+export const emptyForm = (timezone: string): TripForm => ({ name: '', firstDate: '', lastDate: '', timezone, cities: '', stay: '', flights: '', pace: '', startLabel: '', startTime: '', endLabel: '', endTime: '', nights: {}, transport: 'transit' })
 
 /** The choices the trip form offers, in order, with the words it shows. A scooter counts as driving. */
 export const transportChoices: readonly { mode: TravelMode; label: string }[] = [
@@ -33,11 +37,39 @@ const day = (value: string) => {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? parsed.getTime() : null
 }
 
+/** The text fields of the form (everything but the per-night stays), which is what `set` writes. */
+export type TextField = Exclude<keyof TripForm, 'nights'>
+
+/**
+ * The form with new dates. A trip that moves to other dates of the same length takes its nights with it; with any other change of length
+ * the nights stay on their dates (the ones that fall out of the trip are dropped when the form is read).
+ */
+export function withDates(form: TripForm, firstDate: string, lastDate: string): TripForm {
+  const before = day(form.firstDate), after = day(firstDate)
+  const length = (first: string, last: string) => Math.round(((day(last) ?? 0) - (day(first) ?? 0)) / 86_400_000)
+  if (before === null || after === null || length(form.firstDate, form.lastDate) !== length(firstDate, lastDate)) return { ...form, firstDate, lastDate }
+  const nights = Object.fromEntries(Object.entries(form.nights).map(([date, stay]) => [addDays(date, Math.round((after - before) / 86_400_000)), stay]))
+  return { ...form, firstDate, lastDate, nights }
+}
+
+/** The nights of a trip: every date but the last, because the group leaves on the last day. */
+export const nightDates = (firstDate: string, lastDate: string): string[] => day(firstDate) === null || day(lastDate) === null ? [] : tripDays(firstDate, lastDate).slice(0, -1)
+
+/** "8:00" and "08:00" are both fine; anything else is not a time. Returns the "HH:MM" text, '' for no time, or null when it is not valid. */
+export function clockText(value: string): string | null {
+  const text = value.trim()
+  if (!text) return ''
+  const match = /^(\d{1,2}):(\d{2})$/.exec(text)
+  return match && Number(match[1]) < 24 && Number(match[2]) < 60 ? `${match[1]!.padStart(2, '0')}:${match[2]}` : null
+}
+
 const list = (value: string) => value.split(/[,、\n]/).map((item) => item.trim()).filter(Boolean)
 
 type Parsed = {
   name: string; firstDate: string; lastDate: string; timezone: string
   cities: string[]; stay: string; flights: string; pace: string[]; transport: TravelMode
+  start: TripPoint | null; end: TripPoint | null
+  /** The nights whose stay differs from `stay`, in date order. */ nights: NightStay[]
 }
 export type ParsedForm = { ok: true; value: Parsed } | { ok: false; message: string }
 
@@ -68,7 +100,23 @@ export function parseTripForm(form: TripForm): ParsedForm {
   if (cities.length > 20 || pace.length > 20) return fail('List at most 20 cities and 20 pace words.')
   if ([...cities, ...pace].some((item) => item.length > 80)) return fail('Keep each city or pace word to 80 characters or fewer.')
   if (stay.length > 200 || flights.length > 200) return fail('Keep the stay and flights notes to 200 characters or fewer.')
-  return { ok: true, value: { name, firstDate: form.firstDate.trim(), lastDate: form.lastDate.trim(), timezone, cities, stay, flights, pace, transport: form.transport ?? 'transit' } }
+  const point = (labelText: string, timeText: string, what: string): TripPoint | null | string => {
+    const label = labelText.trim()
+    const time = clockText(timeText)
+    if (time === null) return 'Use a time like 08:30 for the start and end times.'
+    if (!label) return time ? `Say where the ${what} is, or clear its time.` : null
+    return label.length > 120 ? `Keep the ${what} place to 120 characters or fewer.` : { label, time: time || null }
+  }
+  const start = point(form.startLabel, form.startTime, 'start'), end = point(form.endLabel, form.endTime, 'end')
+  if (typeof start === 'string') return fail(start)
+  if (typeof end === 'string') return fail(end)
+  const nights: NightStay[] = []
+  for (const date of nightDates(form.firstDate.trim(), form.lastDate.trim())) {
+    const own = form.nights?.[date]?.trim()
+    if (own && own !== stay) nights.push({ date, stay: own })
+  }
+  if (nights.some((night) => night.stay.length > 120)) return fail('Keep each night’s stay to 120 characters or fewer.')
+  return { ok: true, value: { name, firstDate: form.firstDate.trim(), lastDate: form.lastDate.trim(), timezone, cities, stay, flights, pace, transport: form.transport ?? 'transit', start, end, nights } }
 }
 
 export type Built = { ok: true; trip: NewTrip } | { ok: false; message: string }
@@ -77,10 +125,13 @@ export type Built = { ok: true; trip: NewTrip } | { ok: false; message: string }
 export function buildNewTrip(form: TripForm, channelId: string): Built {
   const parsed = parseTripForm(form)
   if (!parsed.ok) return parsed
-  const { name, firstDate, lastDate, timezone, cities, pace, stay, flights, transport } = parsed.value
+  const { name, firstDate, lastDate, timezone, cities, pace, stay, flights, transport, start, end, nights } = parsed.value
   const trip: NewTrip = { name, channelId, timezone, firstDate, lastDate }
-  if (cities.length || pace.length || stay || flights || transport !== 'transit') {
-    trip.details = { cities, stay: stay || null, flights: flights || null, pace, ...(transport !== 'transit' && { transport }) }
+  if (cities.length || pace.length || stay || flights || transport !== 'transit' || start || end || nights.length) {
+    trip.details = {
+      cities, stay: stay || null, flights: flights || null, pace, ...(transport !== 'transit' && { transport }),
+      ...(start && { start }), ...(end && { end }), ...(nights.length && { nights }),
+    }
   }
   return { ok: true, trip }
 }

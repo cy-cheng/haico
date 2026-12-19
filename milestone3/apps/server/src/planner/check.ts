@@ -4,6 +4,7 @@ import { validateDay } from '../review/manual.js'
 import { TripError } from '../review/service.js'
 import type { MemberLanguage } from './language.js'
 import { planMessages } from './messages.js'
+import { levelOf } from '../places/level.js'
 import { localClock, localDate } from './time.js'
 
 // A conflict is a real-world impossibility (overlap, closed, too little travel time). Other issues are the model
@@ -97,6 +98,8 @@ export function checkPreview({ view, base, request, facts, sourceIds, allowNoCha
     for (const stop of stopsOf(day)) {
       const candidate = view.memory.candidates.find(item => item.id === stop.candidateId)
       if (!candidate || candidate.state !== 'resolved') fail(`Stop ${stop.id} uses "${stop.candidateId}", which is not a resolved candidate of this trip.`)
+      // Only a new stop: a city already in an accepted day (saved before levels existed) does not block every later change to that day.
+      else if (levelOf(candidate) === 'city' && !base?.days.some(item => [...item.stops, ...(item.split?.branches.flatMap(branch => branch.stops) ?? [])].some(old => old.id === stop.id))) fail(`Stop ${stop.id} uses "${candidate.label}", which is a city, not a place to visit. Leave it out and schedule the places inside it.`)
       for (const id of stop.sourceIds) if (!sourceIds.has(id)) fail(`Stop ${stop.id} cites unknown source "${id}".`)
     }
     checkDay(day, view, label, clock, fail)

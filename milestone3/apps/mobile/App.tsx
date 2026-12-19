@@ -1210,7 +1210,7 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           setTab('trip')
           setTripMode('list')
           setDateChosen(true)
-          setDate(proposal.preview.days.find((day) => JSON.stringify(day) !== JSON.stringify(accepted?.itinerary.days.find((old) => old.date === day.date)))?.date ?? date)
+          setDate(firstChangedDate(proposal.preview, accepted?.itinerary ?? null) ?? date)
         } else {
           // Kept original: pop the proposal and return to wherever it was opened from.
           setStack((current) => current.filter((entry) => !(entry.kind === 'proposal' && entry.id === screen.id)))
@@ -1223,6 +1223,12 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
           setClarify(null)
           setEditing(proposal.id)
           setChat((old) => [...old, { role: 'waymark', text: editHint, hintFor: proposal.id }])
+        } : undefined} onAlternative={features.planning && proposal.alternative ? () => {
+          const alternative = proposal.alternative!
+          setStack((current) => current.filter((entry) => !(entry.kind === 'proposal' && entry.id === screen.id)))
+          selectTab('chat')
+          setChat((old) => [...old, { role: 'you', text: alternative.instruction }])
+          void plan({ kind: 'revise', instruction: alternative.instruction }, proposal.id)
         } : undefined} />
     }
     if (screen?.kind === 'transport') return <TransportScreen key={`${screen.segment.from}/${screen.segment.to}`} segment={screen.segment}
@@ -1297,7 +1303,12 @@ function TripWorkspace({ client, destination, serverUrl, preview = false, testCo
         earlier: shared.hasMore, loadingEarlier: chatNet.earlier, onEarlier: () => void loadEarlier() } : undefined}
       date={date} refreshing={refreshing} onRefresh={() => void reloadTrip()} onQuick={quick} onDayPick={pickDay}
       working={sharedOn && !working?.entryId && conversation.some((entry) => entry.kind === 'running') ? null : working} statuses={shownStatuses} draft={chatDraft} onDraftTaken={() => setChatDraft('')} onSend={(text) => sendChat(text)} onPick={pickChoice} onPoll={pickPoll}
-      onDecide={decideInChat} onReview={showProposal} onResetContext={() => setContext(null)} onMemory={() => push({ kind: 'memory' })} />
+      onDecide={decideInChat} onReview={showProposal} onAlternative={features.planning ? (card) => {
+        const alternative = card.proposal.alternative
+        if (!alternative) return
+        setChat((old) => [...old, { role: 'you', text: alternative.instruction }])
+        void plan({ kind: 'revise', instruction: alternative.instruction }, card.proposal.id)
+      } : undefined} onResetContext={() => setContext(null)} onMemory={() => push({ kind: 'memory' })} />
   }
 
   // The content area replays a short transition whenever what it shows changes: a screen slides in from the right on push,

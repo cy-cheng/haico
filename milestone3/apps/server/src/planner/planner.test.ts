@@ -9,7 +9,7 @@ import { openRouterFixtureModels, openRouterRefusal, replayFetch, type ReplaySte
 import { createOpenRouterModel } from '../model/openrouter.js'
 import type { ProviderFetch } from '../model/provider.js'
 import { seedReviewDemo } from '../review/seed-proposal.js'
-import { answer, change, day3, day3Request, dadaocheng, dadaochengChanges, dadaochengClarify, dadaochengRequest } from './fixtures.js'
+import { answer, change, day3, day3Changes, day3Request, dadaocheng, dadaochengChanges, dadaochengClarify, dadaochengRequest } from './fixtures.js'
 import { registerPlanner, type PlannerServices } from './handlers.js'
 import { reactionsOf } from './prompt.js'
 
@@ -31,7 +31,7 @@ function kit(t: TestContext, options: { steps?: ReplayStep[]; model?: ModelPort 
   }
   const model = options.model ?? createOpenRouterModel({ fetch, models: openRouterFixtureModels })
   const queue = new JobQueue(db)
-  registerPlanner(queue, { db, services: { model, facts: options.facts, routes: options.routes } })
+  registerPlanner(queue, { db, services: { model, facts: options.facts, routes: options.routes, search: options.search } })
   const built = buildServer(db, {
     config: localConfig({ devSessions: true }), queue,
     demoSessions: new Map([['member', { memberId: 'alex', expiresAt: Date.now() + 60_000 }], ['outsider', { memberId: 'guest', expiresAt: Date.now() + 60_000 }]]),
@@ -582,8 +582,44 @@ test('the model sees who voted what on each candidate by name, and is told what 
   assert.match(system, /Never schedule a place that any member put under skip/)
   assert.match(system, /in exactly the language named by "language" in the input/)
   assert.equal(api.shown(0).data.language, 'English')
-  assert.deepEqual(api.shown(0).data.trip.days[0], { day: 1, label: 'Day 1 · Fri 2026-11-20', date: '2026-11-20' })
+  assert.deepEqual(api.shown(0).data.trip.days[0], { day: 1, label: 'Day 1 · Fri 2026-11-20', date: '2026-11-20', start: { place: 'Ximending hotel' }, end: { place: 'Ximending hotel' } })
   assert.equal(api.shown(0).data.itinerary[2].label, 'Day 3 · Sun 2026-11-22')
   assert.deepEqual(reactionsOf([{ memberId: 'mia', value: 'cross' }, { memberId: 'ghost', value: 'minus' }], [{ id: 'mia', name: 'Mia' }]),
     { skip: ['Mia'], noOpinion: ['ghost'] })
+})
+
+test('a member can ask the planner to take places off the shortlist and put others on it, without a new version', async t => {
+  // The user study: a place the group dropped and city names stayed on the list, and the planner could only say to skip them by hand.
+  const nara = { id: 'g-naramachi', name: '奈良町', coordinates: { lat: 34.677, lng: 135.83 }, city: 'Nara', primaryType: 'tourist_attraction' }
+  const api = kit(t, {
+    steps: [answer({ kind: 'patch', changes: [], sourceIds: [], warnings: [
+      { code: 'LIST_REMOVE', message: 'Bopiliao', stopId: 'bopiliao' }, { code: 'LIST_ADD', message: '奈良町', stopId: null }] })],
+    search: async query => query === '奈良町' ? [nara] : [],
+  })
+  const before = await api.view()
+  const done = await api.run({ kind: 'plan', base: { planVersion: 1, memoryRevision: 4 },
+    request: { kind: 'revise', instruction: '把剝皮寮從清單刪掉，然後把奈良町加進清單' } }, 'list-1')
+  assert.equal(done.status, 'succeeded', JSON.stringify(done))
+  assert.equal(done.result.kind, 'answer', 'only the list changed: no proposal')
+  assert.equal(done.result.title, 'Shortlist updated')
+  // The demo trip's chat is in English, so the note is too.
+  assert.equal(done.result.notes[0], 'Took Bopiliao Historic Block off the shortlist. Added 奈良町 to the shortlist.')
+  const after = await api.view()
+  assert.equal(after.memory.candidates.find(item => item.id === 'bopiliao')?.state, 'excluded')
+  assert.ok(after.memory.candidates.some(item => item.place?.id === 'g-naramachi' && item.state === 'resolved'))
+  assert.equal(after.memory.revision, before.memory.revision + 1)
+  assert.equal(after.accepted?.version, before.accepted?.version)
+})
+
+test('a plan that had to trade something off carries plan B, and the proposal stays appliable after a shortlist change', async t => {
+  const api = kit(t, { steps: [answer({ kind: 'patch', changes: day3Changes, sourceIds: ['m3'], warnings: [
+    { code: 'LIST_REMOVE', message: 'Bopiliao', stopId: 'bopiliao' }, { code: 'PLAN_B', message: '第三天十一點出發，但保留中正紀念堂', stopId: '保留中正紀念堂' }] })] })
+  const done = await api.run(day3Request, 'plan-b')
+  assert.equal(done.status, 'succeeded', JSON.stringify(done))
+  const proposal = await api.proposal(done.result.proposalId)
+  assert.deepEqual(proposal.alternative, { label: '保留中正紀念堂', instruction: '第三天十一點出發，但保留中正紀念堂' })
+  assert.ok(proposal.warnings.some(warning => warning.code === 'LIST_CHANGED'))
+  assert.ok(!proposal.warnings.some(warning => ['PLAN_B', 'LIST_REMOVE'].includes(warning.code)), 'the carrier codes are not shown as warnings')
+  const view = await api.view()
+  assert.equal(proposal.base.memoryRevision, view.memory.revision, 'based on the list as it is now')
 })

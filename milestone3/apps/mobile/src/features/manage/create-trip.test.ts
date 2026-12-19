@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { RequestError } from '../../platform/api'
-import { buildNewTrip, createErrorMessage, createKeeper, deviceTimezone, emptyForm } from './create-trip'
+import { buildNewTrip, clockText, createErrorMessage, createKeeper, deviceTimezone, emptyForm, nightDates } from './create-trip'
 
 const form = { ...emptyForm('Asia/Taipei'), name: ' Taipei 3 days ', firstDate: '2026-12-05', lastDate: '2026-12-07' }
 
@@ -15,6 +15,22 @@ test('cities, stay, flights and pace go into details', () => {
   const built = buildNewTrip({ ...form, cities: 'Taipei, New Taipei,, Taichung\n', stay: ' Ximending hotel ', flights: '', pace: 'Relaxed, Foodie' }, 'c1')
   assert.ok(built.ok)
   assert.deepEqual(built.ok && built.trip.details, { cities: ['Taipei', 'New Taipei', 'Taichung'], stay: 'Ximending hotel', flights: null, pace: ['Relaxed', 'Foodie'] })
+})
+
+test('start, end and nights go into details only when they are set', () => {
+  const built = buildNewTrip({ ...form, stay: 'Jiaoxi hotel', startLabel: 'Taipei', startTime: '08:00', endLabel: 'Taipei Main Station', endTime: '18:30', nights: { '2026-12-06': 'Luodong hostel', '2026-12-07': 'ignored' } }, 'c1')
+  assert.ok(built.ok)
+  assert.deepEqual(built.ok && built.trip.details, {
+    cities: [], stay: 'Jiaoxi hotel', flights: null, pace: [], start: { label: 'Taipei', time: '08:00' }, end: { label: 'Taipei Main Station', time: '18:30' },
+    nights: [{ date: '2026-12-06', stay: 'Luodong hostel' }],
+  })
+  assert.deepEqual(nightDates('2026-12-05', '2026-12-07'), ['2026-12-05', '2026-12-06'])
+  assert.deepEqual(nightDates('2026-12-05', ''), [])
+  assert.deepEqual([clockText(''), clockText('8:05'), clockText('08:30'), clockText('24:00'), clockText('8')], ['', '08:05', '08:30', null, null])
+  const message = (change: object) => { const result = buildNewTrip({ ...form, ...change }, 'c1'); return result.ok ? '' : result.message }
+  assert.match(message({ startTime: '08:00' }), /where/)
+  assert.match(message({ startLabel: 'x'.repeat(121) }), /120/)
+  assert.match(message({ endLabel: 'Home', endTime: '7pm' }), /time like/)
 })
 
 test('what the server would refuse is explained before sending', () => {

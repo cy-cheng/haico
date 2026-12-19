@@ -4,6 +4,7 @@ import {
   type ActionRow, type CommandButton, type LinkButton, type ReviewButton, type ReviewEmbed, type ReviewMessage, type Style,
 } from './review-cards.js'
 import { resemblesQuery } from '../links/maps.js'
+import { levelOf } from '../places/level.js'
 import { readableMentions } from '../memory/mentions.js'
 import { requestScope } from '../planner/day-scope.js'
 import { tripDates } from '../planner/time.js'
@@ -21,7 +22,8 @@ export type CardKind = 'scope' | 'place' | 'clarify' | 'summary' | 'poll' | 'gen
 // clarify: add opens the place dialog, find is that dialog's submit, pick chooses a search result by index, accept is Add to shortlist,
 // skip is Not this time.
 // summary: memory and plan target the summary. poll: vote targets a direction option (the blue-bar message under the summary).
-// generate: answer targets a planning option, retry the failed job, edit opens the edit dialog and revise is its submit.
+// generate: answer targets a planning option, retry the failed job, edit opens the edit dialog and revise is its submit. edit and planb are
+// also the Change it and Plan B buttons of the proposal card (#20); planb sends the planner's own alternative as the revise instruction.
 // restore: propose targets an earlier accepted version and asks for a proposal that restores it.
 export const cardActions = {
   scope: ['now', 'history', 'later', 'change', 'reply', 'here', 'all'],
@@ -29,7 +31,7 @@ export const cardActions = {
   clarify: ['add', 'find', 'pick', 'accept', 'skip'],
   summary: ['memory', 'plan'],
   poll: ['vote'],
-  generate: ['answer', 'retry', 'edit', 'revise'],
+  generate: ['answer', 'retry', 'edit', 'revise', 'planb'],
   restore: ['propose'],
 } as const satisfies Record<CardKind, readonly string[]>
 
@@ -438,6 +440,12 @@ export function buildPlaceCard(view: TripView, candidate: Candidate, appOrigin: 
       'Removed from the trip. The original share stays in trip memory.', platformLine(view, source),
     ]) }, rows([appButton(appOrigin, 'Open in app', tripId)]))
   }
+  // A city is where the trip goes, not a place to vote on: a short line instead of the full card.
+  if (levelOf(candidate) === 'city') {
+    return card({ title, color: colors.version, description: lines([
+      `📍 **${plain(candidate.place?.name ?? candidate.label, 80)}** is noted as a city of this trip. The plan will not schedule it as a stop.`, platformLine(view, source),
+    ]) }, rows([appButton(appOrigin, 'Open in app', tripId)]))
+  }
   // The shared post's own picture first; otherwise the photo Google has of the place.
   const thumbnail = source?.sharedPost?.thumbnailUrl ?? candidate.photoUrl
   const voters = reactions.map(reaction => ({
@@ -715,12 +723,12 @@ export type GenerateState =
   | { kind: 'answered'; notes: string[] }
 
 // A draft whose proposal was decided or replaced no longer asks anyone to review it.
-function closedDraft(proposal: Proposal): { title: string; footer: string } | null {
+function closedDraft(proposal: Proposal): { title: string } | null {
   switch (proposal.status) {
     case 'pending': return null
-    case 'accepted': return { title: `✓ Draft applied · Itinerary v${proposal.base.planVersion + 1}`, footer: 'Applied. This draft is closed.' }
-    case 'rejected': return { title: '✕ Draft not used · Kept original', footer: 'Original kept. This draft is closed.' }
-    case 'stale': return { title: 'Draft replaced', footer: 'A newer draft or version replaced this one.' }
+    case 'accepted': return { title: `✓ Draft applied · Itinerary v${proposal.base.planVersion + 1}` }
+    case 'rejected': return { title: '✕ Draft not used · Kept original' }
+    case 'stale': return { title: 'Draft replaced by a newer proposal' }
   }
 }
 
@@ -760,36 +768,16 @@ export function buildGenerateCard(view: TripView, state: GenerateState, appOrigi
         rows(state.options.slice(0, 5).map((option, index) => button('generate', 'answer', tripId, optionTarget(state.options, index), option.label, 2)),
           [open()]))
     case 'ready': {
+      // The proposal itself is on its own card (#20), which is the one place to read it and to apply it, change it or keep the original. This card
+      // only points there, with one link and only while that proposal is the live one: a card for a proposal that was applied, kept or
+      // replaced has no link, so an old card never leads anyone to a proposal that no longer counts.
       const proposal = state.proposal
-      const labels = new Map(view.memory.candidates.map(candidate => [candidate.id, candidate]))
-      const days = proposal.preview.days.slice(0, 6).map((day, index) => {
-        const stops = [...day.stops, ...(day.split?.branches.flatMap(branch => branch.stops) ?? [])]
-        const found = stops.map(stop => labels.get(stop.candidateId))
-        const city = found.find(candidate => candidate?.place?.city)?.place?.city
-        const list = [...new Set(found.map((candidate, at) => candidate?.label ?? stops[at].candidateId))].slice(0, 3).map(name => plain(name, 30))
-        return `\`DAY ${index + 1}\` ${[city && plain(city, 30), list.join(', ')].filter(Boolean).join(' · ')} · ${stops.length}`
-      })
-      if (proposal.preview.days.length > days.length) days.push(`+${proposal.preview.days.length - days.length} more days in the app`)
-      const places = new Set(proposal.preview.days.flatMap(day => [...day.stops, ...(day.split?.branches.flatMap(branch => branch.stops) ?? [])]
-        .map(stop => stop.candidateId))).size
-      const open_ = view.memory.candidates.filter(candidate => candidate.state === 'unresolved')
-      const first = proposal.preview.days[0]?.date
-      const last = proposal.preview.days.at(-1)?.date
-      const span = first && last ? ` · ${first.slice(5).replace('-', '/')} – ${last.slice(5).replace('-', '/')}` : ''
-      const changes = proposal.differences.slice(0, 4).map(row => `• ${plain(row, 170)}`)
       const closed = closedDraft(proposal)
+      if (closed) return card({ title: closed.title, color: colors.closed })
       return card({
-        title: closed?.title ?? 'Draft itinerary', color: closed ? colors.closed : colors.pending,
-        description: lines([
-          `${plural(proposal.preview.days.length, 'day')}${span} · ${plural(places, 'place')}`, '',
-          ...(days.length ? days : changes.length ? changes : ['A draft itinerary is ready.']),
-          ...(!closed && open_.length ? ['', `${open_.length} to clarify · ${open_.slice(0, 3).map(candidate => plain(candidate.label, 40)).join(', ')}`] : []),
-        ]),
-        footer: { text: closed?.footer ?? 'Review the proposal card, then Apply or Keep original.' },
-      }, rows([
-        ...link(closed ? 'View proposal' : 'Review proposal', state.reviewUrl), open(proposal.id),
-        ...(proposal.status === 'pending' ? [button('generate', 'edit', tripId, proposal.id, 'Edit', 2)] : []),
-      ]))
+        title: 'Plan ready', color: colors.pending,
+        description: 'The change proposal is ready. Apply it, change it or keep the original on its card.',
+      }, rows(state.reviewUrl ? link('Go to proposal', state.reviewUrl) : [open(proposal.id)]))
     }
     case 'failed':
       return card({

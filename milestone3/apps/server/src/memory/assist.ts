@@ -43,7 +43,7 @@ export const interpretInstruction = [
   '"change_place": they want a place already saved (listed under savedPlaces) to be a different branch or a more exact place ("the 鼎泰豐 near',
   'Taipei 101, not the other one", "change X to the one in Ximending"). targetId is that saved place\'s id; places has exactly one entry describing the',
   'place it should become (label and near).',
-  '"remove_place": they want a saved place taken off the list. targetId is its id. When that place is in acceptedPlan, or the message also asks',
+  '"remove_place": they want one saved place taken off the list. targetId is its id. When they want several places taken off or put on the list, or the place is in acceptedPlan, or the message also asks',
   'for another change to the plan ("拿掉八坂神社，晚餐改晚一點"), choose "plan" instead, so the planner takes it out of the itinerary and does every part.',
   '"summarize": they want a summary or recap of the discussion.',
   '"suggest": they ask you to find, recommend or suggest places they have not named ("推薦宜蘭景點", "Day 2 下午空著有什麼好去的", "幫我找午餐",',

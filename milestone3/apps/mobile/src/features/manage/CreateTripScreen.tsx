@@ -4,7 +4,7 @@ import type { ChannelInfo, NewTrip } from '@waymark/contracts'
 import { actionKey, type NewTripTarget } from '../../platform/api'
 import { Button, ButtonPair, Chip, Copy, ErrorText, Meta, Mono, common, p } from '../../ui/primitives'
 import { useWide } from '../../ui/layout'
-import { buildNewTrip, channelStatus, createErrorMessage, createKeeper, deviceTimezone, emptyForm, type TripForm } from './create-trip'
+import { buildNewTrip, channelStatus, createErrorMessage, createKeeper, deviceTimezone, emptyForm, withDates, type TextField, type TripForm } from './create-trip'
 import { card, Row } from './rows'
 import { TripFields, useTripPickers } from './TripFields'
 
@@ -30,8 +30,9 @@ export function CreateTripScreen({ target, onCreate, onCancel, onLookupChannel, 
   const [working, setWorking] = useState(false)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
-  const set = (field: keyof TripForm) => (value: string) => { setError(''); setForm((old) => ({ ...old, [field]: value })) }
-  const pickers = useTripPickers(form, set)
+  const set = (field: TextField) => (value: string) => { setError(''); setForm((old) => ({ ...old, [field]: value })) }
+  const setNight = (date: string, stay: string) => { setError(''); setForm((old) => ({ ...old, nights: { ...old.nights, [date]: stay } })) }
+  const pickers = useTripPickers(form, set, (first, last) => { setError(''); setForm((old) => withDates(old, first, last)) })
 
   // The channel: loading, answered, or failed. A failed lookup never blocks creating the trip; the server checks access again.
   const [lookup, setLookup] = useState<{ state: 'idle' } | { state: 'loading' } | { state: 'done'; info: ChannelInfo } | { state: 'failed'; message: string }>({ state: onLookupChannel ? 'loading' : 'idle' })
@@ -89,7 +90,7 @@ export function CreateTripScreen({ target, onCreate, onCancel, onLookupChannel, 
           </View>
         </Row>
       </View>
-      <TripFields form={form} set={set} disabled={working} openDates={pickers.openDates} openZone={pickers.openZone} />
+      <TripFields form={form} set={set} setNight={setNight} disabled={working} openDates={pickers.openDates} openZone={pickers.openZone} />
 
       {!!error && <ErrorText message={error} />}
       <ButtonPair disabled={working}

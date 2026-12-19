@@ -9,13 +9,14 @@ import type { DiscordStore } from './store.js'
 //   ingest, retry_import  → #11 for a resolved place, #22 for one that needs details (or a redraw of the card it already has)
 //   summarize             → #12 and the direction poll under it, unless a #18 chooser asked and posts it itself
 //   suggest               → one message with the places Waymark found, then a place card for each (the note alone when it found none)
-//   plan.*, answer        → redraws the #19 that waits on the job, which moves it to its proposal and posts #20
+//   plan.*, answer        → redraws the #19 that waits on the job, which moves it to its proposal and posts #20; a proposal asked for in the app
+//                           (no #19) gets its #20 here, so the newest proposal always has a card in the channel
 // Every step is safe to repeat: posts are claimed in SQLite first and marked posted afterwards (a claim that never got that mark,
 // because the process died in between, is taken over at the next catch-up), and card redraws read the committed state.
 
 export type AnnouncerDeps = {
   trips: Pick<CardTrips, 'view' | 'job'>
-  cards: Pick<CardAdapter, 'onJobFinished' | 'postCandidateCard' | 'postSuggestions' | 'postNotice' | 'postSummaryCard' | 'refresh'>
+  cards: Pick<CardAdapter, 'onJobFinished' | 'postCandidateCard' | 'postSuggestions' | 'postNotice' | 'postSummaryCard' | 'postProposal' | 'refresh'>
   store: DiscordStore
   // The guild of a channel, for jump links on the cards. Optional.
   guildOf?: (channelId: Id) => Promise<string | undefined>
@@ -85,6 +86,16 @@ export function createAnnouncer(deps: AnnouncerDeps) {
     })
   }
 
+  // A plan finished with a proposal that is waiting for a decision: it needs its #20 in the channel even when nobody asked for it there (a member
+  // asked in the app, or revised a proposal in the app, and the old card now says "Replaced"). One that already has its card is left alone.
+  async function proposed(event: JobFinished): Promise<void> {
+    const actor = { memberId: event.memberId }
+    const job = await trips.job(actor, event.tripId, event.jobId)
+    if (job.status !== 'succeeded' || job.result.kind !== 'proposal' || job.result.applied) return
+    const { proposalId } = job.result
+    await once(event.jobId, async () => { await cards.postProposal(actor, event.tripId, proposalId) })
+  }
+
   async function announce(event: JobFinished): Promise<void> {
     // A #18 chooser that asked for this summary posts #12 itself when its job finishes. Mark the job handled for it, so a restart does
     // not post the summary a second time once the chooser has moved on.
@@ -94,6 +105,7 @@ export function createAnnouncer(deps: AnnouncerDeps) {
     if (event.kind === 'suggest' && event.status !== 'cancelled') return suggested(event)
     if (event.status !== 'succeeded') return
     if (event.kind === 'ingest' || event.kind === 'retry_import') return imported(event)
+    if (event.kind === 'plan.draft' || event.kind === 'plan.revise' || event.kind === 'answer') return proposed(event)
     if (event.kind === 'summarize') {
       const summaryId = await finishedSummary(event)
       if (summaryId) return summarized(event, summaryId)

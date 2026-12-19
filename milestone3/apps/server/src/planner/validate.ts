@@ -1,3 +1,5 @@
+import { unmetWishes } from './wishes.js'
+import type { Alternative, ShortlistEdit } from './schema.js'
 import type { Itinerary, PlanningOption, PlanRequest, Stop, TravelMode, TripView, Warning } from '@waymark/contracts'
 import type { Validator } from '../model/index.js'
 import { manualPreview, relinkLegs } from '../review/manual.js'
@@ -10,7 +12,7 @@ import { readOutput } from './schema.js'
 
 export type Planned =
   // `travel` is set only when the answer changes the trip's travel mode.
-  | { kind: 'proposal'; preview: Itinerary; sourceIds: string[]; warnings: Warning[]; travel?: TravelMode }
+  | { kind: 'proposal'; preview: Itinerary; sourceIds: string[]; warnings: Warning[]; travel?: TravelMode; alternative?: Alternative; shortlist?: ShortlistEdit }
   | { kind: 'clarify'; question: string; options: PlanningOption[] }
   | { kind: 'infeasible'; reason: string }
 
@@ -85,6 +87,13 @@ export function createPlanValidator(options: ValidatorOptions): Validator<Planne
     unknown(output.sourceIds, 'The plan')
     const travel = output.travel && output.travel !== (view.trip.details?.transport ?? 'transit') ? output.travel : undefined
     issues.push(...wrongLanguage(output.warnings.map(warning => ({ text: warning.message })), 'warnings'))
+    if (output.alternative) issues.push(...wrongLanguage([{ text: output.alternative.label, kind: 'label' as const }], 'plan B label'))
+    // Shortlist removals name candidates of this trip that are still on the list.
+    const listed = new Map(view.memory.candidates.filter(candidate => candidate.state !== 'excluded').map(candidate => [candidate.id, candidate]))
+    for (const id of output.shortlist.remove) {
+      if (!listed.has(id)) issues.push({ message: `LIST_REMOVE names "${id}", which is not on the shortlist. Use candidate IDs from the input.`, conflict: false })
+    }
+    const listChanged = output.shortlist.remove.length + output.shortlist.add.length > 0
     let preview: Itinerary
     if (output.kind === 'patch') {
       if (!base) return fail([{ message: 'There is no itinerary to patch. Answer with a drafted plan.', conflict: false }])
@@ -128,8 +137,13 @@ export function createPlanValidator(options: ValidatorOptions): Validator<Planne
         duplicates.push({ code: 'REMOVAL_MISSING', message: planMessages(language).stillThere({ name }) })
       }
     }
-    const checked = checkPreview({ ...options, language, allowNoChange: output.warnings.length > 0 || travel !== undefined }, preview)
+    const checked = checkPreview({ ...options, language, allowNoChange: output.warnings.length > 0 || travel !== undefined || listChanged }, preview)
     issues.push(...checked.issues)
+    // A place taken off the shortlist cannot stay in the plan.
+    const scheduled = new Set(stopsOf(preview).map(stop => stop.candidateId))
+    for (const id of output.shortlist.remove) {
+      if (scheduled.has(id)) issues.push({ message: `LIST_REMOVE takes ${listed.get(id)?.label ?? id} off the shortlist, but it still has a stop. Remove its stop too.`, conflict: false })
+    }
     const before = base ? placements(base) : new Map<string, string[]>()
     for (const [candidateId, dates] of placements(preview)) {
       if (dates.length < 2 || dates.length <= (before.get(candidateId)?.length ?? 0)) continue
@@ -147,7 +161,15 @@ export function createPlanValidator(options: ValidatorOptions): Validator<Planne
       return fail(issues)
     }
     last = []
-    return { ok: true as const, value: { kind: 'proposal' as const, preview, sourceIds: [...new Set(output.sourceIds)], warnings: [...output.warnings, ...checked.warnings, ...duplicates], ...(travel && { travel }) } }
+    // Settings and wishes the members stated that the plan breaks (a day ending after "back by 8 pm", more stops than "at most 6 a day"):
+    // worked out here, so the members are told even when the model did not say so.
+    const found = unmetWishes(view, preview, language, base)
+    // A safety net: when the model already said which wish the plan breaks, its words stand and these are not added a second time.
+    const unmet = output.warnings.some(warning => warning.code === 'WISH_UNMET') ? { ...found, warnings: [] } : found
+    const alternative = output.alternative ?? unmet.alternative
+    return { ok: true as const, value: { kind: 'proposal' as const, preview, sourceIds: [...new Set(output.sourceIds)],
+      warnings: [...output.warnings, ...checked.warnings, ...duplicates, ...unmet.warnings], ...(travel && { travel }),
+      ...(alternative && { alternative }), ...(listChanged && { shortlist: output.shortlist }) } }
   }) as Validator<Planned> & { lastIssues(): Issue[] }
   validate.lastIssues = () => last
   return validate

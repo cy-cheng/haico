@@ -1,4 +1,5 @@
 import type { Candidate, Place } from '@waymark/contracts'
+import { setLevel } from './level.js'
 
 // The tag strings the app's `categoryOf` (apps/mobile/src/ui/tokens.ts) understands: Food, Shopping ("Shops"), Sights, Stay.
 // Transit has no colour of its own in the app, so it shows as a neutral chip labelled with the tag itself.
@@ -65,6 +66,8 @@ export const placeholderTag = 'shared-post'
 /** Gives a candidate that has no category yet the one its place's Google types suggest. Tags that are already there (AI-extracted, or set by hand) stay. */
 export function tagFromPlace(candidate: Candidate, place: Place | null | undefined): void {
   if (!place) return
+  // Every place a candidate gets passes through here, so this is also where its level (city, area, place) is recorded.
+  setLevel(candidate, place)
   const own = (candidate.tags ?? []).filter(tag => tag !== placeholderTag)
   if (own.length) return
   const category = categoryOfPlace(place)

@@ -69,6 +69,8 @@ export const outputSchema: Record<string, unknown> = {
     },
     reason: nullable('string'),
     sourceIds: strings,
+    // Also carries plan B and shortlist edits under their own codes (PLAN_B, LIST_REMOVE, LIST_ADD, read out by readOutput). Not new fields:
+    // this schema is at the provider's limit, and four more fields made it refuse the grammar as too large (12/19).
     warnings: {
       type: 'array',
       items: {
@@ -83,9 +85,12 @@ export type DraftStop = { candidateId: string; start: string; end: string; sourc
 export type DraftSplit = { afterIndex: number; meetingIndex: number; branches: { memberIds: string[]; stops: DraftStop[] }[] }
 export type DraftDay = { date: string; departAt: string; stops: DraftStop[]; split: DraftSplit | null }
 
+export type Alternative = { label: string; instruction: string }
+export type ShortlistEdit = { remove: string[]; add: string[] }
+type Extras = { travel: TravelMode | null; alternative: Alternative | null; shortlist: ShortlistEdit }
 export type ModelOutput =
-  | { kind: 'patch'; changes: ManualChange[]; sourceIds: string[]; warnings: Warning[]; travel: TravelMode | null }
-  | { kind: 'drafted'; days: DraftDay[]; sourceIds: string[]; warnings: Warning[]; travel: TravelMode | null }
+  | ({ kind: 'patch'; changes: ManualChange[]; sourceIds: string[]; warnings: Warning[] } & Extras)
+  | ({ kind: 'drafted'; days: DraftDay[]; sourceIds: string[]; warnings: Warning[] } & Extras)
   | { kind: 'clarify'; question: string; options: PlanningOption[] }
   | { kind: 'infeasible'; reason: string }
 
@@ -120,18 +125,37 @@ export function readOutput(raw: unknown): Reader<ModelOutput> {
   if (root.travel === 'transit' || root.travel === 'drive' || root.travel === 'scooter' || root.travel === 'walk' || root.travel === 'bike') travel = root.travel
   else if (root.travel !== null && root.travel !== undefined) errors.push('travel must be transit, drive, scooter, walk, bike or null.')
   const warnings: Warning[] = []
+  // Plan B and shortlist edits ride in warnings under their own codes (see the schema). A test answer may also give them as objects.
+  let alternative: Alternative | null = null
+  const remove: unknown[] = Array.isArray(object(root.shortlist)?.remove) ? object(root.shortlist)!.remove as unknown[] : []
+  const add: unknown[] = Array.isArray(object(root.shortlist)?.add) ? object(root.shortlist)!.add as unknown[] : []
+  const nested = object(root.alternative)
+  if (nested && typeof nested.label === 'string' && typeof nested.instruction === 'string') alternative = { label: nested.label, instruction: nested.instruction }
   for (const [index, item] of (Array.isArray(root.warnings) ? root.warnings : []).entries()) {
     const warning = object(item)
     const code = str(warning?.code, `warnings[${index}].code`)
     const message = str(warning?.message, `warnings[${index}].message`)
-    if (code && message) warnings.push({ code, message, ...(typeof warning?.stopId === 'string' && { stopId: warning.stopId }) })
+    const stopId = typeof warning?.stopId === 'string' && warning.stopId.trim() ? warning.stopId.trim() : null
+    if (!code || !message) continue
+    if (code === 'PLAN_B') alternative ??= { label: stopId ?? message, instruction: message }
+    else if (code === 'LIST_REMOVE') remove.push(stopId ?? message)
+    else if (code === 'LIST_ADD') add.push(message)
+    else warnings.push({ code, message, ...(stopId && { stopId }) })
   }
+  if (alternative) {
+    alternative = { label: alternative.label.trim().slice(0, 60), instruction: alternative.instruction.trim().slice(0, 600) }
+    if (!alternative.label || !alternative.instruction) alternative = null
+  }
+  const names = (value: unknown[]) => [...new Set(value.filter((item): item is string => typeof item === 'string' && !!item.trim())
+    .map(item => item.trim().slice(0, 100)))].slice(0, 10)
+  const shortlist: ShortlistEdit = { remove: names(remove), add: names(add) }
+  const listed = shortlist.remove.length + shortlist.add.length > 0
 
   switch (root.kind) {
     case 'patch': {
       const changes: ManualChange[] = []
       // No change is a valid answer when the members want the time left free or the plan already matches, but the model must say why.
-      if (!Array.isArray(root.changes) || (root.changes.length === 0 && warnings.length === 0 && travel === null)) {
+      if (!Array.isArray(root.changes) || (root.changes.length === 0 && warnings.length === 0 && travel === null && !listed)) {
         errors.push('A patch needs at least one change. If nothing has to change (the members want the time left free, or the plan already is what they asked for), send no changes and one warning that says what stays as it is and why.')
       }
       for (const [index, item] of (Array.isArray(root.changes) ? root.changes : []).entries()) {
@@ -169,7 +193,7 @@ export function readOutput(raw: unknown): Reader<ModelOutput> {
           default: errors.push(`${at}.kind must be add_stop, remove_stop, retime, retime_day or reorder.`)
         }
       }
-      return errors.length ? { ok: false, errors } : { ok: true, value: { kind: 'patch', changes, sourceIds, warnings, travel } }
+      return errors.length ? { ok: false, errors } : { ok: true, value: { kind: 'patch', changes, sourceIds, warnings, travel, alternative, shortlist } }
     }
     case 'drafted': {
       const days: DraftDay[] = []
@@ -206,7 +230,7 @@ export function readOutput(raw: unknown): Reader<ModelOutput> {
         } else if (day?.split !== null && day?.split !== undefined) errors.push(`${at}.split must be an object or null.`)
         if (date && departAt) days.push({ date, departAt, stops: dayStops, split })
       }
-      return errors.length ? { ok: false, errors } : { ok: true, value: { kind: 'drafted', days, sourceIds, warnings, travel } }
+      return errors.length ? { ok: false, errors } : { ok: true, value: { kind: 'drafted', days, sourceIds, warnings, travel, alternative, shortlist } }
     }
     case 'clarify': {
       const question = str(root.question, 'question')

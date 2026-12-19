@@ -24,6 +24,7 @@ import { ExcludedList } from './ExcludedList'
 import { emptyPlaces, excludedPlaces, removePrompt } from './excluded'
 import { correctionLines } from './corrections'
 import { firstPlanLabel, noPlanYet, scheduleControls } from './schedule'
+import { areasHeading, splitLevels } from './levels'
 
 const popoverShadow = shadow(8, 22, 0.18)
 const sheetShadow = shadow(-8, 24, 0.14)
@@ -135,9 +136,12 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
   const suggestSheet = suggesting && suggest?.onSuggest && <SuggestSheet scope="the whole trip" onClose={() => setSuggesting(false)} onSubmit={(text) => suggest.onSuggest?.(text)} />
   const addSheet = adding && onEdit && <AddPlaceSheet view={view} canSearch={placeSearch} onSearch={onSearch} onAdd={onEdit} initialQuery={adding.query} busy={busy} onClose={() => setAdding(null)} />
   // Two groups when Waymark has suggested places (or can): what the group saved, and what the AI suggested until a member wants it.
-  const split = suggest ? splitShortlist(filtered) : { saved: filtered, ai: [] as Candidate[] }
+  // Cities and districts the group mentioned are set apart from the places: cities are chips (no pin, not counted as places), areas their own section.
+  const levels = splitLevels(filtered)
+  const listed = [...levels.areas, ...levels.places]
+  const split = suggest ? splitShortlist(levels.places) : { saved: levels.places, ai: [] as Candidate[] }
   const grouped = !!suggest && (split.ai.length > 0 || !!suggest.onSuggest)
-  const pins = candidatePins(filtered)
+  const pins = candidatePins(listed)
   const selected = selectedId ? filtered.find((entry) => entry.id === selectedId) ?? null : null
   const isFiltered = hidden.length > 0
   const full = !!selected && level === 'full' && !!renderDetails
@@ -179,7 +183,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
         <View style={{ paddingTop: 18, paddingHorizontal: 16, paddingBottom: 12, gap: 12, borderBottomWidth: 1, borderColor: p.line }}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
             <Title size={22}>Saved places</Title>
-            <Mono size={13} color={p.soft}>{filtered.length} {filtered.length === 1 ? 'place' : 'places'}</Mono>
+            <Mono size={13} color={p.soft}>{listed.length} {listed.length === 1 ? 'place' : 'places'}</Mono>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <SearchPill containerStyle={{ flex: 1, minWidth: 0 }} accessibilityLabel="Search places" value={query} onChangeText={setQuery} placeholder="Search places" />
@@ -199,6 +203,13 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
         </View>
         <ScrollView ref={listScroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
           {filtered.length === 0 && <View style={{ padding: 16 }}>{empty}</View>}
+          <CityChips cities={levels.cities} onOpen={expand} />
+          {levels.areas.length > 0 && <View style={{ paddingHorizontal: 16 }}><LevelHeading label={areasHeading} count={levels.areas.length} /></View>}
+          {levels.areas.map((entry) => <PlaceRow key={entry.id} entry={entry} view={view} selected={entry.id === selected?.id} hovered={entry.id === hoverId} busy={busy}
+            onLayout={(event) => { rowTops.current.set(entry.id, event.nativeEvent.layout.y) }}
+            onHover={(on) => setHoverId((old) => on ? entry.id : old === entry.id ? null : old)}
+            onPress={() => { pickedFromList.current = true; select(selected?.id === entry.id && level === 'mini' ? null : entry.id) }}
+            onOpen={() => expand(entry.id)} />)}
           {grouped && split.saved.length > 0 && <View style={{ paddingHorizontal: 16 }}><GroupHeading kind="saved" count={split.saved.length} /></View>}
           {[...split.saved, ...split.ai].map((entry, at) => <Fragment key={entry.id}>
             {grouped && at === split.saved.length && <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
@@ -226,7 +237,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
         <MapCanvas pins={pins} selectedId={lit} minPinDistance={38} accessibilityLabel="Map of saved places"
           insets={{ bottom: 130, right: full ? Math.max(0, Math.min(detailsWidth, mapWidth - 260)) : 0 }}
           onPin={(id) => select(selectedId === id ? null : id)} onBackground={() => select(null)}>
-          {pins.length === 0 && filtered.length > 0 && <View style={{ position: 'absolute', left: 24, right: 24, top: 40, alignItems: 'center', pointerEvents: 'none' }}>
+          {pins.length === 0 && listed.length > 0 && <View style={{ position: 'absolute', left: 24, right: 24, top: 40, alignItems: 'center', pointerEvents: 'none' }}>
             <Panel><Copy muted>These places have no map location yet.</Copy></Panel>
           </View>}
         </MapCanvas>
@@ -267,19 +278,19 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
     <View style={{ flex: 1, minHeight: 0, borderTopWidth: stroke, borderColor: p.ink, overflow: 'hidden' }}>
       <MapCanvas pins={pins} selectedId={selected?.id} minPinDistance={38} insets={{ bottom: 70 }} accessibilityLabel="Map of saved places"
         onPin={(id) => select(selectedId === id ? null : id)} onBackground={() => select(null)}>
-        {pins.length === 0 && <View pointerEvents={filtered.length ? 'none' : 'box-none'} style={{ position: 'absolute', left: 20, right: 20, top: 28, alignItems: 'center' }}>
-          {filtered.length ? <Panel><Copy muted>These places have no map location yet. Open the list to see them.</Copy></Panel> : empty}
+        {pins.length === 0 && <View pointerEvents={listed.length ? 'none' : 'box-none'} style={{ position: 'absolute', left: 20, right: 20, top: 28, alignItems: 'center' }}>
+          {listed.length ? <Panel><Copy muted>These places have no map location yet. Open the list to see them.</Copy></Panel> : empty}
         </View>}
       </MapCanvas>
 
       {!selected && !listOpen && (active.length > 0 || excluded.length > 0 || !!openSuggest) && <View style={{ position: 'absolute', left: 14, bottom: 14, zIndex: 19 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`List of ${filtered.length} saved places`} onPress={() => { setListOpen(true); setPop('') }}
+        <Pressable accessibilityRole="button" accessibilityLabel={`List of ${listed.length} saved places`} onPress={() => { setListOpen(true); setPop('') }}
           style={({ pressed }) => ({
             minHeight: 44, borderRadius: 22, borderWidth: stroke, borderColor: p.ink, backgroundColor: p.card, paddingHorizontal: 16,
             flexDirection: 'row', alignItems: 'center', gap: 8, opacity: pressed ? 0.75 : 1, boxShadow: shadow(6, 18, 0.14),
           })}>
           <Icon name="list" size={18} />
-          <Text style={[font('body', 700), { fontSize: 14, color: p.ink }]}>{filtered.length} {filtered.length === 1 ? 'place' : 'places'}</Text>
+          <Text style={[font('body', 700), { fontSize: 14, color: p.ink }]}>{listed.length} {listed.length === 1 ? 'place' : 'places'}</Text>
         </Pressable>
       </View>}
 
@@ -292,7 +303,7 @@ export function MapScreen({ view, busy = false, onPlace, onAsk, renderDetails, o
             accessibilityLabel={`Remove ${selected.label} from the trip`} onPress={() => void askRemove?.(selected.id)} /> : undefined} />
       </View>}
 
-      {listOpen && <PlaceList view={view} places={filtered} saved={split.saved} ai={split.ai} grouped={grouped} suggest={suggest} onSuggest={openSuggest} empty={empty} excluded={excluded} busy={busy} onRestore={restore} onClose={() => setListOpen(false)}
+      {listOpen && <PlaceList view={view} places={listed} cities={levels.cities} areas={levels.areas} saved={split.saved} ai={split.ai} grouped={grouped} suggest={suggest} onSuggest={openSuggest} empty={empty} excluded={excluded} busy={busy} onRestore={restore} onClose={() => setListOpen(false)}
         onPick={(id) => { setListOpen(false); expand(id) }} />}
     </View>
 
@@ -378,6 +389,22 @@ function FilterChip({ label, on, dot, checkbox = false, onPress }: { label: stri
   </Pressable>
 }
 
+/** "Areas · 2" in the style of the group headings. */
+function LevelHeading({ label, count }: { label: string; count: number }) {
+  return <View style={{ minHeight: 34, justifyContent: 'center' }}><Mono size={11} color={p.muted} letterSpacing={0.6}>{`${label.toUpperCase()} · ${count}`}</Mono></View>
+}
+
+/** The cities the group mentioned as one compact row of chips, not cards: a city is where the trip goes, not a stop. A chip opens it, where it can be skipped. */
+function CityChips({ cities, onOpen }: { cities: Candidate[]; onOpen(id: string): void }) {
+  if (cities.length === 0) return null
+  return <View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 6 }}>
+    <LevelHeading label="Cities" count={cities.length} />
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      {cities.map((entry) => <FilterChip key={entry.id} label={entry.place?.name ?? entry.label} on={false} onPress={() => onOpen(entry.id)} />)}
+    </View>
+  </View>
+}
+
 /** One saved place in the wide list panel. Hover lights the pin; the row selects it; the chevron opens the details panel. `ai` marks a place Waymark suggested. */
 function PlaceRow({ entry, view, selected, hovered, ai, busy, onPress, onOpen, onHover, onLayout }: {
   entry: Candidate; view: TripView; selected: boolean; hovered: boolean; ai?: Pick<SuggestActions, 'onKeep' | 'onSkip'>; busy?: boolean
@@ -417,8 +444,8 @@ function PlaceRow({ entry, view, selected, hovered, ai, busy, onPress, onOpen, o
 }
 
 /** Saved places as a bottom sheet over the map: thumbnail, name, category, area and reaction counts. With suggestions: two groups, the group's and the AI's. */
-function PlaceList({ view, places, saved, ai, grouped, suggest, onSuggest, empty, excluded, busy, onRestore, onPick, onClose }: {
-  view: TripView; places: Candidate[]; saved: Candidate[]; ai: Candidate[]; grouped: boolean; suggest?: SuggestActions; onSuggest?(): void
+function PlaceList({ view, places, cities, areas, saved, ai, grouped, suggest, onSuggest, empty, excluded, busy, onRestore, onPick, onClose }: {
+  view: TripView; places: Candidate[]; cities: Candidate[]; areas: Candidate[]; saved: Candidate[]; ai: Candidate[]; grouped: boolean; suggest?: SuggestActions; onSuggest?(): void
   empty: ReactNode; excluded: Candidate[]; busy: boolean; onRestore?(candidate: Candidate): void; onPick(id: string): void; onClose(): void
 }) {
   useEffect(() => {
@@ -462,7 +489,10 @@ function PlaceList({ view, places, saved, ai, grouped, suggest, onSuggest, empty
       <IconButton icon="close" variant="ghost" iconSize={20} strokeWidth={2.2} accessibilityLabel="Close list" onPress={onClose} />
     </View>
     <ScrollView contentContainerStyle={{ paddingBottom: 12 }}>
-      {places.length === 0 && <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}>{empty}</View>}
+      {places.length === 0 && cities.length === 0 && <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}>{empty}</View>}
+      <CityChips cities={cities} onOpen={onPick} />
+      {areas.length > 0 && <View style={{ paddingHorizontal: 16 }}><LevelHeading label={areasHeading} count={areas.length} /></View>}
+      {areas.map((entry) => row(entry, false))}
       {grouped && saved.length > 0 && <View style={{ paddingHorizontal: 16 }}><GroupHeading kind="saved" count={saved.length} /></View>}
       {saved.map((entry) => row(entry, false))}
       {grouped && <View style={{ paddingHorizontal: 16, paddingTop: 8, gap: 6 }}>
@@ -724,12 +754,12 @@ export function PlaceScreen({
         Scheduled · Day {days.indexOf(visit.date) + 1} · <Mono size={12.5} color={p.soft}>{formatTime(visit.start)}–{formatTime(visit.end)}</Mono>
       </Meta>)}
       {!!date && candidate.state === 'resolved' && <View style={{ gap: 8 }}>
-        <Copy muted size={13.5}>Add to Day {days.indexOf(date) + 1} · {formatDate(date)}. The accepted itinerary stays as it is until someone applies the proposal.</Copy>
+        <Copy muted size={13.5}>Day {days.indexOf(date) + 1} · {formatDate(date)}. It is added right away as a new version; the version history can bring back the one before.</Copy>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <View style={common.grow}><Meta>Start (HH:MM)</Meta><Input accessibilityLabel="Start time" value={start} onChangeText={setStart} placeholder="14:00" /></View>
           <View style={common.grow}><Meta>End (HH:MM)</Meta><Input accessibilityLabel="End time" value={end} onChangeText={setEnd} placeholder="14:45" /></View>
         </View>
-        <Button label="Preview addition" kind="primary" disabled={busy || !isTime(start) || !isTime(end) || start >= end} onPress={() => onPlan({
+        <Button label={`Add to Day ${days.indexOf(date) + 1}`} kind="primary" disabled={busy || !isTime(start) || !isTime(end) || start >= end} onPress={() => onPlan({
           date, start: localTripTime(date, start, view.trip.timezone), end: localTripTime(date, end, view.trip.timezone),
         })} />
       </View>}

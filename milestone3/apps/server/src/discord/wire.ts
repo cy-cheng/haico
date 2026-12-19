@@ -38,7 +38,7 @@ export type ConnectOptions = {
 }
 
 type Row = Record<string, unknown>
-const watchedKinds = ['ingest', 'retry_import', 'summarize', 'suggest']
+const watchedKinds = ['ingest', 'retry_import', 'summarize', 'suggest', 'plan.draft', 'plan.revise', 'answer']
 
 function eventOf(row: Row): JobFinished {
   return {

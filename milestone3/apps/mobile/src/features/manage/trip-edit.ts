@@ -1,6 +1,6 @@
-import type { TripInfo, TripPatch, TripView } from '@waymark/contracts'
+import type { NightStay, TripInfo, TripPatch, TripPoint, TripView } from '@waymark/contracts'
 import { RequestError } from '../../platform/api'
-import { daysBetween, tripLength } from './dates'
+import { addDays, daysBetween, tripLength } from './dates'
 import { parseTripForm, type TripForm } from './create-trip'
 
 // Editing a trip's settings (the `update_trip` command), kept free of React so tests can run it. The server decides what is allowed
@@ -13,11 +13,16 @@ export function formFromTrip(trip: TripInfo): TripForm {
   return {
     name: trip.name, firstDate: trip.firstDate, lastDate: trip.lastDate, timezone: trip.timezone,
     cities: joined(trip.details?.cities ?? []), stay: trip.details?.stay ?? '', flights: trip.details?.flights ?? '', pace: joined(trip.details?.pace ?? []),
+    startLabel: trip.details?.start?.label ?? '', startTime: trip.details?.start?.time ?? '',
+    endLabel: trip.details?.end?.label ?? '', endTime: trip.details?.end?.time ?? '',
+    nights: Object.fromEntries((trip.details?.nights ?? []).map((night) => [night.date, night.stay])),
     transport: trip.details?.transport ?? 'transit',
   }
 }
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((item, index) => item === b[index])
+const samePoint = (a: TripPoint | null, b: TripPoint | null | undefined) => (a?.label ?? null) === (b?.label ?? null) && (a?.time ?? null) === (b?.time ?? null)
+const nightsText = (nights: readonly NightStay[]) => JSON.stringify([...nights].sort((a, b) => a.date.localeCompare(b.date)).map((night) => [night.date, night.stay]))
 
 export type PatchResult = { ok: true; patch: TripPatch | null } | { ok: false; message: string }
 
@@ -37,6 +42,12 @@ export function buildTripPatch(trip: TripInfo, form: TripForm): PatchResult {
   if ((next.stay || null) !== (trip.details?.stay ?? null)) details.stay = next.stay || null
   if ((next.flights || null) !== (trip.details?.flights ?? null)) details.flights = next.flights || null
   if (next.transport !== (trip.details?.transport ?? 'transit')) details.transport = next.transport
+  if (!samePoint(next.start, trip.details?.start)) details.start = next.start
+  if (!samePoint(next.end, trip.details?.end)) details.end = next.end
+  // When the whole trip moves, its saved nights move with it, so they are compared and sent on the new dates.
+  const shift = dateChange(trip, next.firstDate, next.lastDate)
+  const moved = (trip.details?.nights ?? []).map((night) => shift.kind === 'move' ? { ...night, date: addDays(night.date, shift.days) } : night)
+  if (nightsText(next.nights) !== nightsText(moved.filter((night) => night.date >= next.firstDate && night.date < next.lastDate))) details.nights = next.nights
   if (Object.keys(details).length) patch.details = details
   return { ok: true, patch: Object.keys(patch).length ? patch : null }
 }

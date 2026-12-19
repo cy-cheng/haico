@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native'
 import { Heading, Input, Meta, font, p } from '../../ui/primitives'
 import { formatOffset, utcOffsetMinutes } from '../../ui/timezones'
 import { describeRange, isRealDate } from './dates'
-import { deviceTimezone, transportChoices, type TripForm } from './create-trip'
+import { deviceTimezone, nightDates, transportChoices, type TextField, type TripForm } from './create-trip'
 import { DateRangeSheet, PickerField, TimeZoneSheet } from './pickers'
 import { card, Row } from './rows'
 
@@ -14,15 +14,18 @@ export function zoneText(zone: string, firstDate: string) {
   return offset === null ? zone : `${zone} · ${formatOffset(offset)}`
 }
 
+/** "Fri, 11/20": the night that starts on this date. */
+const nightLabel = (date: string) => new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
+
 /**
  * The pickers behind the date and time-zone fields. `sheets` must be rendered at the screen's root (outside any ScrollView), because
  * a Sheet covers its parent; `openDates` and `openZone` go to <TripFields>.
  */
-export function useTripPickers(form: TripForm, set: (field: keyof TripForm) => (value: string) => void) {
+export function useTripPickers(form: TripForm, set: (field: TextField) => (value: string) => void, setDates: (first: string, last: string) => void) {
   const [open, setOpen] = useState<'dates' | 'zone' | null>(null)
   const sheets: ReactNode = <>
     {open === 'dates' && <DateRangeSheet first={form.firstDate} last={form.lastDate} onClose={() => setOpen(null)}
-      onApply={(first, last) => { set('firstDate')(first); set('lastDate')(last) }} />}
+      onApply={setDates} />}
     {open === 'zone' && <TimeZoneSheet value={form.timezone} device={deviceTimezone()} onClose={() => setOpen(null)} onPick={set('timezone')}
       at={isRealDate(form.firstDate) ? Date.parse(`${form.firstDate}T12:00:00Z`) : Date.now()} />}
   </>
@@ -33,16 +36,26 @@ export function useTripPickers(form: TripForm, set: (field: keyof TripForm) => (
  * The fields shared by Create trip and Edit trip: name, dates (calendar), time zone (search), then the optional details.
  * Plain Manage rows (56px, muted label on the left).
  */
-export function TripFields({ form, set, disabled, openDates, openZone, dateHint }: {
-  form: TripForm; set: (field: keyof TripForm) => (value: string) => void; disabled?: boolean
+export function TripFields({ form, set, setNight, disabled, openDates, openZone, dateHint }: {
+  form: TripForm; set: (field: TextField) => (value: string) => void; disabled?: boolean
+  /** Sets the stay of one night (by the date it starts on). */ setNight(date: string, stay: string): void
   openDates(): void; openZone(): void
   /** What the chosen dates will do (edit only). */ dateHint?: string | null
 }) {
-  const field = (label: string, accessibilityLabel: string, value: keyof TripForm, props: Partial<Parameters<typeof Input>[0]> = {}, last = false) =>
+  const field = (label: string, accessibilityLabel: string, value: TextField, props: Partial<Parameters<typeof Input>[0]> = {}, last = false) =>
     <Row label={label} last={last}>
       <Input accessibilityLabel={accessibilityLabel} value={form[value]} onChangeText={set(value)} editable={!disabled}
         style={{ flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 8 }} {...props} />
     </Row>
+  // A place with an optional clock time beside it: where the trip starts (leave at) or ends (be there by).
+  const point = (label: string, what: string, place: TextField, time: TextField, timeHint: string) =>
+    <Row label={label}>
+      <Input accessibilityLabel={`${what} place`} value={form[place]} onChangeText={set(place)} editable={!disabled} placeholder="e.g. Taipei Main Station"
+        maxLength={120} style={{ flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 8 }} />
+      <Input accessibilityLabel={timeHint} value={form[time]} onChangeText={set(time)} editable={!disabled} placeholder="HH:MM" maxLength={5} keyboardType="numbers-and-punctuation"
+        style={{ width: 76, minHeight: 44, paddingVertical: 8, textAlign: 'center' }} />
+    </Row>
+  const nights = nightDates(form.firstDate, form.lastDate)
   const dates = isRealDate(form.firstDate) && isRealDate(form.lastDate) ? describeRange(form.firstDate, form.lastDate) : ''
   return <>
     <View style={card}>
@@ -61,7 +74,9 @@ export function TripFields({ form, set, disabled, openDates, openZone, dateHint 
     <Heading size={16}>Optional</Heading>
     <View style={card}>
       {field('Cities', 'Cities, separated by commas', 'cities', { placeholder: 'e.g. Lisbon, Porto', maxLength: 400 })}
-      {field('Stay', 'Where you are staying', 'stay', { placeholder: 'e.g. Hotel near the station', maxLength: 200 })}
+      {point('Start from', 'Start', 'startLabel', 'startTime', 'Time the group leaves on the first day')}
+      {point('End at', 'End', 'endLabel', 'endTime', 'Time the group has to be there on the last day')}
+      {field('Stay', 'Where you are staying every night', 'stay', { placeholder: 'e.g. Hotel near the station', maxLength: 200 })}
       {field('Flights', 'Flights', 'flights', { placeholder: 'e.g. Arrive 10:30', maxLength: 200 })}
       {field('Pace', 'Pace, separated by commas', 'pace', { placeholder: 'e.g. Relaxed, Foodie', maxLength: 400 })}
       <Row label="Travel" last top>
@@ -78,6 +93,16 @@ export function TripFields({ form, set, disabled, openDates, openZone, dateHint 
         </View>
       </Row>
     </View>
-    <Meta color={p.soft}>Separate cities and pace words with commas. You can leave these empty. Travel times between stops follow how you get around.</Meta>
+    <Meta color={p.soft}>Separate cities and pace words with commas. You can leave these empty. Travel times between stops follow how you get around. The time beside Start is when the group leaves on the first day; the time beside End is when it has to be there on the last day.</Meta>
+    {nights.length > 0 && <>
+      <Heading size={16}>Where you stay each night</Heading>
+      <View style={card}>
+        {nights.map((date, index) => <Row key={date} label={nightLabel(date)} last={index === nights.length - 1}>
+          <Input accessibilityLabel={`Stay on the night of ${nightLabel(date)}`} value={form.nights[date] ?? form.stay} onChangeText={(value) => setNight(date, value)} editable={!disabled}
+            placeholder="Same as Stay" maxLength={120} style={{ flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 8 }} />
+        </Row>)}
+      </View>
+      <Meta color={p.soft}>Each night starts as the Stay above. Change one and only that night changes.</Meta>
+    </>}
   </>
 }

@@ -35,7 +35,8 @@ export type EditHandlers = {
 }
 
 /** What an opening-hours warning on a stop is called (the server's codes; any other code shows as "Check this"). */
-export const warningLabel = (code: string) => code === 'PLACE_CLOSED' ? 'Closed' : code === 'OUTSIDE_HOURS' ? 'Outside opening hours' : code === 'HOURS_UNKNOWN' ? 'Hours not confirmed' : 'Check this'
+export const warningLabel = (code: string) => code === 'PLACE_CLOSED' ? 'Closed' : code === 'OUTSIDE_HOURS' ? 'Outside opening hours' : code === 'HOURS_UNKNOWN' ? 'Hours not confirmed'
+  : code === 'WISH_UNMET' ? 'Not what was asked' : code === 'TRAVEL_TIGHT' ? 'Tight travel' : code === 'LIST_CHANGED' ? 'Shortlist updated' : 'Check this'
 
 /** The warnings of a proposal that belong to one stop, grouped by stop. */
 export function warningsByStop(warnings: readonly Warning[] | undefined) {
@@ -100,13 +101,13 @@ function Row({ item, view, edit, selectedStopId, byStop, onPlace, onMove, onAskG
     return <Line
       time={editable ? null : <View style={{ paddingTop: 3, alignItems: 'flex-end' }}>
         {changed && <Mono weight={400} color={p.muted} style={{ textDecorationLine: 'line-through' }}>{hhmm(item.oldTime!)}</Mono>}
-        <Mono color={changed ? p.amber : p.ink}>{hhmm(item.time)}</Mono>
+        {!!item.time && <Mono color={changed ? p.amber : p.ink}>{hhmm(item.time)}</Mono>}
       </View>}
       dot={<View style={{ width: 14, height: 14, borderRadius: 7, borderWidth: 3, borderColor: p.ink, backgroundColor: p.bg, marginTop: 3 }} />}>
       <View style={{ paddingBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        {editable && <TimeButton value={item.time} label="Departure time" onPress={() => edit.onTime({ stopId: 'start', which: 'start' })} />}
+        {editable && !!item.time && <TimeButton value={item.time} label="Departure time" onPress={() => edit.onTime({ stopId: 'start', which: 'start' })} />}
         {stop && onPlace && !edit
-          ? <Pressable accessibilityRole="button" accessibilityLabel={`${item.label}, ${hhmm(item.time)}, meet both groups`} onPress={() => onPlace(stop.candidateId)}
+          ? <Pressable accessibilityRole="button" accessibilityLabel={`${item.label}, ${item.time ? hhmm(item.time) : ''}, meet both groups`} onPress={() => onPlace(stop.candidateId)}
             style={({ pressed }) => ({ minHeight: 24, opacity: pressed ? 0.6 : 1 })} hitSlop={10}>{label}</Pressable>
           : label}
         {changed && <Text style={[font('body', 500), { fontSize: 12, color: p.amber }]}>new start time</Text>}

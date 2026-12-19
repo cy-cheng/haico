@@ -41,8 +41,16 @@ export function diffDays(preview: Itinerary, before: Itinerary | null): DayDiff[
 }
 
 /** First day whose preview differs from the accepted itinerary (where Apply should land). */
+/**
+ * The first day whose stops a proposal changes: where the app lands after Apply. Only stops count (place, time, group), so a moved start time or
+ * a re-timed leg on an empty day does not send the member to that empty day. Falls back to any difference.
+ */
 export function firstChangedDate(preview: Itinerary, before: Itinerary | null) {
-  return preview.days.find((day) => JSON.stringify(day) !== JSON.stringify(before?.days.find((old) => old.date === day.date)))?.date
+  const stops = (day: Itinerary['days'][number] | undefined) => JSON.stringify(day ? [day.stops, day.split?.branches.map((branch) => branch.stops) ?? null]
+    .flat(2).filter(Boolean).map((stop) => stop && [stop.candidateId, stop.start, stop.end]) : [])
+  const old = (date: string) => before?.days.find((item) => item.date === date)
+  return preview.days.find((day) => stops(day) !== stops(old(day.date)))?.date
+    ?? preview.days.find((day) => JSON.stringify(day) !== JSON.stringify(old(day.date)))?.date
 }
 
 export type DraftLine = { date: string; city: string | null; names: string[]; stops: number }

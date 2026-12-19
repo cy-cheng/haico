@@ -14,6 +14,7 @@ import { utcOffsetMinutes } from '../../ui/timezones'
 import { applyHint, discardPrompt, keepOriginalPrompt } from './decisions'
 import { SuggestSheet, type SuggestActions } from '../suggest/SuggestUi'
 import { suggestScope } from '../suggest/suggestions'
+import { levelOf } from '../map/levels'
 import { AddStopButton, DraftsTray, ItineraryList, LegChips, segmentOf, warningLabel, type EditHandlers } from './ItineraryList'
 import {
   allStops, applyDraft, branchSlot, buildItems, buildRail, candidateOf, clock, dayCities, dayEnd, dayTitle, defaultSplit, draftChanges, draftOf,
@@ -135,7 +136,8 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
   const selectedCandidate = selectedStop ? candidateOf(view, selectedStop.candidateId) : undefined
   const selectedLeg = segmentId ? legs.find(({ leg }) => `${leg.fromStopId}>${leg.toStopId}` === segmentId)?.leg : undefined
   const scheduled = new Set(accepted?.itinerary.days.flatMap((entry) => allStops(entry).map((stop) => stop.candidateId)) ?? [])
-  const drafts = view.memory.candidates.filter((entry) => entry.state !== 'excluded' && !scheduled.has(entry.id))
+  // A city is where the trip goes, not something to schedule, so it is not a draft.
+  const drafts = view.memory.candidates.filter((entry) => entry.state !== 'excluded' && !scheduled.has(entry.id) && levelOf(entry) !== 'city')
   const legend = day?.split?.branches.map((branch, lane) => ({
     who: personLabels(view, branch.memberIds), color: groupColors[lane % groupColors.length],
   })) ?? []
@@ -390,7 +392,7 @@ export function TripScreen({ view, date, onDate, mode, onMode, actor, busy, read
 
   let body: ReactNode
   if (!accepted) {
-    const saved = view.memory.candidates.filter((entry) => entry.state !== 'excluded').length
+    const saved = view.memory.candidates.filter((entry) => entry.state !== 'excluded' && levelOf(entry) !== 'city').length
     body = <ScrollView refreshControl={refresh.control} keyboardShouldPersistTaps="handled"
       contentContainerStyle={[{ padding: 16, paddingBottom: 90, gap: 10 }, isWide ? { width: '100%', maxWidth: 560, alignSelf: 'center' } as const : null]}>
       {!!refresh.error && <ErrorText message={refresh.error} />}
@@ -586,8 +588,9 @@ function TransitCard({ view, day, leg, floating = false, onOpen, onClose }: { vi
 const statusText = { pending: 'Pending review', accepted: 'Applied', stale: 'Out of date', rejected: 'Kept original' } as const
 
 /** Full proposal (#6, still reachable from the Trip bar and the chat): status, Apply / Keep original, changes, days with the inline diff, sources. */
-export function ProposalScreen({ proposal, view, busy, decideNote, onApply, onReject, onEdit, onPlace }: {
-  proposal: Proposal; view: TripView; busy: boolean; /** The apply policy keeps Apply and Keep original from this person. */ decideNote?: string; onApply(): void; onReject(): void; onEdit?(): void; onPlace(id: string): void;
+export function ProposalScreen({ proposal, view, busy, decideNote, onApply, onReject, onEdit, onAlternative, onPlace }: {
+  proposal: Proposal; view: TripView; busy: boolean; /** The apply policy keeps Apply and Keep original from this person. */ decideNote?: string; onApply(): void; onReject(): void; onEdit?(): void
+  /** Plan B: asks Waymark for the other plan this proposal offers. */ onAlternative?(): void; onPlace(id: string): void;
 }) {
   const dates = dateRange(view.trip.firstDate, view.trip.lastDate)
   const inOriginal = (day: Day) => view.accepted?.itinerary.days.find((entry) => entry.date === day.date)
@@ -622,6 +625,7 @@ export function ProposalScreen({ proposal, view, busy, decideNote, onApply, onRe
       {waiting && empty && notes.map((note, index) => <Copy key={index}>{note}</Copy>)}
       {waiting && empty && <Button kind="quiet" label="Close" disabled={busy} onPress={onReject} style={{ alignSelf: 'flex-start' }} />}
       {waiting && !empty && <ButtonPair disabled={busy} primary={{ label: 'Apply', onPress: () => void apply() }} secondary={{ label: 'Keep original', onPress: () => void keep() }} />}
+      {waiting && !empty && proposal.alternative && onAlternative && <Button kind="quiet" icon="spark" label={`Plan B: ${proposal.alternative.label}`} disabled={busy} onPress={onAlternative} style={{ alignSelf: 'flex-start' }} />}
       {waiting && !empty && onEdit && <Button kind="quiet" icon="spark" label="Change it with AI" disabled={busy} onPress={onEdit} style={{ alignSelf: 'flex-start' }} />}
     </Panel>
     <Panel style={panelWide}>

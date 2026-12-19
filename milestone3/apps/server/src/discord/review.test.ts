@@ -25,8 +25,7 @@ const orange = 0xefa12a
 const green = 0x248046
 const grey = 0x4e5058
 const blurple = 0x5865f2
-const source = { fields: [{ name: 'Source', value: 'Mia · Start Day 3 at 11:00 and skip Chiang Kai-shek Memorial Hall.' }],
-  footer: { text: 'Based on v1 · memory revision 4' } }
+const source = { footer: { text: 'Based on v1 · memory revision 4' } }
 
 function setup(t: TestContext, options: { registerProposal?: boolean; adapter?: ReviewAdapterOptions } = {}) {
   const db = testDatabase()
@@ -189,10 +188,14 @@ test('the Day 3 proposal card compares v1 with the preview in trip time and link
   assert.deepEqual(card.allowed_mentions, { parse: [] })
   assert.deepEqual(card.embeds, [{
     title: 'Change proposal · Day 3', color: orange, ...source,
-    description: '`~` Start ~~08:30~~ → **11:00**\n`−` ~~Chiang Kai-shek Memorial Hall~~ · Back to shortlist\n\nDay 1 and Day 2 unchanged',
+    // What the card says first is the sentence: what changes and where. The place that leaves the plan comes before the shifted start.
+    description: '**Removes 1 stop, shifts the start on Day 3**\n\n`−` ~~Chiang Kai-shek Memorial Hall~~ · Back to shortlist\n`~` Start ~~08:30~~ → **11:00**',
   }])
   assert.doesNotMatch(JSON.stringify(card), /\d{4}-\d{2}-\d{2}T\d{2}/)
-  assert.deepEqual(labels(card), [['Apply', 3], ['Keep original', 2], ['Open in app', 5]])
+  // One "Open in app" link, and the buttons of the decision: Apply, Change it (the edit dialog), Keep original.
+  assert.deepEqual(labels(card), [['Apply', 3], ['Change it', 2], ['Keep original', 2], ['Open in app', 5]])
+  assert.equal(buttons(card).filter(item => 'url' in item).length, 1)
+  assert.equal(clickId(card, 'Change it'), `wm:generate:edit:${tripId}:${proposalId}`)
   assert.deepEqual(buttons(card).at(-1), {
     type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/taipei/proposals/p7`,
   })
@@ -203,7 +206,7 @@ test('the Day 3 proposal card compares v1 with the preview in trip time and link
   const fallback = buildChangeProposalCard(initial, initial.pending[0], appOrigin, null)
   assert.equal(fallback.embeds[0].title, 'Change proposal')
   assert.equal(description(fallback),
-    '• Day 3 departure 08:30 → 11:00\n• Day 3 · Remove Chiang Kai-shek Memorial Hall')
+    '**2 changes proposed**\n\n• Day 3 departure 08:30 → 11:00\n• Day 3 · Remove Chiang Kai-shek Memorial Hall')
 })
 
 test('cards stay within Discord embed limits, escape member text and keep quoted links from previewing', async t => {
@@ -220,17 +223,17 @@ test('cards stay within Discord embed limits, escape member text and keep quoted
   const long = buildChangeProposalCard(view, { ...view.pending[0], preview, sourceIds: ['m3', 'missing', 'm3'],
     warnings: [{ code: 'test', message: '<'.repeat(1000) }] }, appOrigin)
   const embed = long.embeds[0]
-  const fields = embed.fields ?? []
+  // The card has no source field any more: the quoted chat is in the app.
+  assert.equal(embed.fields, undefined)
   assert.ok(embed.title.length <= 256 && (embed.description ?? '').length <= 4096)
-  for (const field of fields) assert.ok(field.name.length <= 256 && field.value.length <= 1024)
   const total = embed.title.length + (embed.description ?? '').length + (embed.footer?.text.length ?? 0)
-    + fields.reduce((sum, field) => sum + field.name.length + field.value.length, 0)
   assert.ok(total <= 6000, String(total))
   assert.equal(embed.title, 'Change proposal · Day 1, Day 2 and Day 3')
-  assert.match(description(long), /^`~` Day 1 · Start ~~10:00~~ → \*\*07:00\*\*\n`−` Day 1 · ~~(\\\*)+…~~ · Back to shortlist\n/)
-  assert.match(description(long), /\+\d+ more changes in the app(, incl\. \d+ removals?)?\.\n\n\*\*Note\*\* (\\<)+…$/)
-  assert.match(fields[0].value, /^(\\_)+… · See <https:\/\/example\.com\/a_b\?x=1> \\\*\\\*now\\\*\\\* (\\<)+…\n/)
-  assert.match(fields[0].value, /\nmissing · not in this snapshot\nMore sources in the app\.$/)
+  // Seven places leave the plan and three starts shift: the sentence counts them all, and only four lines are shown, the removals first.
+  assert.match(description(long), /^\*\*Removes 7 stops, shifts 3 starts on Day 1, Day 2 and Day 3\*\*\n\n`−` Day 1 · ~~(\\\*)+…~~ · Back to shortlist\n/)
+  assert.equal(description(long).split('\n').filter(line => /^`[−~+]`/.test(line)).length, 4)
+  // A warning is always shown, with the planner's words cut short; it is no longer a "note".
+  assert.match(description(long), /\n\n• (\\<)+…$/)
 })
 
 test('a proposal over two days names both and goes out of date when another version is applied', async t => {
@@ -241,10 +244,11 @@ test('a proposal over two days names both and goes out of date when another vers
   ])
   const second = { channelId: address.channelId, messageId: snowflake() }
   adapter.register({ ...second, tripId, proposalId: proposal.id })
-  const rows = '`~` Day 1 · Taipei Main Station ~~10:00–10:15~~ → **10:30–10:45**\n`+` Day 2 · Bopiliao Historic Block **14:00–15:00**'
+  // The place that comes in is listed before the one that only changes time.
+  const rows = '`+` Day 2 · Bopiliao Historic Block **14:00–15:00**\n`~` Day 1 · Taipei Main Station ~~10:00–10:15~~ → **10:30–10:45**'
   const pending = await adapter.refresh(alex, second)
   assert.equal(pending.embeds[0].title, 'Change proposal · Day 1 and Day 2')
-  assert.equal(description(pending), `${rows}\n\nDay 3 unchanged`)
+  assert.equal(description(pending), `**Adds 1 stop, re-times 1 on Day 1 and Day 2**\n\n${rows}`)
 
   await postHttp({ kind: 'decide', proposalId, action: 'apply' })
   // A closed card shrinks to one line: no embed, no buttons.
@@ -263,7 +267,8 @@ test('Apply turns #20 into the applied card with Save & finish, and posts nothin
   assert.deepEqual(applied.address, address)
   assert.deepEqual(applied.message.embeds, [{
     title: '✓ Applied · Itinerary v2', color: green, ...source,
-    description: '**Applied by Alex**\n`~` Day 3 **11:00**\n`−` Chiang Kai-shek Memorial Hall · On shortlist',
+    // Short: who applied which version, and the one sentence. The change list is in the app.
+    description: '**Applied as version 2 by Alex**\nRemoves 1 stop, shifts the start on Day 3',
   }])
   assert.deepEqual(labels(applied.message), [['Save & finish', 2], ['Open in app', 5]])
   assert.deepEqual(buttons(applied.message).at(-1), { type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/taipei` })
@@ -745,17 +750,18 @@ test('a proposal replaced by a newer one says so and links to the newer card whe
   const newerProposal = pendingProposal(db, [{ kind: 'retime_day', date: '2026-11-22', departAt: '2026-11-22T08:45:00+08:00' }], proposalId)
   await adapter.settle(alex, tripId)
   const withoutCard = edits.at(-1)!.message
-  assert.equal(withoutCard.content, '**Replaced by a newer proposal.** Apply or keep the newer one instead.')
+  // Without a Discord card to jump to, the old card sends people to the newer proposal in the app.
+  assert.equal(withoutCard.content, `**Replaced by a newer proposal.** Newest, in the app: <${appOrigin}/trips/taipei/proposals/${newerProposal.id}>`)
   assert.deepEqual(withoutCard.components, [])
   // Once the newer proposal has its own card, a redraw links to it.
   const newer = { channelId: address.channelId, messageId: snowflake() }
   adapter.register({ ...newer, tripId, proposalId: newerProposal.id })
   await adapter.refresh(alex, address)
   assert.equal(edits.at(-1)!.message.content,
-    `**Replaced by a newer proposal.** <https://discord.com/channels/800000000000000001/${newer.channelId}/${newer.messageId}>`)
+    `**Replaced by a newer proposal.** Newest: <https://discord.com/channels/800000000000000001/${newer.channelId}/${newer.messageId}>`)
 })
 
-test('#20 shows the first three planner warnings, the ones about votes and left-out places before the routine ones, and says how many more are in the app', async t => {
+test('#20 always shows warnings (a broken wish first, then travel and left-out places), at most three, and at most two short notes', async t => {
   const { initial } = setup(t)
   const view = structuredClone(initial)
   const warnings = [
@@ -763,35 +769,41 @@ test('#20 shows the first three planner warnings, the ones about votes and left-
     { code: 'TRAVEL_TIGHT', message: 'Only 5 minutes between Day 1 stops.' },
     { code: 'NOTE', message: 'Lunch is a little late on Day 2.' },
     { code: 'VOTE_TIE', message: "Alex's must-go Taipei 101 was left out: it tied with Ben's pick and the day had room for one." },
-    { code: 'CONSTRAINT', message: 'Yuki cannot walk far, so Day 3 stays short.' },
+    { code: 'WISH_UNMET', message: 'Yuki asked for a slow Day 3, but it has four stops.' },
     { code: 'OTHER', message: 'Check the ferry timetable.' },
+    { code: 'TRAVEL_TIGHT', message: 'Only 3 minutes between Day 2 stops.' },
   ]
   const card = buildChangeProposalCard(view, { ...view.pending[0], warnings }, appOrigin)
   const text = description(card)
-  assert.match(text, /\*\*Notes\*\*\n• Alex's must-go Taipei 101 was left out: it tied with Ben's pick and the day had room for one\.\n• Yuki cannot walk far, so Day 3 stays short\.\n• Lunch is a little late on Day 2\.\n\+3 more notes in the app$/)
-  assert.doesNotMatch(text, /Opening hours|Only 5 minutes/)
-  // One note is shown as a single line; none shows nothing.
-  assert.match(description(buildChangeProposalCard(view, { ...view.pending[0], warnings: warnings.slice(3, 4) }, appOrigin)), /\n\*\*Note\*\* Alex's must-go/)
-  assert.doesNotMatch(description(buildChangeProposalCard(view, { ...view.pending[0], warnings: [] }, appOrigin)), /Note/)
-  // Only routine warnings still show, in the planner's order.
-  assert.match(description(buildChangeProposalCard(view, { ...view.pending[0], warnings: warnings.slice(0, 2) }, appOrigin)), /• Opening hours are not known for Bopiliao\.\n• Only 5 minutes/)
-  // The applied state keeps them.
+  // Warnings: the wish first, then the others in the planner's order, three of four, and one line that says what is left.
+  assert.match(text, /\n\n⚠ Yuki asked for a slow Day 3, but it has four stops\.\n⚠ Alex's must-go Taipei 101 was left out[^\n]*\n⚠ Only 5 minutes between Day 1 stops\.\n\+1 more in the app\n/)
+  // Notes: two at most, plain lines, and no count of the ones left out.
+  assert.match(text, /\n\n• Lunch is a little late on Day 2\.\n• Check the ferry timetable\.$/)
+  assert.doesNotMatch(text, /Opening hours|more notes|\*\*Note/)
+  // Nothing to warn about shows nothing; a single warning is one line.
+  assert.doesNotMatch(description(buildChangeProposalCard(view, { ...view.pending[0], warnings: [] }, appOrigin)), /⚠|•/)
+  assert.match(description(buildChangeProposalCard(view, { ...view.pending[0], warnings: warnings.slice(4, 5) }, appOrigin)), /\n\n⚠ Yuki asked for a slow Day 3[^\n]*$/)
+  // Only routine warnings are notes, with no warning sign and no "+N more".
+  const routine = description(buildChangeProposalCard(view, { ...view.pending[0], warnings: warnings.slice(0, 1) }, appOrigin))
+  assert.match(routine, /\n\n• Opening hours are not known for Bopiliao\.$/)
+  assert.doesNotMatch(routine, /⚠/)
+  // The applied card does not carry them: the change and its warnings are in the app.
   const applied = buildChangeProposalCard({ ...view, accepted: { ...view.accepted!, version: 2 } }, { ...view.pending[0], status: 'accepted', warnings }, appOrigin)
-  assert.match(description(applied), /\*\*Notes\*\*\n• Alex's must-go Taipei 101 was left out/)
-  // Long notes stay inside Discord's limits however many and however long.
-  const huge = Array.from({ length: 8 }, (_, index) => ({ code: 'VOTE_TIE', message: `${index}` + '<'.repeat(1000) }))
+  assert.doesNotMatch(description(applied), /⚠|•|Yuki/)
+  // Long warnings stay inside Discord's limits however many and however long.
+  const huge = Array.from({ length: 8 }, (_, index) => ({ code: 'WISH_UNMET', message: `${index}` + '<'.repeat(1000) }))
   const long = buildChangeProposalCard(view, { ...view.pending[0], warnings: huge }, appOrigin)
   assert.ok((long.embeds[0].description ?? '').length <= 4096)
-  assert.match(description(long), /\+5 more notes in the app$/)
+  assert.match(description(long), /\+5 more in the app$/)
 })
 
-test('a card that hides change lines says how many of the hidden ones are removals', () => {
+test('#20 has at most four change lines, the most important first, and a sentence that counts every change', () => {
   const stop = (n: number, start: string) => ({ id: `s${n}`, candidateId: `c${n}`, start: `2026-11-20T${start}:00+08:00`, end: `2026-11-20T${start.replace(/^\d\d/, h => String(Number(h) + 1).padStart(2, '0'))}:00+08:00`, sourceIds: [] })
   const hours = ['08', '09', '10', '11', '12', '13', '14', '15', '16', '17']
-  const day = (stops: ReturnType<typeof stop>[]) => ({ date: '2026-11-20', departAt: '2026-11-20T07:00:00+08:00', stops, legs: [], split: null })
+  const day = (stops: ReturnType<typeof stop>[], departAt = '2026-11-20T07:00:00+08:00') => ({ date: '2026-11-20', departAt, stops, legs: [], split: null })
   const base = { days: [day(hours.map((hour, index) => stop(index, `${hour}:00`)))] }
-  // Eight stops move half an hour later and two are dropped: the 8 shown lines are the moves, the 2 hidden are removals.
-  const preview = { days: [day(hours.slice(0, 8).map((hour, index) => stop(index, `${hour}:30`)))] }
+  // Eight stops move half an hour later, two are dropped, and the day starts earlier: eleven changes.
+  const preview = { days: [day(hours.slice(0, 8).map((hour, index) => stop(index, `${hour}:30`)), '2026-11-20T06:30:00+08:00')] }
   const view = {
     trip: { id: tripId, name: 'T', channelId: 'c', timezone: 'Asia/Taipei', firstDate: '2026-11-20', lastDate: '2026-11-20' },
     members: [{ id: 'mia', name: 'Mia' }], collection: 'active', epoch: 1, scope: null,
@@ -799,16 +811,23 @@ test('a card that hides change lines says how many of the hidden ones are remova
     accepted: { version: 1, itinerary: base, confirmedBy: [] }, pending: [],
   } as unknown as TripView
   const proposal = { id: 'p', base: { planVersion: 1, memoryRevision: 4 }, status: 'pending' as const, preview, differences: [], warnings: [], sourceIds: [] }
-  assert.match(description(buildChangeProposalCard(view, proposal, appOrigin, base)), /\n\+2 more changes in the app, incl\. 2 removals\./)
-  const one = { days: [day(hours.slice(0, 9).map((hour, index) => stop(index, `${hour}:30`)))] }
-  assert.match(description(buildChangeProposalCard(view, { ...proposal, preview: one }, appOrigin, base)), /\n\+2 more changes in the app, incl\. 1 removal\./)
-  // Nothing hidden that takes a place out: no removal count.
-  const moves = { days: [day(hours.map((hour, index) => stop(index, `${hour}:30`)))] }
-  assert.match(description(buildChangeProposalCard(view, { ...proposal, preview: moves }, appOrigin, base)), /\n\+2 more changes in the app\./)
-  // The version card's one-line summary counts them too: three lines shown, seven hidden, two of them removals.
+  const text = description(buildChangeProposalCard(view, proposal, appOrigin, base))
+  assert.equal(text.split('\n')[0], '**Removes 2 stops, re-times 8, shifts the start on Day 1**')
+  const shown = text.split('\n').filter(line => /^`[−~+]`/.test(line))
+  // Places leaving the plan first, then changed times; the whole-day start shift is the last thing and does not fit.
+  assert.deepEqual(shown.map(line => line[1]), ['−', '−', '~', '~'])
+  assert.doesNotMatch(text, /Start ~~|more changes|\+\d+ more/)
+  // A place that moves to another day is told once, as a move, ahead of changed times and after additions and removals.
+  const moveBase = { days: [day([stop(1, '10:00'), stop(2, '12:00')]), { ...day([stop(3, '10:00')]), date: '2026-11-21' }] }
+  const moved = { days: [day([stop(2, '12:30')]), { ...day([stop(1, '14:00'), stop(3, '10:00')]), date: '2026-11-21' }] }
+  const moveView = { ...view, trip: { ...view.trip, lastDate: '2026-11-21' }, accepted: { version: 1, itinerary: moveBase, confirmedBy: [] } } as unknown as TripView
+  const move = description(buildChangeProposalCard(moveView, { ...proposal, preview: moved }, appOrigin, moveBase))
+  assert.equal(move.split('\n')[0], '**Moves 1 stop, re-times 1 on Day 1 and Day 2**')
+  assert.match(move, /\n\n`~` c1 · Day 1 → Day 2 \*\*14:00–15:00\*\*\n`~` Day 1 · c2 ~~12:00–13:00~~ → \*\*12:30–13:30\*\*$/)
+  // The version card's one-line summary counts them too: three lines shown, the rest counted, two of them removals.
   const applied = { ...proposal, status: 'accepted' as const }
   const card = buildVersionCard({ ...view, accepted: { version: 2, itinerary: preview, confirmedBy: [] } }, applied, appOrigin, base)
-  assert.match(card.embeds[0].description!.split('\n')[1], /\+7 more, incl\. 2 removals$/)
+  assert.match(card.embeds[0].description!.split('\n')[1], /\+8 more, incl\. 2 removals$/)
 })
 
 test('#21 shows the planner notes of the version, up to two, with the left-out places first', () => {
@@ -845,7 +864,7 @@ test('the applied #20 and the version card say who made the version and ask for 
   assert.match(description(version), /^\*\*Mia applied version 3\*\*\n/)
   assert.doesNotMatch(description(version), /onfirm|waiting for|no longer count/)
   const applied = buildChangeProposalCard(view(3), proposal(3), appOrigin, { days: [] }, { appliedBy: 'Mia' })
-  assert.match(description(applied), /^\*\*Applied by Mia\*\*\n/)
+  assert.match(description(applied), /^\*\*Applied as version 3 by Mia\*\*\n/)
   assert.doesNotMatch(description(applied), /onfirm|no longer count/)
   assert.deepEqual(buttons(applied).map(button => button.label), ['Save & finish', 'Open in app'])
   // The first version has nobody to name.
@@ -853,4 +872,28 @@ test('the applied #20 and the version card say who made the version and ask for 
   // A replaced version is one line of text, with nothing to press.
   const old = buildVersionCard(view(4), proposal(3), appOrigin, { days: [] })
   assert.deepEqual([old.content, old.embeds, old.components], ['Itinerary v3 was replaced by version 4.', [], []])
+})
+
+test('#20 offers the planner’s Plan B as its own button, cut to Discord’s label limit, and links to the app only once', async t => {
+  const { initial } = setup(t)
+  const proposal = initial.pending[0]
+  const label = 'Keep Day 2 slow and move the night market to Day 3 so nobody has to rush after dinner at all'
+  const withPlanB = buildChangeProposalCard(initial, { ...proposal, alternative: { label, instruction: 'Move the night market to Day 3' } } as typeof proposal, appOrigin)
+  assert.deepEqual(withPlanB.components.map(row => row.components.length), [4, 1])
+  const planB = withPlanB.components[1].components[0]
+  assert.ok('custom_id' in planB)
+  assert.equal(planB.custom_id, `wm:generate:planb:${tripId}:${proposalId}`)
+  assert.equal(planB.label.length, 80)
+  assert.match(planB.label, /^Plan B: Keep Day 2 slow/)
+  assert.ok(planB.label.endsWith('…'))
+  assert.equal(buttons(withPlanB).filter(item => 'url' in item).length, 1)
+  // No alternative, an empty one, or one of the wrong shape: no Plan B.
+  for (const alternative of [undefined, { label: ' ', instruction: 'x' }, { label: 'x', instruction: '' }, { label: 1, instruction: 'x' }, 'text']) {
+    const card = buildChangeProposalCard(initial, { ...proposal, alternative } as unknown as typeof proposal, appOrigin)
+    assert.equal(card.components.length, 1, JSON.stringify(alternative))
+  }
+  // Once the proposal is decided there is no Plan B either.
+  const applied = buildChangeProposalCard({ ...initial, accepted: { ...initial.accepted!, version: 2 } },
+    { ...proposal, status: 'accepted', alternative: { label, instruction: 'x' } } as unknown as typeof proposal, appOrigin)
+  assert.ok(!buttons(applied).some(item => /Plan B/.test(item.label)))
 })

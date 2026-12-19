@@ -33,6 +33,9 @@ export interface ReviewCards {
   refreshProposal?(actor: Actor, tripId: Id, proposalId: Id): Promise<void>
   // Whether the proposal already has a #20 card. A press that arrives twice must not post a second one. Optional.
   hasProposalCard?(tripId: Id, proposalId: Id): boolean
+  // The #20 message of a proposal, and the proposal a #20 message shows (for the Change it and Plan B buttons pressed on it). Optional.
+  proposalCard?(tripId: Id, proposalId: Id): ReviewMessageAddress | null
+  proposalAt?(address: ReviewMessageAddress): { tripId: Id; proposalId: Id } | null
 }
 
 // A click, or a dialog submit, that the transport has already authenticated.

@@ -22,7 +22,8 @@ export function manualDifferences(view: TripView, accepted: Itinerary, preview: 
   const members = new Map(view.members.map(member => [member.id, member.name]))
   for (const day of preview.days) {
     const original = accepted.days.find(item => item.date === day.date) ?? { date: day.date, departAt: day.departAt, stops: [], legs: [], split: null }
-    if (Date.parse(original.departAt) !== Date.parse(day.departAt)) {
+    // The start of a day with no stops is not a change anyone would look for.
+    if (Date.parse(original.departAt) !== Date.parse(day.departAt) && (stopsOf(day).length > 0 || stopsOf(original).length > 0)) {
       differences.push(describe.departure(trip, day.date, original.departAt, day.departAt))
     }
     const before = new Map(stopsOf(original).map(stop => [stop.id, stop]))

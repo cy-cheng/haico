@@ -237,8 +237,19 @@ export function fakeTransport() {
 export function fakeReview() {
   const registered: unknown[] = []
   const refreshed: ReviewMessageAddress[] = []
+  type Bound = { channelId: string; messageId: string; tripId: string; proposalId: string }
+  const bound = () => registered as Bound[]
   const review: ReviewCards = {
     register(binding) { registered.push(binding) },
+    hasProposalCard: (tripId, proposalId) => bound().some(item => item.tripId === tripId && item.proposalId === proposalId),
+    proposalCard(tripId, proposalId) {
+      const found = bound().find(item => item.tripId === tripId && item.proposalId === proposalId)
+      return found ? { channelId: found.channelId, messageId: found.messageId } : null
+    },
+    proposalAt(address) {
+      const found = bound().find(item => item.messageId === address.messageId && item.channelId === address.channelId)
+      return found ? { tripId: found.tripId, proposalId: found.proposalId } : null
+    },
     async refresh(_actor, address) {
       refreshed.push(address)
       return { content: '', embeds: [{ title: 'refreshed' }], components: [], allowed_mentions: { parse: [] } }

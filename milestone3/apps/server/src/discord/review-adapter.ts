@@ -312,6 +312,18 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     return cardsOf(tripId, proposalId).some(card => card.card === 'proposal')
   }
 
+  // The #20 message of a proposal, so a newer card can link to it and a second one is never posted for the same proposal.
+  function proposalCard(tripId: Id, proposalId: Id): ReviewMessageAddress | null {
+    const found = cardsOf(tripId, proposalId).find(card => card.card === 'proposal')
+    return found ? { channelId: found.channelId, messageId: found.messageId } : null
+  }
+
+  // Which proposal a #20 message shows. Its Change it and Plan B buttons are the card adapter's, which asks here what they were pressed on.
+  function proposalAt(address: ReviewMessageAddress): { tripId: Id; proposalId: Id } | null {
+    const found = bindings.get(address.messageId)
+    return found && found.card === 'proposal' && found.channelId === address.channelId ? { tripId: found.tripId, proposalId: found.proposalId } : null
+  }
+
   function cardsOf(tripId: Id, proposalId: Id): Card[] {
     return [...bindings.values()].filter(card => card.tripId === tripId && card.proposalId === proposalId)
   }
@@ -439,5 +451,5 @@ export function createReviewAdapter(trips: ReviewTrips, transport: ReviewMessage
     return handled
   }
 
-  return { register, restore, refresh, refreshProposal, versionApplied, settle, openTrips, hasProposalCard, handle }
+  return { register, restore, refresh, refreshProposal, versionApplied, settle, openTrips, hasProposalCard, proposalCard, proposalAt, handle }
 }

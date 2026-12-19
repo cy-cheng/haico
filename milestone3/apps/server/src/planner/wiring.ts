@@ -50,6 +50,8 @@ export function plannerFromEnv({ db, env, places, routes, fetcher = fetch }: {
         model: createOpenRouterModel({ fetch: chatFetch, models: { extraction, planning }, maxTokens: 6000, observe, retry: transientRetry }),
         facts: hours ? (placeId, date, zone) => hours.facts(placeId, date, zone) : undefined,
         routes: routes?.(observe),
+        // Places a member asks the planner to put on the shortlist are looked up on Google Maps.
+        search: hours ? query => hours.searchPlaces(job.tripId, query) : undefined,
       }
     },
   }

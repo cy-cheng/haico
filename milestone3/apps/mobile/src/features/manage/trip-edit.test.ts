@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TripInfo, TripView } from '@waymark/contracts'
 import { RequestError } from '../../platform/api'
-import { channelStatus } from './create-trip'
+import { channelStatus, withDates } from './create-trip'
 import { buildTripPatch, dateChange, dateChangeHint, formFromTrip, impactMessage, planImpact, updateErrorMessage } from './trip-edit'
 
 const trip: TripInfo = {
@@ -14,7 +14,7 @@ const viewOf = (extra: Partial<TripView> = {}) => ({ trip, accepted: null, pendi
 
 test('the edit form starts from the trip and an untouched form changes nothing', () => {
   const form = formFromTrip(trip)
-  assert.deepEqual(form, { name: 'Lisbon', firstDate: '2026-12-05', lastDate: '2026-12-07', timezone: 'Europe/Lisbon', cities: 'Lisbon, Sintra', stay: 'Hotel A', flights: '', pace: 'Relaxed', transport: 'transit' })
+  assert.deepEqual(form, { name: 'Lisbon', firstDate: '2026-12-05', lastDate: '2026-12-07', timezone: 'Europe/Lisbon', cities: 'Lisbon, Sintra', stay: 'Hotel A', flights: '', pace: 'Relaxed', startLabel: '', startTime: '', endLabel: '', endTime: '', nights: {}, transport: 'transit' })
   assert.deepEqual(buildTripPatch(trip, form), { ok: true, patch: null })
   assert.deepEqual(buildTripPatch({ ...trip, details: undefined }, formFromTrip({ ...trip, details: undefined })), { ok: true, patch: null })
 })
@@ -115,4 +115,32 @@ test('choosing how the group gets around sends only the transport detail', () =>
   const form = { ...formFromTrip(trip), transport: 'drive' as const }
   assert.deepEqual(buildTripPatch(trip, form), { ok: true, patch: { details: { transport: 'drive' } } })
   assert.deepEqual(buildTripPatch({ ...trip, details: { ...trip.details, transport: 'drive' } }, form), { ok: true, patch: null })
+})
+
+test('start, end and a single night are sent as their own details, and clearing them sends null or an empty list', () => {
+  const base = formFromTrip(trip)
+  assert.deepEqual(buildTripPatch(trip, { ...base, startLabel: ' Taipei Main Station ', startTime: '8:00', endLabel: 'Taipei Main Station', endTime: '' }), { ok: true, patch: {
+    details: { start: { label: 'Taipei Main Station', time: '08:00' }, end: { label: 'Taipei Main Station', time: null } },
+  } })
+  // Only the night that was changed is saved; the others follow the default stay.
+  assert.deepEqual(buildTripPatch(trip, { ...base, nights: { '2026-12-06': 'Hotel B' } }), { ok: true, patch: { details: { nights: [{ date: '2026-12-06', stay: 'Hotel B' }] } } })
+  assert.deepEqual(buildTripPatch(trip, { ...base, nights: { '2026-12-06': 'Hotel A' } }), { ok: true, patch: null })
+  const saved: TripInfo = { ...trip, details: { ...trip.details!, start: { label: 'Home', time: '07:00' }, nights: [{ date: '2026-12-06', stay: 'Hotel B' }] } }
+  assert.deepEqual(formFromTrip(saved).nights, { '2026-12-06': 'Hotel B' })
+  assert.deepEqual(buildTripPatch(saved, formFromTrip(saved)), { ok: true, patch: null })
+  assert.deepEqual(buildTripPatch(saved, { ...formFromTrip(saved), startLabel: '', startTime: '', nights: {} }), { ok: true, patch: { details: { start: null, nights: [] } } })
+  // A time needs a place, and a time has to be a clock time.
+  assert.equal(buildTripPatch(trip, { ...base, endTime: '17:00' }).ok, false)
+  assert.equal(buildTripPatch(trip, { ...base, endLabel: 'Home', endTime: '25:00' }).ok, false)
+  // The last day is not a night, so a stay typed for it is ignored.
+  assert.deepEqual(buildTripPatch(trip, { ...base, nights: { '2026-12-07': 'Hotel Z' } }), { ok: true, patch: null })
+})
+
+test('moving the trip takes its nights along, and the patch is not about nights unless they changed', () => {
+  const saved: TripInfo = { ...trip, details: { ...trip.details!, nights: [{ date: '2026-12-06', stay: 'Hotel B' }] } }
+  const moved = withDates(formFromTrip(saved), '2026-12-10', '2026-12-12')
+  assert.deepEqual(moved.nights, { '2026-12-11': 'Hotel B' })
+  assert.deepEqual(buildTripPatch(saved, moved), { ok: true, patch: { firstDate: '2026-12-10', lastDate: '2026-12-12' } })
+  // A longer trip keeps the nights on their dates.
+  assert.deepEqual(withDates(formFromTrip(saved), '2026-12-05', '2026-12-09').nights, { '2026-12-06': 'Hotel B' })
 })

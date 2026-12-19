@@ -10,7 +10,7 @@ import {
   memoryCardStore, type CardBinding, type NewCardBinding, type CardInteraction, type CardStore, type CardTransport, type CardTrips, type ReviewCards, type ScopeStart,
 } from './ports.js'
 import type { ReviewMessageAddress } from './review-adapter.js'
-import { appHttpsOrigin, buildChangeProposalCard, type ReviewMessage } from './review-cards.js'
+import { alternativeOf, appHttpsOrigin, buildChangeProposalCard, type ReviewMessage } from './review-cards.js'
 import { resemblesQuery, similarNames } from '../links/maps.js'
 import { dayFromText } from '../planner/day-scope.js'
 import { tripDates } from '../planner/time.js'
@@ -223,10 +223,34 @@ export function createCardAdapter(options: CardAdapterOptions) {
     return posted
   }
 
+  // The #20 of a proposal: the card that exists, or one posted now. Two callers can ask at once (the #19 that waits on the job and the job
+  // announcer, which covers proposals made in the app), so they share one post and the second finds the card the first made.
+  const proposalPosts = new Map<string, Promise<ReviewMessageAddress>>()
+  function cardForProposal(actor: Actor, tripId: Id, channelId: Id, proposalId: Id, appliedBy?: Id): Promise<ReviewMessageAddress> {
+    const key = `${tripId}:${proposalId}`
+    const running = proposalPosts.get(key)
+    if (running) return running
+    const work = (async () => {
+      const there = options.review?.proposalCard?.(tripId, proposalId)
+      return there ?? postProposalCard(actor, tripId, channelId, proposalId, appliedBy)
+    })().finally(() => proposalPosts.delete(key))
+    proposalPosts.set(key, work)
+    return work
+  }
+
+  // A proposal that is waiting for a decision always has its own card in the channel, whoever asked for it: made by a mention (the #19
+  // posts it), or by a member in the app (the announcer posts it when the job ends). Returns null for a proposal that is no longer waiting.
+  async function postProposal(actor: Actor, tripId: Id, proposalId: Id): Promise<ReviewMessageAddress | null> {
+    if (!options.review) return null
+    const view = await trips.view(actor, tripId)
+    if (view.trip.archived || !view.pending.some(item => item.id === proposalId && item.status === 'pending')) return null
+    return cardForProposal(actor, tripId, view.trip.channelId, proposalId)
+  }
+
   async function ensureProposalCard(actor: Actor, binding: Binding<'generate'>, proposalId: Id): Promise<Binding<'generate'>> {
     if (binding.proposalId === proposalId && binding.reviewMessageId) return binding
     if (!options.review) return binding.proposalId === proposalId ? binding : await save({ ...binding, proposalId })
-    const posted = await postProposalCard(actor, binding.tripId, binding.channelId, proposalId)
+    const posted = await cardForProposal(actor, binding.tripId, binding.channelId, proposalId)
     const { revises, ...rest } = binding
     const next = await save({ ...rest, proposalId, reviewMessageId: posted.messageId })
     if (revises && revises.proposalId !== proposalId) await closeReplaced(actor, binding.tripId, revises.proposalId, binding.messageId)
@@ -842,7 +866,7 @@ export function createCardAdapter(options: CardAdapterOptions) {
     }
     // A replayed press finds the proposal's card already posted.
     if (options.review?.hasProposalCard?.(binding.tripId, job.result.proposalId)) return
-    await postProposalCard(actor, binding.tripId, binding.channelId, job.result.proposalId, job.result.applied ? actor.memberId : undefined)
+    await cardForProposal(actor, binding.tripId, binding.channelId, job.result.proposalId, job.result.applied ? actor.memberId : undefined)
     if (replaced && replaced !== job.result.proposalId) await closeReplaced(actor, binding.tripId, replaced, '')
   }
 
@@ -896,6 +920,36 @@ export function createCardAdapter(options: CardAdapterOptions) {
     if (replaced) await options.review?.refresh(actor, { channelId: binding.channelId, messageId: replaced }).catch(() => undefined)
   }
 
+  // Change it (a dialog for what should change, then a revised proposal) and Plan B (the planner's own alternative, in one tap) on a proposal card.
+  // Both ask for a revision that replaces this proposal; a "Working" card follows the job, and when it ends the new proposal gets its own card and
+  // this one says it was replaced.
+  async function proposalCardClick(event: CardInteraction, actor: Actor, shown: { tripId: Id; proposalId: Id }, component: CardComponent) {
+    if (component.tripId !== shown.tripId || component.target !== shown.proposalId) wrongCard()
+    const trip = await trips.forChannel(actor, event.channelId)
+    if (trip?.id !== shown.tripId || trip.channelId !== event.channelId) {
+      await explainGone(trips, actor, shown.tripId)
+      wrongCard()
+    }
+    const view = await trips.view(actor, shown.tripId)
+    const proposal = await trips.proposal(actor, shown.tripId, shown.proposalId)
+    if (proposal.status !== 'pending') {
+      await options.review?.refresh(actor, event).catch(() => undefined)
+      return note(event, 'This proposal is closed', 'Use the newest proposal card instead.')
+    }
+    if (component.action === 'edit') return transport.openModal(event, buildEditModal(shown.tripId, proposal.id))
+    let instruction: string
+    if (component.action === 'planb') {
+      const alternative = alternativeOf(proposal)
+      if (!alternative) return note(event, 'Plan B is not available', 'This proposal has no alternative. Use Change it to say what should differ.')
+      instruction = alternative.instruction
+    } else {
+      instruction = event.fields?.[instructionField]?.trim() ?? ''
+      if (instruction.length < 3 || instruction.length > 1000) return note(event, 'Say what should change', 'Use 3 to 1000 characters.')
+    }
+    const job = await reviseDraft(event, actor, view, instruction, proposal.id)
+    await postGenerateCard(actor, shown.tripId, event.channelId, job.jobId, undefined, event.guildId, { proposalId: proposal.id, instruction })
+  }
+
   // False when the ID is not one of these cards' buttons. Errors are TripErrors for the transport to show privately.
   async function handle(event: CardInteraction): Promise<boolean> {
     const component = parseCardComponent(event.customId)
@@ -911,7 +965,13 @@ export function createCardAdapter(options: CardAdapterOptions) {
     }
     // No card is known for this message (copied elsewhere, or posted before a restart without a persistent store).
     const binding = await store.get(event)
-    if (!binding) return false
+    if (!binding) {
+      // Change it and Plan B sit on the proposal card (#20), which has no card binding of its own: the review adapter knows which proposal it shows.
+      const shown = component.kind === 'generate' && ['edit', 'revise', 'planb'].includes(component.action) ? options.review?.proposalAt?.(event) : null
+      if (!shown) return false
+      await inMessageOrder(event.messageId, () => proposalCardClick(event, actor, shown, component))
+      return true
+    }
     if (binding.tripId !== component.tripId || binding.kind !== component.kind) wrongCard()
     await inMessageOrder(binding.messageId, async () => {
       // Read again inside the queue: an earlier click may have changed the card's state.
@@ -954,7 +1014,7 @@ export function createCardAdapter(options: CardAdapterOptions) {
   }
 
   return {
-    handle, onMention, postCandidateCard, postSuggestions, postNotice, postSummaryCard, postGenerateCard, onJobFinished, refreshProposal, refreshCandidate, close,
+    handle, onMention, postCandidateCard, postSuggestions, postNotice, postSummaryCard, postGenerateCard, postProposal, onJobFinished, refreshProposal, refreshCandidate, close,
     refresh: async (actor: Actor, address: ReviewMessageAddress) => (await refresh(actor, address)).message,
   }
 }

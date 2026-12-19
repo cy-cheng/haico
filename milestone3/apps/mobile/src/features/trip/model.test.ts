@@ -408,3 +408,24 @@ test('changing the split stop moves the meetup with it, and the meetup can be a 
   assert.deepEqual(changeSplitMeeting(day, draft, fresh, 'existing').meeting, { stopId: 'S3' })
   assert.equal(changeSplitAfter(day, draft, plan, 'nope'), plan)
 })
+
+test('each day starts where the night before was spent, Day 1 at the trip start, and the last day ends at the trip end', () => {
+  const trip = { ...view.trip, details: { ...view.trip.details!, stay: 'Ximending hotel', nights: [{ date: '2026-11-21', stay: 'Jiaoxi hotel' }],
+    start: { label: 'Taipei Main Station', time: '10:00' }, end: { label: 'Taoyuan Airport', time: '18:00' } } }
+  const trips = { ...view, trip }
+  const label = (day: Day, key: string) => { const item = buildItems(trips, day).find((entry) => entry.kind === 'anchor' && entry.key === key); return item?.kind === 'anchor' ? item : undefined }
+  assert.equal(label(days[0], 'start')?.label, 'Taipei Main Station')
+  assert.equal(label(days[1], 'start')?.label, 'Ximending hotel')
+  assert.equal(label(days[2], 'start')?.label, 'Jiaoxi hotel')
+  // Only the last day shows an end place, with its be-there-by time.
+  assert.equal(label(days[0], 'end'), undefined)
+  assert.equal(label(days[1], 'end'), undefined)
+  assert.deepEqual([label(days[2], 'end')?.label, label(days[2], 'end')?.time?.slice(11, 19)], ['Taoyuan Airport', '18:00:00'])
+  // A trip without a start or end looks as before: the default stay, and no end row.
+  assert.equal(label(days[0], 'start')?.label, 'Taipei Main Station')
+  const plain = buildItems(view, days[0])[0]
+  assert.equal(plain?.kind === 'anchor' && plain.label, 'Ximending hotel')
+  assert.equal(buildItems(view, days[2]).some((item) => item.kind === 'anchor' && item.key === 'end'), false)
+  assert.equal(label({ ...days[2], date: '2026-11-22' }, 'end')?.label, 'Taoyuan Airport')
+  assert.equal(buildItems({ ...view, trip: { ...trip, details: { ...trip.details, end: { label: 'Home', time: null } } } }, days[2]).findLast((item) => item.kind === 'anchor')?.time, null)
+})

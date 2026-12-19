@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { Member, NewTrip, TravelMode, TripInfo, TripPatch, TripView } from '@waymark/contracts'
+import type { Member, NewTrip, NightStay, TravelMode, TripInfo, TripPatch, TripPoint, TripView } from '@waymark/contracts'
 import { readTrip, saveTrip, transaction, type Migration } from '../db/index.js'
 import type { ChannelAccess } from '../auth/discord.js'
 import { canonical } from '../jobs/canonical.js'
@@ -64,13 +64,46 @@ export function checkDates(firstDate: string, lastDate: string): void {
   if ((Date.parse(lastDate) - Date.parse(firstDate)) / 86_400_000 >= maxSpanDays) invalid('A trip can span at most 90 days.')
 }
 
+// A place the trip starts or ends at, with an optional "HH:MM" time (leaving at / there by). `null` clears it.
+function tripPoint(value: unknown, field: string): TripPoint | null {
+  if (value === null) return null
+  if (!value || typeof value !== 'object' || Array.isArray(value)) invalid('Invalid ' + field + '.')
+  const point = value as Record<string, unknown>
+  if (Object.keys(point).some(key => !['label', 'time'].includes(key))) invalid('Unexpected field in ' + field + '.')
+  const label = text(point.label, field + ' place', 120)
+  const time = point.time ?? null
+  if (time !== null && (typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))) invalid('Use a time like 08:30 for the ' + field + ' time.')
+  return { label, time }
+}
+
+// The stay of single nights. Each date appears once; whether it falls inside the trip is checked where the trip's dates are known.
+function nightStays(value: unknown): NightStay[] {
+  if (!Array.isArray(value) || value.length > maxSpanDays) invalid('Invalid nights.')
+  const seen = new Set<string>()
+  return value.map(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) invalid('Invalid nights.')
+    const night = item as Record<string, unknown>
+    if (Object.keys(night).some(key => !['date', 'stay'].includes(key))) invalid('Unexpected field in nights.')
+    const date = day(night.date, 'nights date')
+    if (seen.has(date)) invalid(`${date} appears twice in nights.`)
+    seen.add(date)
+    return { date, stay: text(night.stay, 'nights stay', 120) }
+  })
+}
+
+// Refuses nights outside the trip's dates. Used when the dates and the nights are both known.
+export function checkNights(nights: readonly NightStay[] | undefined, firstDate: string, lastDate: string): void {
+  const outside = nights?.find(night => night.date < firstDate || night.date >= lastDate)
+  if (outside) invalid(`${outside.date} is not a night of this trip (the nights run from ${firstDate} to the day before ${lastDate}).`)
+}
+
 export const travelModes: readonly TravelMode[] = ['transit', 'drive', 'scooter', 'walk', 'bike']
 
 function readDetails(value: unknown, partial: boolean): Partial<NonNullable<TripInfo['details']>> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) invalid('Invalid details.')
   const details = value as Record<string, unknown>
-  if (Object.keys(details).some(key => !['cities', 'stay', 'flights', 'pace', 'transport'].includes(key))) invalid('Unexpected details field.')
-  if (partial && !Object.keys(details).length) invalid('Send at least one of cities, stay, flights, pace or transport in details.')
+  if (Object.keys(details).some(key => !['cities', 'stay', 'flights', 'pace', 'transport', 'nights', 'start', 'end'].includes(key))) invalid('Unexpected details field.')
+  if (partial && !Object.keys(details).length) invalid('Send at least one of cities, stay, flights, pace, transport, nights, start or end in details.')
   if ('transport' in details && !travelModes.includes(details.transport as TravelMode)) invalid(`transport must be one of ${travelModes.join(', ')}.`)
   // Creating a trip fills in whatever is left out; editing one changes only what is sent.
   const has = (key: string) => !partial || key in details
@@ -80,6 +113,9 @@ function readDetails(value: unknown, partial: boolean): Partial<NonNullable<Trip
     ...(has('flights') && { flights: nullable(details.flights ?? null, 'flights') }),
     ...(has('pace') && { pace: strings(details.pace ?? [], 'pace') }),
     ...('transport' in details && { transport: details.transport as TravelMode }),
+    ...('nights' in details && { nights: nightStays(details.nights) }),
+    ...('start' in details && { start: tripPoint(details.start, 'start') }),
+    ...('end' in details && { end: tripPoint(details.end, 'end') }),
   }
 }
 
@@ -97,7 +133,10 @@ export function readNewTrip(value: unknown): NewTrip {
   const lastDate = day(input.lastDate, 'lastDate')
   checkDates(firstDate, lastDate)
   const trip: NewTrip = { name: text(input.name, 'name', 100), channelId, timezone, firstDate, lastDate }
-  if (input.details !== undefined) trip.details = readDetails(input.details, false) as NonNullable<NewTrip['details']>
+  if (input.details !== undefined) {
+    trip.details = readDetails(input.details, false) as NonNullable<NewTrip['details']>
+    checkNights(trip.details.nights, firstDate, lastDate)
+  }
   return trip
 }
 

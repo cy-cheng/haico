@@ -147,18 +147,6 @@ function closedLine(text: string): ReviewMessage {
   return { content: clip(text, 300), embeds: [] as unknown as [ReviewEmbed], components: [], allowed_mentions: { parse: [] } }
 }
 
-function sourceLines(view: TripView, proposal: Proposal): string[] {
-  if (!proposal.sourceIds.length) return ['No source recorded.']
-  const lines = proposal.sourceIds.slice(0, 2).map(id => {
-    const source = view.memory.sources.find(item => item.id === id)
-    const author = view.members.find(member => member.id === source?.authorId)?.name ?? source?.authorId
-    if (!source || !author) return `${plain(id, 40)} · not in this snapshot`
-    return `${plain(author, 40)} · ${withLinks(source.text, 160)}`
-  })
-  if (proposal.sourceIds.length > lines.length) lines.push('More sources in the app.')
-  return lines
-}
-
 type Placed = { stop: Stop; name: string }
 type Outcome = 'shortlist' | 'excluded' | number // A number is the preview day that still has the place.
 type Change =
@@ -243,9 +231,16 @@ function dayList(days: number[]): string {
 }
 
 const marks = { start: '`~`', add: '`+`', retime: '`~`', remove: '`−`', other: '`~`' } as const
-const maxRows = 8
+// A proposal card shows this many change lines, however many there are: the headline sentence counts all of them.
+const maxChangeLines = 4
 
-type Described = { days: string | null; proposed: string[]; applied: string[]; unchanged: string | null; summary: string }
+// What one change line is about, which decides its order and what the headline counts. Taking a place out of the plan and putting a new
+// one in matter most, then a place that moves to another day, then a changed time, and a shifted departure of a whole day last.
+type Kind = 'add' | 'remove' | 'move' | 'retime' | 'start' | 'other'
+const importance: Record<Kind, number> = { add: 0, remove: 0, move: 1, retime: 2, start: 3, other: 3 }
+type Item = { kind: Kind; text: string }
+
+type Described = { days: string | null; headline: string; lines: Item[]; summary: string }
 
 // ", incl. 1 removal": how many of the lines a card does not show take a place out of the plan. A place that only moves to another day is
 // not a removal.
@@ -253,18 +248,32 @@ function removals(count: number): string {
   return count ? `, incl. ${plural(count, 'removal')}` : ''
 }
 
-function describe(view: TripView, proposal: Proposal, base: Itinerary | null, rowLimit = maxRows): Described {
+// "Adds 2 stops, moves 1, removes 1 on Day 2". Only the first part names the noun, so the sentence stays short.
+function headlineOf(items: readonly Item[], changed: readonly number[]): string {
+  const count = (kind: Kind) => items.filter(item => item.kind === kind).length
+  const parts: [number, string, string][] = [
+    [count('add'), 'adds', 'stop'], [count('move'), 'moves', 'stop'], [count('remove'), 'removes', 'stop'], [count('retime'), 're-times', 'stop'],
+  ]
+  const told = parts.filter(([n]) => n > 0).map(([n, verb, noun], index) => index === 0 ? `${verb} ${plural(n, noun)}` : `${verb} ${n}`)
+  const starts = count('start')
+  if (starts) told.push(starts === 1 ? 'shifts the start' : `shifts ${starts} starts`)
+  if (count('other')) told.push('updates other details')
+  if (!told.length) return 'No itinerary changes'
+  const sentence = told.join(', ')
+  const where = !changed.length ? '' : changed.length <= 3 ? ` on ${dayList([...changed])}` : ` across ${changed.length} days`
+  return sentence[0].toUpperCase() + sentence.slice(1) + where
+}
+
+function describe(view: TripView, proposal: Proposal, base: Itinerary | null): Described {
   const timezone = view.trip.timezone
   if (!base) {
     // Without the base version, fall back to the stored change list in trip time.
-    const rows = proposal.differences.slice(0, 4).map(diff => `• ${plain(readableTimes(diff, timezone), 170)}`)
-    const hidden = proposal.differences.slice(rows.length)
-    if (hidden.length) rows.push(`+${hidden.length} more changes in the app${removals(hidden.filter(diff => /\bremov/i.test(diff)).length)}.`)
+    const items: Item[] = proposal.differences.slice(0, maxChangeLines).map(diff => ({ kind: 'other', text: `• ${plain(readableTimes(diff, timezone), 170)}` }))
     const count = proposal.differences.length
-    return { days: null, proposed: rows.length ? rows : ['No itinerary changes.'], applied: rows.length ? rows : ['No itinerary changes.'],
-      unchanged: null, summary: count ? plural(count, 'change') : 'No itinerary changes' }
+    const headline = count ? `${plural(count, 'change')} proposed` : 'No itinerary changes'
+    return { days: null, headline, lines: items, summary: count ? plural(count, 'change') : 'No itinerary changes' }
   }
-  const { changes, changed, unchanged } = compare(view, base, proposal.preview)
+  const { changes, changed } = compare(view, base, proposal.preview)
   const time = (value: string) => clock(value, timezone)
   const span = (stop: Stop) => `${time(stop.start)}–${time(stop.end)}`
   const name = (at: Placed) => plain(at.name, 80)
@@ -273,25 +282,6 @@ function describe(view: TripView, proposal: Proposal, base: Itinerary | null, ro
     if (change.outcome === 'shortlist') return shortlist
     if (change.outcome === 'excluded') return 'Removed from trip'
     return change.outcome === change.day ? 'Rescheduled' : `Moved to Day ${change.outcome}`
-  }
-  function proposed(change: Change): string {
-    const head = `${marks[change.kind]} ${prefix(change.day)}`
-    switch (change.kind) {
-      case 'start': return head + `Start ${change.from ? `~~${time(change.from)}~~ → ` : ''}**${time(change.to)}**`
-      case 'add': return head + `${name(change.at)} **${span(change.at.stop)}**`
-      case 'retime': return head + `${name(change.at)} ~~${span(change.was)}~~ → **${span(change.at.stop)}**`
-      case 'remove': return head + `~~${name(change.at)}~~ · ${outcome(change, 'Back to shortlist')}`
-      case 'other': return head + 'Other itinerary details updated'
-    }
-  }
-  function applied(change: Change): string {
-    switch (change.kind) {
-      case 'start': return `${marks.start} Day ${change.day} **${time(change.to)}**`
-      case 'add':
-      case 'retime': return `${marks[change.kind]} ${prefix(change.day)}${name(change.at)} **${span(change.at.stop)}**`
-      case 'remove': return `${marks.remove} ${prefix(change.day)}${name(change.at)} · ${outcome(change, 'On shortlist')}`
-      case 'other': return `${marks.other} Day ${change.day} · Other itinerary details updated`
-    }
   }
   function summary(change: Change): string {
     switch (change.kind) {
@@ -306,31 +296,49 @@ function describe(view: TripView, proposal: Proposal, base: Itinerary | null, ro
       case 'other': return `Day ${change.day} details updated`
     }
   }
-  function rows(render: (change: Change) => string): string[] {
-    const shown = changes.slice(0, rowLimit).map(render)
-    const hidden = changes.slice(rowLimit)
-    if (hidden.length) {
-      const taken = hidden.filter(change => change.kind === 'remove' && typeof change.outcome !== 'number').length
-      shown.push(`+${hidden.length} more changes in the app${removals(taken)}.`)
+  // A place that moves shows up twice (taken off one day, added to the other). It is told once, as the move, with its new time.
+  const adds = changes.filter((change): change is Extract<Change, { kind: 'add' }> => change.kind === 'add')
+  const pairedAdds = new Set<Change>()
+  const items: Item[] = []
+  for (const change of changes) {
+    if (change.kind === 'remove' && typeof change.outcome === 'number') {
+      const there = adds.find(add => add.at.stop.candidateId === change.at.stop.candidateId && add.day === change.outcome && !pairedAdds.has(add))
+      if (there) pairedAdds.add(there)
+      if (there && change.outcome === change.day) {
+        items.push({ kind: 'retime', text: `${marks.retime} ${prefix(change.day)}${name(change.at)} ~~${span(change.at.stop)}~~ → **${span(there.at.stop)}**` })
+      } else {
+        const now = there ? ` **${span(there.at.stop)}**` : ''
+        items.push({ kind: 'move', text: `${marks.retime} ${name(change.at)} · Day ${change.day} → Day ${change.outcome}${now}` })
+      }
+    } else if (change.kind === 'remove') {
+      items.push({ kind: 'remove', text: `${marks.remove} ${prefix(change.day)}~~${name(change.at)}~~ · ${outcome(change, 'Back to shortlist')}` })
     }
-    return shown.length ? shown : ['No itinerary changes.']
   }
-  // A place moved to another day shows up twice (taken off one day, added to the other). The summary says it once, as the move.
-  const moved = new Set(changes.flatMap(change => change.kind === 'remove' && typeof change.outcome === 'number'
-    ? [`${change.at.stop.candidateId}@${change.outcome}`] : []))
-  const told = changes.filter(change => !(change.kind === 'add' && moved.has(`${change.at.stop.candidateId}@${change.day}`)))
-  const items = told.slice(0, 3).map(summary)
-  if (told.length > items.length) {
+  const body: Item[] = changes.flatMap((change): Item[] => {
+    switch (change.kind) {
+      case 'add': return pairedAdds.has(change) ? [] : [{ kind: 'add', text: `${marks.add} ${prefix(change.day)}${name(change.at)} **${span(change.at.stop)}**` }]
+      case 'retime': return [{ kind: 'retime', text: `${marks.retime} ${prefix(change.day)}${name(change.at)} ~~${span(change.was)}~~ → **${span(change.at.stop)}**` }]
+      // The departure of a day that is new is not a shift of anything: its stops tell the story.
+      case 'start': return change.from === null ? [] : [{ kind: 'start', text: `${marks.start} ${prefix(change.day)}Start ${change.from ? `~~${time(change.from)}~~ → ` : ''}**${time(change.to)}**` }]
+      case 'other': return [{ kind: 'other', text: `${marks.other} ${prefix(change.day)}Other itinerary details updated` }]
+      case 'remove': return []
+    }
+  })
+  // Stable by importance: the planner's order is kept inside each group.
+  const ordered = [...body, ...items].map((item, index) => ({ item, index }))
+    .sort((a, b) => importance[a.item.kind] - importance[b.item.kind] || a.index - b.index).map(entry => entry.item)
+  // The one-line summary of #21: the first three changes by name, then how many more.
+  const told = changes.filter(change => !pairedAdds.has(change))
+  const named = told.slice(0, 3).map(summary)
+  if (told.length > named.length) {
     const taken = told.slice(3).filter(change => change.kind === 'remove' && typeof change.outcome !== 'number').length
-    items.push(`+${told.length - items.length} more${removals(taken)}`)
+    named.push(`+${told.length - named.length} more${removals(taken)}`)
   }
   return {
     days: changed.length ? dayList(changed) : null,
-    proposed: rows(proposed),
-    applied: rows(applied),
-    unchanged: changed.length && unchanged.length
-      ? `${unchanged.length > 3 ? `${unchanged.length} other days` : dayList(unchanged)} unchanged` : null,
-    summary: items.length ? items.join(' · ') : 'No itinerary changes',
+    headline: headlineOf(ordered, changed),
+    lines: ordered,
+    summary: named.length ? named.join(' · ') : 'No itinerary changes',
   }
 }
 
@@ -368,15 +376,53 @@ function noteLines(warnings: readonly Warning[], max: number, each: number): str
   return out
 }
 
-// Discord's limit for an embed description is 4096. The usual card is far below it; a card with long names and long notes is shortened
-// step by step (fewer change lines, shorter notes) until it fits.
+// The planner's words about a proposal, split in two. An alert is something the group should see before it applies: a member's wish or
+// setting the plan breaks (WISH_UNMET, first), travel that does not fit, a closed place, a place that was left out. Everything else
+// (opening hours unknown, travel times estimated, other remarks) is a note.
+const alertCodes = new Set(['WISH_UNMET', 'TRAVEL_TIGHT', 'PLACE_CLOSED', 'OUTSIDE_HOURS'])
+
+function isAlert(warning: Warning): boolean {
+  return alertCodes.has(warning.code) || (warningRank(warning) === 0 && !routineWarnings.has(warning.code))
+}
+
+export function splitWarnings(warnings: readonly Warning[]): { alerts: Warning[]; notes: Warning[] } {
+  const spoken = warnings.filter(warning => warning.message.trim())
+  const ranked = rankWarnings(spoken)
+  const wishes = ranked.filter(warning => warning.code === 'WISH_UNMET')
+  return {
+    alerts: [...wishes, ...ranked.filter(warning => warning.code !== 'WISH_UNMET' && isAlert(warning))],
+    notes: ranked.filter(warning => !isAlert(warning)),
+  }
+}
+
+// The one-tap "plan B" the planner may attach to a proposal. Read defensively: it is an optional field and older proposals do not have it.
+export type Alternative = { label: string; instruction: string }
+export function alternativeOf(proposal: Proposal): Alternative | null {
+  const found = (proposal as { alternative?: { label?: unknown; instruction?: unknown } }).alternative
+  if (typeof found?.label !== 'string' || typeof found.instruction !== 'string') return null
+  const label = found.label.trim()
+  const instruction = found.instruction.trim()
+  return label && instruction ? { label, instruction } : null
+}
+
+// Discord's limit for an embed description is 4096. A card has at most 4 change lines, 3 warnings and 2 notes, so it is far below that;
+// long names and long messages are still shortened step by step until it fits, and the last resort cuts the text at the limit.
 const descriptionBudget = 3900
-function fitted(make: (rowLimit: number, each: number) => string): string {
-  for (const [rowLimit, each] of [[maxRows, 180], [5, 120], [3, 80], [2, 50]] as const) {
-    const text = make(rowLimit, each)
+function fitted(make: (each: number) => string): string {
+  for (const each of [160, 100, 60]) {
+    const text = make(each)
     if (text.length <= descriptionBudget) return text
   }
-  return clip(make(1, 40), descriptionBudget)
+  return [...make(40)].slice(0, descriptionBudget).join('')
+}
+
+// "Change it" and "Plan B" are the buttons of the #19 card family (`wm:generate:edit` opens the dialog, `wm:generate:planb` sends the
+// planner's own alternative), so they are pressed on this card and handled by the card adapter. The ID is built here only because the
+// card modules import each other one way.
+function generateButton(tripId: Id, action: 'edit' | 'planb', proposalId: Id, label: string, style: Style): CommandButton {
+  const custom_id = `wm:generate:${action}:${tripId}:${proposalId}`
+  if (!reviewId.test(tripId) || !reviewId.test(proposalId)) throw new Error('Review button has an unsupported trip or proposal ID.')
+  return { type: 2, style, label: clip(label, 80), custom_id }
 }
 
 // "Restore version 3" is the first line of a proposal made by the app's Restore this version.
@@ -398,43 +444,50 @@ export function isClosedReview(card: 'proposal' | 'version', proposal: Proposal,
 // proposal that replaced this one (with the link to its Discord card when it has one). `appliedBy` is the name of the member who applied it.
 export type ClosingContext = { botId?: string; newer?: { proposalId: Id; jumpUrl?: string | null } | null; appliedBy?: string }
 
-// #20. `base` is the accepted itinerary at `proposal.base.planVersion`, or null to list stored differences.
+// #20. `base` is the accepted itinerary at `proposal.base.planVersion`, or null to list stored differences. A pending proposal is short: one
+// sentence that says what changes, at most four change lines (the important ones first), the warnings, and at most two notes. Whatever
+// does not fit is in the app, behind the one "Open in app" link.
 export function buildChangeProposalCard(view: TripView, proposal: Proposal, appOrigin: string,
   base: Itinerary | null = knownBase(view, proposal), closing: ClosingContext = {}): ReviewMessage {
   const tripId = view.trip.id
   const created = proposal.base.planVersion + 1
   const current = view.accepted?.version ?? 0
-  const details = {
-    fields: [{ name: 'Source', value: sourceLines(view, proposal).join('\n') }],
-    footer: { text: `Based on v${proposal.base.planVersion} · memory revision ${proposal.base.memoryRevision}` },
-  }
+  const footer = { text: `Based on v${proposal.base.planVersion} · memory revision ${proposal.base.memoryRevision}` }
   const text = describe(view, proposal, base)
   const title = `Change proposal${text.days ? ` · ${text.days}` : ''}`
   const proposalLink = (label: string) => appButton(appOrigin, label, tripId, { proposalId: proposal.id })
   const restored = restoredVersion(proposal)
   const restore = restored === null ? null : `↩ **Restores version ${restored}**`
   switch (proposal.status) {
-    case 'pending':
-      return message({ title, color: colors.pending, ...details, description: fitted((rowLimit, each) => {
-        const shown = describe(view, proposal, base, rowLimit)
-        return lines([restore, ...shown.proposed, '', shown.unchanged, ...noteLines(proposal.warnings, 3, each)])
-      }) }, [
+    case 'pending': {
+      const { alerts, notes } = splitWarnings(proposal.warnings)
+      const description = fitted(each => {
+        const changes = text.lines.slice(0, maxChangeLines).map(item => item.text)
+        const alertRows = alerts.slice(0, 3).map(warning => `⚠ ${plain(warning.message, each)}`)
+        if (alerts.length > 3) alertRows.push(`+${alerts.length - 3} more in the app`)
+        const noteRows = notes.slice(0, 2).map(warning => `• ${plain(warning.message, Math.min(each, 100))}`)
+        return lines([restore, `**${text.headline}**`, ...(changes.length ? ['', ...changes] : []),
+          ...(alertRows.length ? ['', ...alertRows] : []), ...(noteRows.length ? ['', ...noteRows] : [])])
+      })
+      const alternative = alternativeOf(proposal)
+      const card = message({ title, color: colors.pending, description, footer }, [
         commandButton(tripId, 'apply', proposal.id, 'Apply', 3),
+        generateButton(tripId, 'edit', proposal.id, 'Change it', 2),
         commandButton(tripId, 'reject', proposal.id, 'Keep original', 2),
         proposalLink('Open in app'),
       ])
+      if (!alternative) return card
+      return { ...card, components: [...card.components, { type: 1, components: [generateButton(tripId, 'planb', proposal.id, `Plan B: ${alternative.label}`, 1)] }] }
+    }
     case 'accepted': {
       const isCurrent = current === created
       if (!isCurrent) return closedLine(`✓ Applied as version ${created}, then replaced by version ${current}.`)
       // Saved is final: one card, whichever message the version was applied on.
       if (view.collection === 'paused') return savedCard(appOrigin, view, created)
-      return message({ title: `✓ Applied · Itinerary v${created}`, color: colors.applied, ...details,
-        description: fitted((rowLimit, each) => {
-          const shown = describe(view, proposal, base, rowLimit)
-          const notes = noteLines(proposal.warnings, 3, each)
-          return lines([closing.appliedBy ? `**Applied by ${plain(closing.appliedBy, 40)}**` : null, restore, ...shown.applied,
-            ...(notes.length ? ['', ...notes] : [])])
-        }) }, [
+      // What changed is in the app; the card only says that it was applied, by whom, and what the change was in one sentence.
+      const by = closing.appliedBy ? ` by ${plain(closing.appliedBy, 40)}` : ''
+      return message({ title: `✓ Applied · Itinerary v${created}`, color: colors.applied, footer,
+        description: lines([`**Applied as version ${created}${by}**`, restore, text.headline]) }, [
         commandButton(tripId, 'finish', created, 'Save & finish', 2),
         appButton(appOrigin, 'Open in app', tripId),
       ])
@@ -446,8 +499,11 @@ export function buildChangeProposalCard(view: TripView, proposal: Proposal, appO
     case 'stale': {
       const bot = closing.botId && /^\d{1,25}$/.test(closing.botId) ? `<@${closing.botId}>` : 'Waymark'
       const newer = closing.newer
+      // The old card sends people to the newest one: its Discord message when it has one, otherwise the proposal in the app.
+      const where = newer && (newer.jumpUrl ? `Newest: <${newer.jumpUrl}>`
+        : `Newest, in the app: <${appButton(appOrigin, 'Open in app', tripId, { proposalId: newer.proposalId }).url}>`)
       return closedLine(newer
-        ? `**Replaced by a newer proposal.**${newer.jumpUrl ? ` <${newer.jumpUrl}>` : ' Apply or keep the newer one instead.'}`
+        ? `**Replaced by a newer proposal.** ${where}`
         : `**Out of date:** the trip changed after this proposal. Mention ${bot} to ask again.`)
     }
   }

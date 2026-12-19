@@ -15,6 +15,12 @@ test('without a clock the demo keeps the fixture dates', async () => {
   assert.equal(view.trip.lastDate, fixture.trip.lastDate)
 })
 
+test('the demo trip has a start and an end, so they show in the itinerary and the trip form', async () => {
+  const view = await createDemoClient().view('taipei')
+  assert.deepEqual(view.trip.details?.start, { label: 'Taipei Main Station', time: '10:00' })
+  assert.deepEqual(view.trip.details?.end, { label: 'Taipei Main Station', time: '18:00' })
+})
+
 test('with a clock the demo starts 14 days from today in the trip\'s zone and stays as long', async () => {
   const now = Date.parse('2026-12-05T20:00:00Z') // Dec 6 in Taipei
   const view = await createDemoClient('alex', 'standard', { now }).view('taipei')

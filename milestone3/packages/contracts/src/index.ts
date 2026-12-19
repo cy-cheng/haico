@@ -56,12 +56,16 @@ export type PlaceBranch = { id: Id; name: string; address?: string; distanceMete
 // A member's switch of the place a candidate points at (another branch, a more exact address). The candidate keeps its votes, sources
 // and plan references, so the original message is still the candidate's source; this says who changed it, from what and when.
 export type PlaceCorrection = { by: Id; at: string; from: PlaceBranch; to: PlaceBranch }
+// Where a place sits: a city is a region the trip is about, never a stop; an area is a district to wander around; a place is one thing to visit.
+export type PlaceLevel = 'city' | 'area' | 'place'
 export type Candidate = {
   id: Id; label: string; state: 'unresolved' | 'resolved' | 'excluded'
   place: Place | null; choices: Place[]; sourceIds: Id[]
   votes: { memberId: Id; value: Reaction }[]
   notes?: { memberId: Id; text: string }[]
   tags?: string[]; description?: string
+  // Absent means `place`. Set from the place's Google types whenever the place is resolved or changed; older data falls back to them.
+  level?: PlaceLevel
   // A photo of the place, taken from Google Places when the place was saved. An https URL that needs no key.
   photoUrl?: string
   // Other branches of a chain found beside the picked place, nearest first (at most 4). Empty or absent when the place has no siblings.
@@ -174,6 +178,9 @@ export type Proposal = {
   preview: Itinerary; differences: string[]; warnings: Warning[]; sourceIds: Id[]
   // The travel mode the trip switches to when this proposal is applied. Absent: the trip keeps its own.
   travel?: TravelMode
+  // Plan B: when the plan had to trade something off (a wish it could not keep), the other way out. `instruction` is sent as a revise of
+  // this proposal when a member picks it; `label` is the short button text, in the members' language.
+  alternative?: { label: string; instruction: string }
 }
 export type PlanningOption = { id: Id; label: string; sourceIds: Id[] }
 export type Outcome =
@@ -204,10 +211,17 @@ export type JobRef = { jobId: Id }
 
 // Who may apply or dismiss a pending change. `anyone` (the default): every member. `organizer`: only the organizer, for `decide` of either kind.
 export type ApplyPolicy = 'anyone' | 'organizer'
+export type TripPoint = { label: string; time: string | null }
+export type NightStay = { date: string; stay: string }
 export type TripInfo = {
   id: Id; name: string; channelId: Id; timezone: string; firstDate: string; lastDate: string
   creatorId?: Id; channelName?: string
-  details?: { cities: string[]; stay: string | null; flights: string | null; pace: string[]; transport?: TravelMode }
+  // `stay` is the default place to sleep. `nights` overrides it for single nights (the night that starts on `date`). `start` is where the group
+  // leaves from on the first day and `end` is where it splits up on the last day; `time` is "HH:MM" (leave at / be there by), or null.
+  details?: {
+    cities: string[]; stay: string | null; flights: string | null; pace: string[]; transport?: TravelMode
+    nights?: NightStay[]; start?: TripPoint | null; end?: TripPoint | null
+  }
   // Filled in by GET /api/v1/trips (the list), so a trip picker needs no second request per trip.
   memberCount?: number
   // Wave 3. The organizer starts as the creator and moves with `transfer_organizer`. Always present in what the server sends.
@@ -230,6 +244,37 @@ export type TripView = {
 }
 export type NewTrip = Omit<TripInfo, 'id' | 'creatorId' | 'channelName' | 'memberCount' | 'organizerId' | 'applyPolicy' | 'archived' | 'inviteToken'>
 export type TripDetails = NonNullable<TripInfo['details']>
+
+// Where the group sleeps, starts and ends each day. These are the only runtime values in this file: pure helpers the server and the app share.
+// The stay of the night that starts on `date`: its own entry, else the default stay.
+export function stayOn(details: Pick<TripDetails, 'stay' | 'nights'> | undefined, date: string): string | null {
+  return details?.nights?.find(night => night.date === date)?.stay || details?.stay || null
+}
+// Where a day starts: Day 1 is the trip's start (else the stay of that night); any other day is the stay of the night before.
+// `dates` are the trip's dates in order.
+export function dayStartPoint(details: TripDetails | undefined, dates: readonly string[], date: string): TripPoint | null {
+  const index = dates.indexOf(date)
+  if (index < 0) return null
+  if (index === 0 && details?.start?.label) return details.start
+  const stay = stayOn(details, index === 0 ? date : dates[index - 1]!)
+  return stay ? { label: stay, time: null } : null
+}
+// Where a day ends: the last day is the trip's end (nothing when it is not set); any other day is the stay of that night.
+export function dayEndPoint(details: TripDetails | undefined, dates: readonly string[], date: string): TripPoint | null {
+  const index = dates.indexOf(date)
+  if (index < 0) return null
+  if (index === dates.length - 1) return details?.end?.label ? details.end : null
+  const stay = stayOn(details, date)
+  return stay ? { label: stay, time: null } : null
+}
+// Every date from `first` to `last`, at most 91 of them.
+export function tripDays(first: string, last: string): string[] {
+  const dates: string[] = []
+  for (let time = Date.parse(first + 'T00:00:00Z'); time <= Date.parse(last + 'T00:00:00Z') && dates.length < 91; time += 86_400_000) {
+    dates.push(new Date(time).toISOString().slice(0, 10))
+  }
+  return dates
+}
 // What `update_trip` may change. Every field is optional but at least one is required. `details` merges: a key that is present replaces
 // that detail (`stay: null` clears it), a key that is absent stays as it was.
 // `applyPolicy` may be changed by the organizer only.

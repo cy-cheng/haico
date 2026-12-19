@@ -42,7 +42,9 @@ function buildDay(given: DraftDay, earlier: Day | undefined, errors: string[]): 
     candidateId: stop.candidateId, start: stop.start, end: stop.end, sourceIds: [...new Set(stop.sourceIds)],
   })
   const stops = given.stops.map(make)
-  const day: Day = { date: given.date, departAt: given.departAt, stops, legs: earlier ? structuredClone(earlier.legs) : [], split: null }
+  // A day that stays empty keeps its departure: a plan for Day 2 used to move the empty Day 1's start as well, and the app then opened on it.
+  const empty = stops.length === 0 && !given.split && (!earlier || stopsOf(earlier).length === 0)
+  const day: Day = { date: given.date, departAt: empty && earlier ? earlier.departAt : given.departAt, stops, legs: earlier ? structuredClone(earlier.legs) : [], split: null }
   if (given.split) {
     const after = stops[given.split.afterIndex]
     const meet = stops[given.split.meetingIndex]

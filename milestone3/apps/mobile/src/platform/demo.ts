@@ -75,6 +75,8 @@ export function createDemoClient(memberId = 'alex', scenario: 'standard' | 'no-s
   const fixture = shift ? JSON.parse(moved(JSON.stringify(data))) as TripView : data as TripView
   const patch = shift ? JSON.parse(moved(JSON.stringify(day3Patch))) as typeof day3Patch : day3Patch
   const state = baseFixture(fixture, moved)
+  // The demo trip leaves from and ends at the main station, so the start and end of the trip show in the itinerary and the trip form.
+  if (state.trip.details) state.trip.details = { ...state.trip.details, start: { label: 'Taipei Main Station', time: '10:00' }, end: { label: 'Taipei Main Station', time: '18:00' } }
   const actor = state.members.find((member) => member.id === memberId) ?? state.members[0]
   const jobs = new Map<string, Job>()
   const proposals = new Map<string, Proposal>()

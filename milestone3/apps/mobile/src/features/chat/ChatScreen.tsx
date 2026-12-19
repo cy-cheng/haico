@@ -66,7 +66,7 @@ export function ChatHeader({ channel, note, live = true, onMemory }: { channel: 
 
 export function ChatScreen({
   view, context, busy, conversation, clarify, working, statuses = {}, draft = '', onDraftTaken, planning = true, suggestions = false, offline = false, readOnly, readOnlyPlaceholder = 'Offline', decideNote, history,
-  date, refreshing = false, onRefresh, onQuick, onDayPick, onSend, onPick, onPoll, onDecide, onReview, onResetContext, onMemory,
+  date, refreshing = false, onRefresh, onQuick, onDayPick, onSend, onPick, onPoll, onDecide, onReview, onAlternative, onResetContext, onMemory,
 }: {
   view: TripView; context: ChatContext | null; busy: boolean; conversation: ChatEntry[]; clarify: Clarification | null
   working: ChatWorking | null; planning?: boolean; /** Suggest places is on: the quick buttons offer Find places. */ suggestions?: boolean; offline?: boolean
@@ -93,6 +93,7 @@ export function ChatScreen({
   onPoll(summary: SavedSummary, optionId: string): void
   onDecide(card: ProposalCard, action: 'apply' | 'reject'): void
   onReview(proposalId: string): void
+  onAlternative?(card: ProposalCard): void
   onResetContext(): void
   onMemory(): void
 }) {
@@ -119,7 +120,7 @@ export function ChatScreen({
     || (entry.kind === 'dayPick' && entry.pending.summaryId === summary?.id))
   const statusOf = (card: ProposalCard): Proposal['status'] | 'applied' | 'kept' => card.outcome?.kind
     ?? (view.pending.some((proposal) => proposal.id === card.proposal.id) ? 'pending' : statuses[card.proposal.id] ?? 'stale')
-  const cardProps = { view, busy, statusOf, onDecide, onReview, onMemory, decideNote }
+  const cardProps = { view, busy, statusOf, onDecide, onReview, onMemory, decideNote, onAlternative }
 
   // Thread items that were not there on an earlier commit fade in; the ones already shown (or shown when the tab opened) stay still.
   const seen = useRef<Set<string> | null>(null)
@@ -381,6 +382,8 @@ type CardProps = {
   onReview(proposalId: string): void
   onMemory(): void
   decideNote?: string
+  /** Plan B: asks Waymark for the other plan the proposal offers, in place of this one. */
+  onAlternative?(card: ProposalCard): void
 }
 
 const cardFrame: StyleProp<ViewStyle> = { borderWidth: stroke, borderColor: p.ink, borderRadius: 12, backgroundColor: p.card, overflow: 'hidden' }
@@ -425,7 +428,7 @@ function SuggestedNote({ title, names, note }: { title: string; names: string[];
   </>
 }
 
-function Footer({ card, view, busy, statusOf, onDecide, decideNote }: CardProps) {
+function Footer({ card, view, busy, statusOf, onDecide, decideNote, onAlternative }: CardProps) {
   const status = statusOf(card)
   if (status === 'pending' && decideNote) return <View accessible accessibilityLabel={decideNote} style={{ minHeight: 44, paddingHorizontal: 12, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
     <Icon name="blocked" size={16} color={p.soft} />
@@ -435,8 +438,14 @@ function Footer({ card, view, busy, statusOf, onDecide, decideNote }: CardProps)
   if (status === 'pending' && isEmptyProposal(card.proposal, view.accepted?.itinerary)) return <View style={{ paddingHorizontal: 12, paddingBottom: 10, flexDirection: 'row' }}>
     <Button kind="quiet" label="Close" disabled={busy} onPress={() => onDecide(card, 'reject')} />
   </View>
-  if (status === 'pending') return <ButtonPair height={42} disabled={busy} style={{ paddingHorizontal: 12, paddingBottom: 10 }}
-    primary={{ label: 'Apply', onPress: () => onDecide(card, 'apply') }} secondary={{ label: 'Keep original', onPress: () => onDecide(card, 'reject') }} />
+  const alternative = card.proposal.alternative
+  if (status === 'pending') return <View>
+    <ButtonPair height={42} disabled={busy} style={{ paddingHorizontal: 12, paddingBottom: alternative && onAlternative ? 4 : 10 }}
+      primary={{ label: 'Apply', onPress: () => onDecide(card, 'apply') }} secondary={{ label: 'Keep original', onPress: () => onDecide(card, 'reject') }} />
+    {alternative && onAlternative && <View style={{ paddingHorizontal: 12, paddingBottom: 10, flexDirection: 'row' }}>
+      <Button kind="quiet" icon="spark" label={`Plan B: ${alternative.label}`} disabled={busy} onPress={() => onAlternative(card)} />
+    </View>}
+  </View>
   const line = decidedLine(status, card.proposal.base.planVersion, card.outcome?.version, view.accepted?.version)
   const icon = status === 'applied' || status === 'accepted' ? line.current ? 'check' : 'history' : status === 'kept' || status === 'rejected' ? 'close' : 'history'
   const color = !line.current ? p.muted : icon === 'check' ? p.accent : p.soft

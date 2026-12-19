@@ -1,5 +1,5 @@
 // Pure itinerary helpers for the Trip screens (no React Native imports, so they are unit tested).
-import type { Branch, Candidate, Day, Leg, ManualChange, Member, Mode, RouteOption, Stop, StopIssue, TripView } from '@waymark/contracts'
+import { dayEndPoint, dayStartPoint, tripDays, type Branch, type Candidate, type Day, Leg, ManualChange, Member, Mode, RouteOption, Stop, StopIssue, TripView } from '@waymark/contracts'
 import { categoryOf, groupColors } from '../../ui/tokens'
 import { personLabels, type People } from './people'
 
@@ -92,7 +92,8 @@ export type StopStatus = 'same' | 'added' | 'removed' | 'changed'
 export type LaneStop = { stop: Stop; label: string; tags?: string[] }
 export type Lane = { key: string; who: string; color: string; memberIds: string[]; stops: LaneStop[] }
 export type Item =
-  | { kind: 'anchor'; key: string; time: string; oldTime?: string; label: string; stop?: Stop }
+  // `time` is null for the trip's end place when it has no be-there-by time.
+  | { kind: 'anchor'; key: string; time: string | null; oldTime?: string; label: string; stop?: Stop }
   | { kind: 'move'; key: string; leg: Leg; from: Stop; to: Stop; label: string }
   | { kind: 'stop'; key: string; stop: Stop; label: string; candidate?: Candidate; status: StopStatus; oldStart?: string; oldEnd?: string
     /** The split and meetup stops cannot be removed by a manual change. */ fixed: boolean }
@@ -100,15 +101,16 @@ export type Item =
   | { kind: 'branch'; key: string; time: string; end: string; lanes: Lane[] }
 
 /**
- * Timeline rows for one day: the start anchor (the stay, or "Departure"), stops with their travel legs,
- * free windows, the split lanes and the meetup anchor. With `baseline` (the accepted day), rows carry the
+ * Timeline rows for one day: the start anchor (where the day starts: the trip's start, or the stay of the night before; else
+ * "Departure"), stops with their travel legs, free windows, the split lanes, the meetup anchor and, on the last day, the trip's end place. With `baseline` (the accepted day), rows carry the
  * proposal diff: a changed departure, retimed, added and removed stops.
  */
 export function buildItems(view: TripView, day: Day, baseline?: Day | null): Item[] {
   const items: Item[] = []
   const split = day.split
   const departChanged = baseline && baseline.departAt !== day.departAt
-  items.push({ kind: 'anchor', key: 'start', time: day.departAt, ...(departChanged ? { oldTime: baseline.departAt } : {}), label: view.trip.details?.stay || 'Departure' })
+  const dates = tripDays(view.trip.firstDate, view.trip.lastDate)
+  items.push({ kind: 'anchor', key: 'start', time: day.departAt, ...(departChanged ? { oldTime: baseline.departAt } : {}), label: dayStartPoint(view.trip.details, dates, day.date)?.label || 'Departure' })
   const kept = new Set(allStops(day).map((stop) => stop.id))
   const removed = baseline ? baseline.stops.filter((stop) => !kept.has(stop.id)) : []
   const merged = [...day.stops.map((stop) => ({ stop, gone: false })), ...removed.map((stop) => ({ stop, gone: true }))]
@@ -160,6 +162,9 @@ export function buildItems(view: TripView, day: Day, baseline?: Day | null): Ite
   if (previous && freeUntil - clock(previous.end) >= minimumGap) {
     items.push({ kind: 'gap', key: 'gap-end', start: previous.end, end: atClock(previous.end, freeUntil) })
   }
+  // The last day ends where the group splits up, when the trip says so. Other days end at the next row's start, so they show nothing here.
+  const end = day.date === dates.at(-1) ? dayEndPoint(view.trip.details, dates, day.date) : null
+  if (end) items.push({ kind: 'anchor', key: 'end', time: end.time ? atClock(day.departAt, Number(end.time.slice(0, 2)) * 60 + Number(end.time.slice(3, 5))) : null, label: end.label })
   return items
 }
 
@@ -177,7 +182,7 @@ export function buildRail(items: readonly Item[], colors: RailColors): RailSegme
   type Draft = Pick<RailSegment, 'key' | 'f' | 'text' | 'stopId' | 'bar' | 'solid'>
   const out: Draft[] = []
   const anchor = items.find((item) => item.kind === 'anchor')
-  let cursor = anchor ? clock(anchor.time) : 0
+  let cursor = anchor?.time ? clock(anchor.time) : 0
   let travel = ''
   const thin = (color: string): RailBar => ({ width: 3, colors: [color] })
   const wide = (...fill: string[]): RailBar => ({ width: 14, colors: fill })

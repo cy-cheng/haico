@@ -658,23 +658,23 @@ test('#19 shows the Working steps, then the Draft itinerary linked to the #20 ca
   assert.deepEqual(review.refreshed, [proposalPosts[0].address])
   const ready = sent.edits.at(-1)!
   assert.deepEqual(ready.address, generate)
+  const proposalCard = proposalPosts[0].address
+  // The generate card only points to the proposal card: one link, no Edit, no second "review" link to the app.
   assert.deepEqual(ready.message.embeds, [{
-    title: 'Draft itinerary', color: orange, footer: { text: 'Review the proposal card, then Apply or Keep original.' },
-    description: '2 days · 11/20 – 11/21 · 2 places\n\n`DAY 1` New Taipei · Tamsui Old Street · 1\n`DAY 2` Riverside café · 1\n\n1 to clarify · Riverside café',
+    title: 'Plan ready', color: orange,
+    description: 'The change proposal is ready. Apply it, change it or keep the original on its card.',
   }])
-  assert.deepEqual(buttons(ready.message).slice(0, 2), [
-    { type: 2, style: 5, label: 'Review proposal', url: `https://discord.com/channels/${guildId}/${channelId}/${proposalPosts[0].address.messageId}` },
-    { type: 2, style: 5, label: 'Open in app', url: `${appOrigin}/trips/${tripId}/proposals/p1` },
+  assert.deepEqual(buttons(ready.message), [
+    { type: 2, style: 5, label: 'Go to proposal', url: `https://discord.com/channels/${guildId}/${channelId}/${proposalCard.messageId}` },
   ])
-  assert.deepEqual(labels(ready.message).at(-1), ['Edit', 2])
   limits(ready.message)
 
-  // Edit opens a dialog, and its submit asks for a revised draft that replaces the pending proposal.
-  await cards.handle(click(mia, idOf(ready.message, 'Edit'), generate))
+  // Change it is on the proposal card: it opens a dialog, and its submit asks for a revised draft that replaces the pending proposal.
+  await cards.handle(click(mia, `wm:generate:edit:${tripId}:p1`, proposalCard))
   assert.equal(sent.modals.at(-1)!.modal.custom_id, `wm:generate:revise:${tripId}:p1`)
   assert.equal(sent.modals.at(-1)!.modal.title, 'Edit plan')
-  const revise = click(mia, `wm:generate:revise:${tripId}:p1`, generate, { fields: { instruction: 'Start Day 3 at 11:00 and skip Chiang Kai-shek Memorial Hall' } })
-  await cards.handle(click(mia, `wm:generate:revise:${tripId}:p1`, generate, { fields: { instruction: ' ' } }))
+  const revise = click(mia, `wm:generate:revise:${tripId}:p1`, proposalCard, { fields: { instruction: 'Start Day 3 at 11:00 and skip Chiang Kai-shek Memorial Hall' } })
+  await cards.handle(click(mia, `wm:generate:revise:${tripId}:p1`, proposalCard, { fields: { instruction: ' ' } }))
   assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Say what should change')
   await cards.handle(revise)
   assert.deepEqual(trips.calls.at(-1)!.cmd, {
@@ -682,11 +682,40 @@ test('#19 shows the Working steps, then the Draft itinerary linked to the #20 ca
     replacesProposalId: 'p1',
   })
   assert.equal(trips.calls.at(-1)!.key, revise.id)
-  assert.equal(sent.edits.at(-1)!.message.embeds[0].title, 'Working')
-  assert.deepEqual(review.refreshed.at(-1), proposalPosts[0].address)
-  // The old Edit button now finds the draft replaced.
-  await cards.handle(click(mia, `wm:generate:edit:${tripId}:p1`, generate))
-  assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'This draft is closed')
+  // A new "Working" card follows the revision; the old proposal card is redrawn when the new proposal lands (see the next test).
+  assert.equal(sent.posts.at(-1)!.message.embeds[0].title, 'Working')
+  // A press on a card that shows another proposal, or a closed one, is refused.
+  await cards.handle(click(mia, `wm:generate:edit:${tripId}:other`, proposalCard)).then(() => assert.fail('a copied button must be refused'), error => assert.ok(forbidden(error)))
+  trips.proposals.set('p1', { ...draft(), status: 'stale' })
+  await cards.handle(click(mia, `wm:generate:edit:${tripId}:p1`, proposalCard))
+  assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'This proposal is closed')
+  assert.equal(sent.modals.length, 1)
+})
+
+test('Plan B on the proposal card sends the planner’s own alternative as a revise, and only when the proposal has one', async () => {
+  const { cards, sent, trips, review, click } = setupCards()
+  const summary = await cards.postSummaryCard(alex, tripId, 's1', channelId, guildId)
+  await cards.handle(click(alex, idOf(sent.shown.get(summary.messageId)!, 'Generate plan'), summary))
+  const alternative = { label: 'Keep Day 2 slower', instruction: 'Move Riverside café to Day 3 so Day 2 has room to rest' }
+  trips.proposals.set('p1', { ...draft(), alternative } as never)
+  trips.finish('job1', { status: 'succeeded', result: { kind: 'proposal', proposalId: 'p1' } })
+  await cards.onJobFinished('job1')
+  const proposalCard = review.registered.length ? (review.registered[0] as { channelId: string; messageId: string }) : assert.fail('no card')
+  const calls = trips.calls.length
+  await cards.handle(click(ben, `wm:generate:planb:${tripId}:p1`, proposalCard))
+  assert.equal(trips.calls.length, calls + 1)
+  assert.deepEqual(trips.calls.at(-1)!.cmd, {
+    kind: 'plan', base: { planVersion: 0, memoryRevision: 4 }, request: { kind: 'revise', instruction: alternative.instruction }, replacesProposalId: 'p1',
+  })
+  assert.equal(trips.calls.at(-1)!.source?.text, alternative.instruction)
+  assert.equal(sent.posts.at(-1)!.message.embeds[0].title, 'Working')
+
+  // A proposal without an alternative has no Plan B: a stale or copied button is answered, nothing is sent.
+  trips.proposals.set('p2', draft('p2'))
+  review.registered.push({ channelId, messageId: '800000000000000001', tripId, proposalId: 'p2' })
+  await cards.handle(click(ben, `wm:generate:planb:${tripId}:p2`, { channelId, messageId: '800000000000000001' }))
+  assert.equal(sent.replies.at(-1)!.message.embeds[0].title, 'Plan B is not available')
+  assert.equal(trips.calls.length, calls + 1)
 })
 
 test('#19 a failed draft offers Try again once, and a planning question is answered from its options', async () => {
@@ -869,7 +898,7 @@ test('#18 keeps redrawing after a Discord hiccup instead of staying on "Summariz
   cards.close()
 })
 
-test('#19 closes when its proposal is applied, kept or replaced, and the Edit button and the review footer go with it', async () => {
+test('#19 closes when its proposal is applied, kept or replaced, and then has no link at all', async () => {
   const { cards, sent, trips, click } = setupCards()
   const summary = await cards.postSummaryCard(alex, tripId, 's1', channelId, guildId)
   await cards.handle(click(alex, idOf(sent.shown.get(summary.messageId)!, 'Generate plan'), summary))
@@ -877,7 +906,8 @@ test('#19 closes when its proposal is applied, kept or replaced, and the Edit bu
   trips.proposals.set('p1', draft())
   trips.finish('job1', { status: 'succeeded', result: { kind: 'proposal', proposalId: 'p1' } })
   await cards.onJobFinished('job1')
-  assert.equal(sent.shown.get(generate.messageId)!.embeds[0].title, 'Draft itinerary')
+  assert.equal(sent.shown.get(generate.messageId)!.embeds[0].title, 'Plan ready')
+  assert.deepEqual(labels(sent.shown.get(generate.messageId)!), [['Go to proposal', 5]])
 
   const closeAs = async (status: 'accepted' | 'rejected' | 'stale') => {
     trips.proposals.set('p1', { ...draft(), status })
@@ -887,15 +917,13 @@ test('#19 closes when its proposal is applied, kept or replaced, and the Edit bu
   const applied = await closeAs('accepted')
   assert.equal(applied.embeds[0].title, '✓ Draft applied · Itinerary v1')
   assert.equal(applied.embeds[0].color, grey)
-  assert.equal(applied.embeds[0].footer?.text, 'Applied. This draft is closed.')
-  assert.deepEqual(labels(applied), [['View proposal', 5], ['Open in app', 5]])
+  assert.deepEqual(labels(applied), [])
   const kept = await closeAs('rejected')
   assert.equal(kept.embeds[0].title, '✕ Draft not used · Kept original')
-  assert.deepEqual(labels(kept), [['View proposal', 5], ['Open in app', 5]])
+  assert.deepEqual(labels(kept), [])
   const replaced = await closeAs('stale')
-  assert.equal(replaced.embeds[0].title, 'Draft replaced')
-  assert.doesNotMatch(replaced.embeds[0].footer!.text, /Review the proposal card/)
-  assert.ok(!labels(replaced).some(([label]) => label === 'Edit'))
+  assert.equal(replaced.embeds[0].title, 'Draft replaced by a newer proposal')
+  assert.deepEqual(labels(replaced), [])
   limits(replaced)
 })
 
@@ -917,7 +945,7 @@ test('#19 revising a pending draft closes the old proposal cards once the new on
   trips.finish('job2', { status: 'succeeded', result: { kind: 'proposal', proposalId: 'p2' } })
   await cards.onJobFinished('job2')
   assert.deepEqual(refreshes, ['p1'])
-  assert.equal(sent.shown.get(generate.messageId)!.embeds[0].title, 'Draft itinerary')
+  assert.equal(sent.shown.get(generate.messageId)!.embeds[0].title, 'Plan ready')
 })
 
 test('#19 a failed request closes once a later plan was applied, and Try again refuses a stale click', async () => {
